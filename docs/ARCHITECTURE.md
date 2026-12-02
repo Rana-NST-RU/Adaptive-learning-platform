@@ -26,7 +26,7 @@ flowchart LR
     API[API layer<br/>auth · validation]
     Conductor[Conductor<br/>event router · budgets · triggers]
     Engine[(packages/engine<br/>BKT · Elo · FSRS · affect · ZPD · policy)]
-    Agents[Agent team<br/>Claude tool-runner agents]
+    Agents[Agent team<br/>tool-using agents on Groq or Claude]
     RAG[Librarian<br/>ingest · hybrid retrieval]
   end
 
@@ -230,7 +230,7 @@ The Director can also call `keep_current_plan` (no churn when the engine is alre
 
 1. **Curriculum knowledge:** concept summaries, objectives and misconception catalogues produced by the Architect (always indexed).
 2. **Learner and teacher material:** PDFs, notes and URLs uploaded per course.
-3. **Web:** Claude's server-side `web_search` / `web_fetch` tools. Used only by the Architect, and optionally by the Author for current topics. Results come back with citations.
+3. **Web:** Tavily search (any LLM provider), or Claude's server-side `web_search` when running on Claude. Used only by the Architect when no material is uploaded. Results come back with URLs.
 4. **Learner memory:** episodic notes the Coach writes ("confuses BFS and DFS queue/stack", "prefers cricket examples"). These are retrieved by the Tutor and Author for personalisation.
 
 ### 5.2 Pipeline
@@ -273,12 +273,21 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
 
 ## 7. Agent runtime
 
-- **SDK:** `@anthropic-ai/sdk`, using the beta Tool Runner (`client.beta.messages.toolRunner`) with Zod-typed tools. Structured outputs (`messages.parse` with Zod) are used for single-shot generators such as Author, Verifier and Architect output.
-- **Model:** `claude-opus-5-5` for every agent (configurable per agent via env). Effort is set per agent: `low` for Verifier pass 1, grading and Tutor turns; `medium` for Author, Director and Coach; `high` for Architect.
-- **Refusal fallback:** server-side `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`), and `stop_reason` is checked before reading content.
-- **Prompt caching:** frozen system prompts and a deterministic tool order give a cacheable prefix. Volatile learner state goes in the last user turn or a mid-conversation system message.
+- **Providers (Strategy + Registry, `agents/providers/`):** agents call three shapes in `agents/llm.ts`: structured output, a tool loop, and a streaming tool loop. These dispatch to the provider chosen for each agent.
+  - **Choice:** `ALP_PROVIDER_<AGENT>`, then `ALP_PROVIDER`, then the first available in preference order: **Groq** (`GROQ_API_KEY`), then **Anthropic** (`ANTHROPIC_API_KEY`). With neither, agents are off and the seed bank carries the app.
+  - **Models are per provider:** `GROQ_MODEL[_<AGENT>]`, default `openai/gpt-oss-120b`; `ALP_MODEL[_<AGENT>]`, default `claude-opus-5-5`.
+  - **Tools** are written once with Zod (`betaZodTool`). The Anthropic adapter hands them to the SDK's Tool Runner. The Groq adapter turns them into OpenAI-style functions and runs its own loop, with the same Zod validation and the same error-back-to-model behaviour.
+  - **Structured output:** Anthropic uses `messages.parse` with Zod. Groq uses strict `json_schema` decoding, then Zod, with one repair turn for limits strict decoding doesn't enforce, such as string lengths.
+  - **Effort** maps to Claude's `effort` or Groq's `reasoning_effort`: `low` for Verifier pass 1, grading and Tutor turns; `medium` for Author, Director and Coach; `high` for Architect.
+  - **Groq limits:** no prompt caching, refusal fallback or server-side web search. Its Developer plan allows about 8K tokens per minute on gpt-oss, so the adapter waits out 429s using `retry-after`.
+- **Web search (Strategy, `agents/websearch.ts`):** only used when no material was uploaded.
+  1. Tavily (`TAVILY_API_KEY`) as a `web_search` tool, with any provider.
+  2. Otherwise Claude's server-side search, when `ALP_WEB_SEARCH=on` and the agent runs on Claude.
+  3. Otherwise none.
+- **Refusal fallback (Claude):** server-side `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`), and `stop_reason` is checked before reading content.
+- **Prompt caching (Claude):** frozen system prompts and a deterministic tool order give a cacheable prefix. Volatile learner state goes in the last user turn or a mid-conversation system message.
 - **Why not Managed Agents for the hot path:** these agents are short, latency-sensitive and need in-process database tools, with no sandbox. Managed Agents is the planned home for long background jobs, such as building a course from a 300-page PDF or running nightly cohort analytics ([RESEARCH.md §4](RESEARCH.md#4-agent-runtime)).
-- **Layers:** `agents/llm.ts` holds the Claude client and the three call shapes (structured output, tool loop, streaming tool loop) with no database access; `agents/runtime.ts` adds tracing and budgets on top. Agent cores that take plain data (e.g. the Director's `decidePlan` in `director/decide.ts`) can therefore run in the eval harness without Postgres.
+- **Layers:** `agents/providers/` holds the vendor adapters and `agents/llm.ts` the three call shapes, with no database access; `agents/runtime.ts` adds tracing and budgets on top. Agent cores that take plain data (e.g. the Director's `decidePlan` in `director/decide.ts`) can therefore run in the eval harness without Postgres.
 - **Observability:** every run writes an `agent_runs` row: agent, input digest, tool calls, output, tokens, cost, latency, status, and a trace id. A per-learner activity feed shows learners what the agents did for them.
 - **Safety and cost guards:**
   - per-learner daily token budget
