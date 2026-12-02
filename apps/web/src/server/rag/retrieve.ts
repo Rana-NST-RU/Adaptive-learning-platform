@@ -51,11 +51,17 @@ export async function searchKnowledge(opts: {
    * matching on one incidental word). Chunks matching every word always pass.
    */
   minCoverage?: number;
+  /** Which retrievers to use (both by default; vector only when embeddings are configured). */
+  channels?: { text?: boolean; vector?: boolean };
+  /** A precomputed query embedding (evals batch them); null = no vector search. */
+  queryVector?: number[] | null;
 }): Promise<RetrievedChunk[]> {
   const k = Math.min(10, opts.k ?? 5);
   const pool = k * 4;
   const conceptId = opts.conceptId ?? null;
-  const qvec = await embedQuery(opts.query);
+  const useText = opts.channels?.text ?? true;
+  const useVector = opts.channels?.vector ?? true;
+  const qvec = !useVector ? null : opts.queryVector !== undefined ? opts.queryVector : await embedQuery(opts.query);
   const strictOnly = opts.textMatch === 'all';
   const minCoverage = opts.minCoverage ?? MIN_COVERAGE;
   // Share of the query's lexemes present in the chunk.
@@ -94,7 +100,7 @@ export async function searchKnowledge(opts: {
     fts as (
       select c.id, row_number() over (order by ${order}) as r, (c.tsv @@ q.strict) as all_words
       from chunks c, q
-      where c.course_id = ${opts.courseId}::uuid and ${match}
+      where ${useText} and c.course_id = ${opts.courseId}::uuid and ${match}
       order by ${order}
       limit ${pool}
     ),

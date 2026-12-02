@@ -49,6 +49,10 @@ describe('searchKnowledge full-text ranking', () => {
     expect(await searchKnowledge({ courseId, query: 'the of and is' })).toEqual([]);
   });
 
+  it('can switch the keyword retriever off (vector-only runs in evals)', async () => {
+    expect(await searchKnowledge({ courseId, query: 'heap priority queue', channels: { text: false } })).toEqual([]);
+  });
+
   it('applies a coverage floor to partial matches only', async () => {
     // "two" and "one" each contain 1 of the 3 query words; "all" contains every word.
     expect((await searchKnowledge({ courseId, query: 'heap priority queue', minCoverage: 0.6 })).map((h) => h.id)).toEqual([ids.all]);

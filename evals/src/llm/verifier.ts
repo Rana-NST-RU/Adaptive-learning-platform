@@ -6,7 +6,8 @@
 //   wrong key           a distractor is marked correct
 //   two defensible      a distractor is replaced by a restatement of the key
 //   false explanation   the explanation argues for a wrong option
-// Metrics: recall on known-bad (≥ 90%) and false rejects on known-good (≤ 10%).
+// Metrics: recall on known-bad (≥ 90%; a false explanation also counts as
+// caught when the Verifier rewrites it) and false rejects on known-good (≤ 10%).
 //
 //   EVAL_MAX_USD=2 EVAL_LIMIT=8 npm run eval:verifier
 // ─────────────────────────────────────────────────────────────────────────────
@@ -75,31 +76,40 @@ const cases: Case[] = [
 
 const spend = new Spend();
 const startedAt = new Date().toISOString();
-const results: Array<{ id: string; label: string; accepted: boolean; notes: string }> = [];
+const results: Array<{ id: string; label: string; accepted: boolean; explanationRepaired: boolean; tagsRepaired: number; notes: string }> = [];
 let stopped: string | null = null;
 
 for (const c of cases) {
   try {
     spend.check();
     const run = evalRun('verifier', spend);
-    const { decision } = await verifyItem(run, c.draft, { name: c.concept.name, misconceptions: c.concept.misconceptions }, []);
-    results.push({ id: c.id, label: c.label, accepted: decision.accept, notes: decision.notes.split('\n')[0]! });
-    console.log(`${c.id}: ${decision.accept ? 'accepted' : 'rejected'} ($${spend.usd.toFixed(3)})`);
+    const { decision, draft } = await verifyItem(run, c.draft, { name: c.concept.name, misconceptions: c.concept.misconceptions }, []);
+    const explanationRepaired = draft.explanation !== c.draft.explanation;
+    const tagsRepaired = draft.options.filter((o, i) => o.misconceptionId !== c.draft.options[i]!.misconceptionId).length;
+    results.push({ id: c.id, label: c.label, accepted: decision.accept, explanationRepaired, tagsRepaired, notes: decision.notes.split('\n')[0]! });
+    const outcome = decision.accept ? (explanationRepaired || tagsRepaired ? 'accepted after repair' : 'accepted') : 'rejected';
+    console.log(`${c.id}: ${outcome} ($${spend.usd.toFixed(3)})`);
   } catch (e) {
     if (e instanceof BudgetStop) {
       stopped = e.message;
       break;
     }
     // An agent error counts as "not accepted": the pipeline would not publish the item.
-    results.push({ id: c.id, label: c.label, accepted: false, notes: `error: ${(e as Error).message.slice(0, 160)}` });
+    results.push({ id: c.id, label: c.label, accepted: false, explanationRepaired: false, tagsRepaired: 0, notes: `error: ${(e as Error).message.slice(0, 160)}` });
   }
 }
 
 const good = results.filter((r) => r.label === 'good');
 const bad = results.filter((r) => r.label !== 'good');
+/**
+ * A defect is caught when the item is not published as is: rejected, or (for a
+ * false explanation, the one defect a repair can fix) published with the
+ * explanation rewritten.
+ */
+const caught = (r: (typeof results)[number]) => r.accepted === false || (r.label === 'false explanation' && r.explanationRepaired);
 const share = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.length : NaN);
 const metrics: Metric[] = [
-  { name: 'Known-bad items rejected (recall)', value: share(bad.map((r) => !r.accepted)), threshold: ['>=', 0.9], format: 'pct', note: `${bad.length} items` },
+  { name: 'Known-bad items caught (recall)', value: share(bad.map(caught)), threshold: ['>=', 0.9], format: 'pct', note: `${bad.length} items; rejected, or a false explanation rewritten` },
   { name: 'Known-good items rejected (false rejects)', value: share(good.map((r) => !r.accepted)), threshold: ['<=', 0.1], format: 'pct', note: `${good.length} items` },
   { name: 'Spend', value: spend.usd, format: 'usd', note: `${spend.calls} calls, cap $${spend.max}` },
 ];
@@ -112,13 +122,14 @@ finish({
   tables: [
     {
       title: 'By defect',
-      header: ['Class', 'Items', 'Rejected'],
+      header: ['Class', 'Items', 'Rejected', 'Accepted after repair', 'Tags corrected'],
       rows: ['good', ...Object.keys(DEFECTS)].map((l) => {
         const rs = results.filter((r) => r.label === l);
-        return [l, rs.length, `${rs.filter((r) => !r.accepted).length}/${rs.length}`];
+        const repaired = rs.filter((r) => r.accepted && (r.explanationRepaired || r.tagsRepaired > 0)).length;
+        return [l, rs.length, `${rs.filter((r) => r.accepted === false).length}/${rs.length}`, `${repaired}/${rs.length}`, rs.reduce((n, r) => n + r.tagsRepaired, 0)];
       }),
     },
   ],
-  failures: results.filter((r) => (r.label === 'good') === !r.accepted).map((r) => ({ id: r.id, label: r.label, accepted: r.accepted, notes: r.notes })),
+  failures: results.filter((r) => (r.label === 'good' ? r.accepted === false : caught(r) === false)).map((r) => ({ id: r.id, label: r.label, accepted: r.accepted, explanationRepaired: r.explanationRepaired, notes: r.notes })),
   notes: [...(stopped ? [`Stopped early: ${stopped}. Metrics cover the items completed.`] : []), ...spend.notes()],
 });

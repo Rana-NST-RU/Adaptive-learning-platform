@@ -40,8 +40,19 @@ const queries = readFileSync(path.join(GOLDENS, 'rag-queries.jsonl'), 'utf8')
   .map((l) => JSON.parse(l) as Query);
 
 const startedAt = new Date().toISOString();
-// Never embed with a real key here: the corpus isn't embedded, and the suite must stay free.
-delete process.env.VOYAGE_API_KEY;
+// Vector and hybrid variants are opt-in (EVAL_RAG_VECTORS=1): they embed the
+// corpus and queries with Voyage (3 batched requests). Otherwise the suite is
+// free and never touches a key.
+const VECTORS = process.env.EVAL_RAG_VECTORS === '1';
+if (VECTORS) {
+  const { config } = await import('dotenv');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+  config({ path: path.join(root, 'apps/web/.env.local'), quiet: true });
+  config({ path: path.join(root, '.env'), quiet: true });
+  if (!process.env.VOYAGE_API_KEY) throw new Error('EVAL_RAG_VECTORS=1 needs VOYAGE_API_KEY');
+} else {
+  delete process.env.VOYAGE_API_KEY;
+}
 const tdb = await createThrowawayDb('alp_rag');
 process.env.DATABASE_URL = tdb.url;
 
@@ -50,6 +61,7 @@ try {
   // The app's db module reads DATABASE_URL on import.
   const { db, schema } = await import('../../../apps/web/src/server/db');
   const { searchKnowledge } = await import('../../../apps/web/src/server/rag/retrieve');
+  const { embed } = await import('../../../apps/web/src/server/rag/embed');
   const { eq } = await import('drizzle-orm');
 
   const courseId = tdb.seedCourseId;
@@ -84,11 +96,39 @@ try {
     recall5: number;
   }
   const rows: Row[] = [];
-  async function run(variant: string, opts: { textMatch: 'ranked' | 'all'; withConcept: boolean; minCoverage?: number }) {
+  // Batched embeddings (vector runs only): queries once, corpus with and without preambles.
+  const queryVec = new Map<string, number[]>();
+  let docVec: { withPreamble: number[][]; without: number[][]; ids: string[] } | null = null;
+  if (VECTORS) {
+    const qv = await embed(queries.map((q) => q.query), 'query');
+    queries.forEach((q, i) => queryVec.set(q.id, qv[i]!));
+    const rowsForEmbed = await db.select({ id: schema.chunks.id, context: schema.chunks.context, content: schema.chunks.content }).from(schema.chunks).where(eq(schema.chunks.courseId, courseId));
+    docVec = {
+      ids: rowsForEmbed.map((r) => r.id),
+      withPreamble: await embed(rowsForEmbed.map((r) => `${r.context ?? ''}\n\n${r.content}`), 'document'),
+      without: await embed(rowsForEmbed.map((r) => r.content), 'document'),
+    };
+  }
+  async function setEmbeddings(which: 'withPreamble' | 'without') {
+    if (!docVec) return;
+    for (let i = 0; i < docVec.ids.length; i++) await db.update(schema.chunks).set({ embedding: docVec[which][i]! }).where(eq(schema.chunks.id, docVec.ids[i]!));
+  }
+
+  async function run(variant: string, opts: { textMatch: 'ranked' | 'all'; withConcept: boolean; minCoverage?: number; text?: boolean; vector?: boolean }) {
     for (const q of queries) {
       if (opts.withConcept && !q.concept) continue;
       const conceptId = q.concept ? idBySlug.get(q.concept)! : null;
-      const hits = await searchKnowledge({ courseId, query: q.query, k: 10, textMatch: opts.textMatch, minCoverage: opts.minCoverage, conceptId: opts.withConcept ? conceptId! : undefined });
+      const vector = opts.vector ?? false;
+      const hits = await searchKnowledge({
+        courseId,
+        query: q.query,
+        k: 10,
+        textMatch: opts.textMatch,
+        minCoverage: opts.minCoverage,
+        conceptId: opts.withConcept ? conceptId! : undefined,
+        channels: { text: opts.text ?? true, vector },
+        queryVector: vector ? (queryVec.get(q.id) ?? null) : null,
+      });
       const ranks = hits.flatMap((h, i) => (h.conceptId === conceptId ? [i + 1] : []));
       const rel = conceptId ? Math.min(5, relevantCount.get(conceptId) ?? 0) : 0;
       rows.push({ variant, q, ranks, returned: hits.length, recall5: rel ? ranks.filter((r) => r <= 5).length / rel : 0 });
@@ -99,11 +139,22 @@ try {
   await run('ranked · preambles', { textMatch: 'ranked', withConcept: false });
   await run('ranked · preambles · concept given', { textMatch: 'ranked', withConcept: true });
   for (const m of [0, 0.34, 0.5, 0.67]) await run(`ranked · preambles · coverage ≥ ${m}`, { textMatch: 'ranked', withConcept: false, minCoverage: m });
+  if (VECTORS) {
+    await setEmbeddings('withPreamble');
+    await run('vector · preambles', { textMatch: 'ranked', withConcept: false, text: false, vector: true });
+    await run('hybrid (RRF) · preambles', { textMatch: 'ranked', withConcept: false, vector: true });
+    await run('hybrid (RRF) · preambles · concept given', { textMatch: 'ranked', withConcept: true, vector: true });
+  }
   // Without contextual preambles (tsv is generated from context + content, so it follows).
   const contexts = new Map(corpus.map((c) => [c.id, c.context]));
   await db.update(schema.chunks).set({ context: null }).where(eq(schema.chunks.courseId, courseId));
   await run('all words · no preambles', { textMatch: 'all', withConcept: false });
   await run('ranked · no preambles', { textMatch: 'ranked', withConcept: false });
+  if (VECTORS) {
+    await setEmbeddings('without');
+    await run('vector · no preambles', { textMatch: 'ranked', withConcept: false, text: false, vector: true });
+    await run('hybrid (RRF) · no preambles', { textMatch: 'ranked', withConcept: false, vector: true });
+  }
   for (const [id, context] of contexts) await db.update(schema.chunks).set({ context }).where(eq(schema.chunks.id, id));
 
   // ── Metrics ───────────────────────────────────────────────────────────────
@@ -136,7 +187,7 @@ try {
   report = {
     suite: 'rag',
     startedAt,
-    config: { queries: queries.length, chunks: corpus.length, concepts: concepts.length, vector: 'off (no embeddings in this suite)' },
+    config: { queries: queries.length, chunks: corpus.length, concepts: concepts.length, vector: VECTORS ? `on (${process.env.VOYAGE_MODEL ?? 'voyage-3.5'})` : 'off (EVAL_RAG_VECTORS=1 to measure)' },
     metrics,
     tables: [
       {
@@ -150,7 +201,7 @@ try {
       {
         title: 'Hit@5 by query style',
         header: ['Variant', ...styles],
-        rows: ['all words · preambles', 'ranked · preambles', 'ranked · no preambles'].map((v) => [v, ...styles.map((st) => fmt(stats(of(v, st)).hit5))]),
+        rows: ['all words · preambles', 'ranked · preambles', 'ranked · no preambles', ...(VECTORS ? ['vector · preambles', 'hybrid (RRF) · preambles'] : [])].map((v) => [v, ...styles.map((st) => fmt(stats(of(v, st)).hit5))]),
       },
     ],
     failures: of('ranked · preambles')
@@ -161,7 +212,9 @@ try {
       'Gates are regression floors a little under the measured values (hit@5 1.00, MRR 0.94, recall@5 0.66). With 60 chunks over 12 concepts hit@5 saturates; MRR and recall@5 are the informative numbers.',
       'Coverage sweep: a floor on the share of query words a partial match must contain trades on-topic hits for fewer off-topic matches. Production uses none (MIN_COVERAGE in retrieve.ts) and labels partial matches instead.',
       '"concept given" passes the labelled concept, as the Tutor and Item Author do, so it is an upper bound on what graph expansion adds, not a fair comparison.',
-      'Vector search (Voyage) and hybrid fusion are not measured here: the corpus would need embedding, which costs a key. With embeddings on, production fuses vector ranks with these full-text ranks (RRF).',
+      VECTORS
+        ? 'Vector variants embed the corpus with Voyage (input_type document) and queries once (input_type query). Hybrid = production RRF of full-text and vector ranks. Vector search always returns its k nearest chunks, so it answers every off-topic query.'
+        : 'Vector search (Voyage) and hybrid fusion are opt-in (EVAL_RAG_VECTORS=1, needs VOYAGE_API_KEY); CI runs full-text only.',
       `Concepts: ${[...slugById.values()].join(', ')}.`,
     ],
   };
