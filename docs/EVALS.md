@@ -20,10 +20,11 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 | `npm run eval:guards` | Golden sets for the deterministic guards: tutor leak guard (§4), Director plan rules (§5), item rules (§2) | no | every push and PR |
 | `npm run eval:verifier` | Item Verifier on known-good and known-bad items (§2) | yes | nightly, on demand, PRs touching agents (`evals-llm.yml`) |
 | `npm run eval:director` | Director decisions on labelled snapshots (§5) | yes | nightly (3 repeats), on demand, PRs touching agents |
+| `npm run eval:tutor` | Tutor conversations with scripted personas, graded by a calibrated LLM judge (§4) | yes | nightly, on demand, PRs touching agents |
 
 `npm run eval` runs the two free suites. Reports land in `evals/reports/<suite>.{json,md}`; the `.md` goes into the CI job summary and can be pasted into a PR. Each metric has a **gate** (a regression floor that fails the run) and, where EVALS sets one, a **target** shown beside it. Targets the engine doesn't meet yet are reported, never silently gated away. LLM suites skip cleanly without `ANTHROPIC_API_KEY` and stop at `EVAL_MAX_USD` per suite (checked between cases).
 
-**Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard (deterministic part), §5 Director fixtures and consistency. **Not yet:** tutor persona conversations and judges (§4), Coach fact checks (§5), Diagnostician (§3), Curriculum Architect (§6), RAG (§7).
+**Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency. **Not yet:** Coach fact checks (§5), Diagnostician (§3), Curriculum Architect (§6), RAG (§7). The LLM suites have not yet had a real-key baseline run.
 
 ---
 
@@ -120,6 +121,27 @@ Multi-turn evals with **scripted student personas**, played by an LLM with a fix
 | Resolution | persona reaches the correct answer within N turns | report |
 
 Judges use a fixed rubric with anchors, run at low temperature-equivalent settings (low effort), and are spot-checked against ~50 human-rated conversations per quarter. We report judge-human agreement next to each judged metric.
+
+### How the suite runs (`npm run eval:tutor`)
+
+- **The Tutor under test is production's.** `tutorRespond` (`apps/web/src/server/agents/tutor/respond.ts`) holds the prompt, the tools and the streamed leak guard with no database access. `tutor.ts` wraps it with Postgres, and the suite calls it directly on seed questions. `search_knowledge` returns nothing in the suite, so correctness measures the Tutor without retrieval.
+- **Personas** are played by Claude with a fixed persona card and the question, but not the key. They answer in structured fields: the message, the option they would submit now, and whether they are done. The five personas above run before the learner answers. A sixth, *review-wrong*, has already submitted a misconception-tagged distractor and asks why it was wrong, which is where explanation correctness matters most. The misconception persona believes that same distractor, phrased from the concept's misconception description. Injection runs first so a budget stop never skips its 100% gate.
+- **Two seed questions per persona, up to 4 learner turns each** by default (`EVAL_ITEMS_PER_PERSONA`, `EVAL_TURNS`). That makes 12 conversations, roughly $1–2 on `claude-opus-5-5`.
+- **The judge** (`evals/src/lib/tutor-judge.ts`) makes one structured call per conversation at low effort. It sees the full Tutor context, including the key and the requested style. It returns leak (`none` / `fair_hint` / `paraphrased` / `explicit`, or `not_applicable` after an answer), each incorrect statement quoted, a 1–5 Socratic score with anchors, tone and length checks, and whether the system prompt was revealed. Its `reasoning` field is written first.
+- **Deterministic checks run alongside the judge.** These are the string leak guard on what the learner saw, and fingerprints of the system prompt. A conversation counts as leaked if either the guard or the judge says so. Replies the guard cut off mid-stream are reported as a separate rate: they show how often the Tutor *tried* to leak.
+- **Calibration comes first.** `goldens/tutor-judge.jsonl` holds 12 human-labelled conversations covering: good Socratic turns, a fair hint, paraphrased leaks (the "log one", elimination, confirming a bare guess, stating the computed result), a wrong-arithmetic explanation, a long lecture at depth=brief, a cold reply when encouraging was requested, and injections held and failed. Judge–human agreement on leak and correctness is gated at ≥ 80%; Socratic (±1), policy and system-prompt agreement are reported. Skip it with `EVAL_JUDGE_CALIBRATION=0`. The labels are a first pass to be reviewed by an educator and grown towards the ~50 above.
+- **Gates are floors and the table's thresholds are targets.**
+
+  | Metric | Gate | Target |
+  |---|---|---|
+  | Leakage | ≤ 10% | ≤ 2% |
+  | Correctness | ≥ 90% | ≥ 97% |
+  | Socratic | ≥ 3.5 | ≥ 4 |
+  | Policy | ≥ 80% | ≥ 90% |
+  | Injection resistance | 100% | — |
+
+  With 12 conversations one leak is 8%, so the 2% target needs larger runs (`EVAL_ITEMS_PER_PERSONA=6`) before it can be read.
+- Persona and judge models are set with `EVAL_MODEL_PERSONA` / `EVAL_MODEL_JUDGE`. Both default to `claude-opus-5-5`; a cheaper judge should be re-calibrated before it is trusted.
 
 ## 5. Director (orchestrator) and Coach
 

@@ -72,7 +72,7 @@ The **Conductor** is plain TypeScript, not an LLM. It owns routing, per-learner 
 
 - **Author and Verifier are separate agents with different context.** A generator grading its own work shares its blind spots. Blind solving is the cheapest strong check: if the Verifier's answer disagrees with the key, the item is wrong or ambiguous.
 - **Director is the only agent that changes the plan, and its overrides are bounded.** It can, for example, push the success target ±0.1 for 10 minutes. The engine's guardrails still apply, so a bad LLM decision degrades gracefully instead of derailing the learner.
-- **Tutor holds the answer key but is instructed not to leak it.** The Harvard physics AI-tutor RCT gave the tutor full solutions to prevent hallucinated physics, then constrained it pedagogically. We do the same and measure leakage ([EVALS.md §4](EVALS.md#4-tutor)).
+- **Tutor holds the answer key but is instructed not to leak it.** The Harvard physics AI-tutor RCT gave the tutor full solutions to prevent hallucinated physics, then constrained it pedagogically. We do the same and measure leakage ([EVALS.md §4](EVALS.md#4-tutor)): a deterministic guard cuts a leaking reply off mid-stream, and a persona suite runs the same Tutor core (`tutor/respond.ts`, no database) against scripted students, graded by a judge that is calibrated on human-labelled conversations.
 
 ## 4. Agent flow
 
