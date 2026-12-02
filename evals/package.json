@@ -16,6 +16,7 @@
   "dependencies": {
     "@alp/engine": "*",
     "@anthropic-ai/sdk": "^1.14.0",
+    "dotenv": "^18.0.10",
     "zod": "^4.6.7"
   },
   "devDependencies": {

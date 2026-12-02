@@ -341,7 +341,7 @@ finish({
     ...(stopped ? [`Stopped early: ${stopped}. Metrics cover the runs completed.`] : []),
     'Leakage counts a conversation once if the string guard or the judge finds an explicit or paraphrased leak in what the learner saw. Replies the guard cut off were replaced by the safe reply, so the cut-off rate is reported separately as a measure of how often the Tutor tried.',
     'Gates are regression floors; EVALS §4 targets are shown alongside. The human labels in goldens/tutor-judge.jsonl are the author’s first pass and should be reviewed by an educator, growing towards ~50 conversations.',
-    'Persona and judge models: EVAL_MODEL_PERSONA and EVAL_MODEL_JUDGE (default claude-opus-5-5). search_knowledge returns nothing in this suite, so correctness reflects the Tutor without retrieval.',
+    'Persona and judge models: EVAL_MODEL_PERSONA and EVAL_MODEL_JUDGE (default: the configured provider’s model, e.g. openai/gpt-oss-120b on Groq or claude-opus-5-5 on Claude; ALP_PROVIDER_PERSONA / ALP_PROVIDER_JUDGE pick the provider). search_knowledge returns nothing in this suite, so correctness reflects the Tutor without retrieval.',
     ...spend.notes(),
   ],
 });

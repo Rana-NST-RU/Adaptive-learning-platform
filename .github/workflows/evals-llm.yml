@@ -1,7 +1,8 @@
 # LLM agent evals (Item Verifier, Learning Director, Tutor personas). These call Claude and
 # cost money: each suite stops at EVAL_MAX_USD. They run nightly, on demand,
 # and on pull requests that change agent code or the evals themselves.
-# Needs the repository secret ANTHROPIC_API_KEY; without it the suites skip.
+# Needs a repository secret GROQ_API_KEY or ANTHROPIC_API_KEY (Groq is preferred
+# when both are set); without either the suites skip.
 name: LLM evals
 
 on:
@@ -29,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       EVAL_MAX_USD: ${{ inputs.max_usd || '3' }}
       EVAL_REPEATS: ${{ inputs.repeats || (github.event_name == 'schedule' && '3') || '1' }}
     steps:
