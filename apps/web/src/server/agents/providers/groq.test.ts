@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { z } from 'zod';
 import { groqProvider, strictSchema } from './groq';
 import { availableProviders, modelFor, providerNameFor } from './index';
-import type { RunContext, Usage } from './types';
+import { BudgetExceededError, type RunContext, type Usage } from './types';
 
 type Reply = { status?: number; headers?: Record<string, string>; json?: unknown; sse?: unknown[] };
 let script: (body: any, n: number) => Reply = () => ({ status: 500, json: { error: { message: 'unscripted' } } });
@@ -159,6 +159,16 @@ describe('toolAgent', () => {
     const t = Date.now();
     expect(await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 2 })).toBe('done');
     expect(Date.now() - t).toBeGreaterThanOrEqual(900);
+  });
+
+  it('fails fast with a budget error when the daily quota is exhausted', async () => {
+    script = () => ({ status: 429, headers: { 'retry-after': '20' }, json: { error: { message: 'Rate limit reached for model `openai/gpt-oss-120b` on tokens per day (TPD): Limit 200000, Used 199900' } } });
+    const t = Date.now();
+    const err = await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 2 }).catch((e) => e);
+    expect(err).toBeInstanceOf(BudgetExceededError);
+    expect(err.message).toMatch(/daily limit/);
+    expect(bodies).toHaveLength(1);
+    expect(Date.now() - t).toBeLessThan(500);
   });
 
   it('surfaces non-retryable errors with Groq\'s message', async () => {

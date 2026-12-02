@@ -12,7 +12,7 @@
 
 import 'server-only';
 import { z } from 'zod';
-import { AgentError, type AgentTool, type Effort, type LlmProvider, type RunContext } from './types';
+import { AgentError, BudgetExceededError, type AgentTool, type Effort, type LlmProvider, type RunContext } from './types';
 
 const BASE = () => (process.env.GROQ_BASE_URL ?? 'https://api.groq.com/openai/v1').replace(/\/$/, '');
 const MAX_OUTPUT = 32_768;
@@ -69,17 +69,31 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal): Promis
     }
     if (res.ok) return res;
     const retryable = res.status === 429 || res.status === 498 || res.status >= 500;
-    if (!retryable || attempt >= MAX_ATTEMPTS) {
-      const text = await res.text().catch(() => '');
-      let message = text.slice(0, 500);
-      try {
-        message = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? message;
-      } catch {}
-      throw new AgentError(`Groq ${res.status}: ${message}`);
-    }
     const retryAfter = Number(res.headers.get('retry-after'));
+    if (res.status === 429) {
+      // Daily quotas (tokens or requests per day) don't recover within a retry
+      // window: fail fast as a budget stop, which the job queue treats as a
+      // soft skip (the seed bank carries on), instead of hanging for minutes.
+      const message = await errorMessage(res);
+      if (/per day|\(TPD\)|\(RPD\)/i.test(message) || retryAfter * 1000 > MAX_WAIT_MS) {
+        throw new BudgetExceededError(`Groq daily limit reached for ${String(body.model)}: ${message}`);
+      }
+      if (attempt >= MAX_ATTEMPTS) throw new AgentError(`Groq 429: ${message}`);
+      await sleep(Math.min(MAX_WAIT_MS, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** (attempt - 1)));
+      continue;
+    }
+    if (!retryable || attempt >= MAX_ATTEMPTS) throw new AgentError(`Groq ${res.status}: ${await errorMessage(res)}`);
     await res.body?.cancel();
     await sleep(Math.min(MAX_WAIT_MS, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** (attempt - 1)));
+  }
+}
+
+async function errorMessage(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '');
+  try {
+    return (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text.slice(0, 500);
+  } catch {
+    return text.slice(0, 500);
   }
 }
 
