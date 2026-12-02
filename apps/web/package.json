@@ -15,7 +15,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/seed.ts",
     "test": "vitest run",
-    "agents:author": "tsx --conditions=react-server scripts/agent-author.ts"
+    "agents:author": "tsx --conditions=react-server scripts/agent-author.ts",
+    "test:integration": "vitest run -c vitest.integration.config.ts"
   },
   "dependencies": {
     "@alp/engine": "*",
