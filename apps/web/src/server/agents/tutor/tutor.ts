@@ -13,6 +13,7 @@ import { db, schema } from '../../db';
 import { HttpError } from '../../auth';
 import { searchKnowledge } from '../../rag/retrieve';
 import { appendMemory, readMemory } from '../../learner/memory';
+import { countTutorTurn, revealNextHint } from '../../learner/service';
 import { withAgentRun } from '../runtime';
 import { tutorRespond } from './respond';
 
@@ -26,7 +27,9 @@ export interface TutorTurn {
   onText: (delta: string) => void;
 }
 
-export async function runTutor(t: TutorTurn): Promise<{ reply: string; blocked: string | null; hintRevealed: boolean }> {
+export async function runTutor(
+  t: TutorTurn,
+): Promise<{ reply: string; blocked: string | null; hintRevealed: boolean; /** Every hint revealed on this item so far (button and Tutor). */ hints: string[] }> {
   const session = await db.query.sessions.findFirst({ where: eq(schema.sessions.id, t.sessionId) });
   if (!session || session.userId !== t.userId) throw new HttpError(404, 'Session not found');
   const item = await db.query.items.findFirst({ where: eq(schema.items.id, t.itemId) });
@@ -49,6 +52,9 @@ export async function runTutor(t: TutorTurn): Promise<{ reply: string; blocked: 
     .orderBy(asc(schema.tutorMessages.createdAt))
     .limit(30);
   await db.insert(schema.tutorMessages).values({ userId: t.userId, sessionId: t.sessionId, itemId: t.itemId, role: 'user', content: t.message });
+  // Asking the Tutor before answering counts as help (feeds the attempt's hintsUsed).
+  if (!answered) await countTutorTurn(t.sessionId, t.itemId);
+  let revealed = answered ? 0 : session.currentHints;
 
   return withAgentRun(
     { agent: 'tutor', trigger: 'learner_message', userId: t.userId, input: { itemId: t.itemId, answered, message: t.message.slice(0, 500) } },
@@ -73,13 +79,18 @@ export async function runTutor(t: TutorTurn): Promise<{ reply: string; blocked: 
           async noteInsight(note) {
             await appendMemory(t.userId, 'tutor', `${concept.name}: ${note}`);
           },
+          async revealHint() {
+            const n = await revealNextHint(t.sessionId, t.itemId, item.hints.length);
+            if (n !== null) revealed = n;
+            return n;
+          },
         },
         { onText: t.onText },
       );
 
       await db.insert(schema.tutorMessages).values({ userId: t.userId, sessionId: t.sessionId, itemId: t.itemId, role: 'assistant', content: res.reply });
       return {
-        output: { reply: res.reply, blocked: res.blocked, hintRevealed: res.hintsRevealed > 0 },
+        output: { reply: res.reply, blocked: res.blocked, hintRevealed: res.hintsRevealed > 0, hints: item.hints.slice(0, revealed) },
         summary: res.blocked
           ? `Tutor caught itself before giving away a ${concept.name} answer`
           : `Helped you think through a ${concept.name} question`,

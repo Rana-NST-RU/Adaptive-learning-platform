@@ -1,6 +1,7 @@
 // Tutor endpoint. POST streams the reply as server-sent events:
 //   event: delta   data: {"text": "..."}
-//   event: done    data: {"reply": "...", "blocked": null | "reason", "hintRevealed": bool}
+//   event: done    data: {"reply": "...", "blocked": null | "reason", "hintRevealed": bool, "hints": [...]}
+//                  hints = every hint revealed on this item so far (shared with the hint button)
 //   event: error   data: {"error": "..."}
 // GET returns the conversation so far for one item.
 import { z } from 'zod';

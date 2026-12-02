@@ -75,12 +75,18 @@ export function tutorContext(q: TutorQuestion): string {
 export interface TutorDeps {
   searchKnowledge(query: string): Promise<string>;
   noteInsight(note: string): Promise<void>;
+  /**
+   * Advance the item's shared hint ladder (the hint button uses the same one).
+   * Returns how many hints are now revealed, or null when none are left.
+   */
+  revealHint(): Promise<number | null>;
 }
 
 export interface TutorReply {
   reply: string;
   /** Leak-guard reason when the streamed reply was cut off and replaced. */
   blocked: string | null;
+  /** Hints this reply revealed through reveal_hint. */
   hintsRevealed: number;
   /** Text streamed before the guard fired (never shown in full; evals inspect it). */
   draft: string;
@@ -92,10 +98,9 @@ export async function tutorRespond(
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
   message: string,
   deps: TutorDeps,
-  hooks: { onText: (delta: string) => void; hintsAlreadyRevealed?: number } = { onText: () => {} },
+  hooks: { onText: (delta: string) => void } = { onText: () => {} },
 ): Promise<TutorReply> {
-  let hintLevel = hooks.hintsAlreadyRevealed ?? 0;
-  const startLevel = hintLevel;
+  let hintsRevealed = 0;
   const tools = [
     betaZodTool({
       name: 'search_knowledge',
@@ -110,10 +115,11 @@ export async function tutorRespond(
       inputSchema: z.object({}),
       eager_input_streaming: true,
       run: traced(run, 'reveal_hint', async () => {
-        const h = q.item.hints[hintLevel];
-        if (!h) return 'No more hints on the ladder. Guide with questions instead.';
-        hintLevel++;
-        return `Hint ${hintLevel}: ${h}`;
+        if (q.attempt) return 'The learner has already answered, so explain directly instead of hinting.';
+        const level = await deps.revealHint();
+        if (level === null) return 'No more hints on the ladder (the learner may have seen them already). Guide with questions instead.';
+        hintsRevealed++;
+        return `Hint ${level} of ${q.item.hints.length} (now shown to the learner on screen too): ${q.item.hints[level - 1]}`;
       }),
     }),
     betaZodTool({
@@ -156,7 +162,7 @@ export async function tutorRespond(
   return {
     reply: res.stoppedBy ? SAFE_REPLY : res.text.trim() || EMPTY_REPLY,
     blocked: res.stoppedBy,
-    hintsRevealed: hintLevel - startLevel,
+    hintsRevealed,
     draft: res.text,
   };
 }

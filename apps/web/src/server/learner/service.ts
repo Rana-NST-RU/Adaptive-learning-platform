@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'server-only';
-import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import {
   applyAttempt,
   ELO_TUNING,
@@ -89,6 +89,9 @@ function toItemView(row: typeof schema.items.$inferSelect): ItemView {
   };
 }
 
+/** Clears the current item and its help counters (after an answer or at session end). */
+const NO_CURRENT_ITEM = { currentItemId: null, currentHints: 0, currentTutorTurns: 0 } as const;
+
 async function getSession(userId: string, sessionId: string) {
   const s = await db.query.sessions.findFirst({ where: eq(schema.sessions.id, sessionId) });
   if (!s || s.userId !== userId) throw new HttpError(404, 'Session not found');
@@ -133,7 +136,7 @@ export async function endSession(userId: string, sessionId: string) {
       minutes: Math.round((Date.now() - s.startedAt.getTime()) / 60_000),
       calibration: calibration(signals),
     };
-    await db.update(schema.sessions).set({ endedAt: new Date(), summary, currentItemId: null }).where(eq(schema.sessions.id, sessionId));
+    await db.update(schema.sessions).set({ endedAt: new Date(), summary, ...NO_CURRENT_ITEM }).where(eq(schema.sessions.id, sessionId));
     void emit({ type: 'session_ended', userId, sessionId });
     return summary;
   }
@@ -224,7 +227,7 @@ export async function nextStep(userId: string, sessionId: string): Promise<StepV
 
   await db
     .update(schema.sessions)
-    .set({ currentItemId: itemRow?.id ?? null, currentWhy: why, lastUx: ux })
+    .set({ currentItemId: itemRow?.id ?? null, currentHints: 0, currentTutorTurns: 0, currentWhy: why, lastUx: ux })
     .where(eq(schema.sessions.id, sessionId));
 
   const c = action.conceptId ? byId.get(action.conceptId) : null;
@@ -260,7 +263,7 @@ function gradeByRule(item: typeof schema.items.$inferSelect, response: string) {
 export async function submitAnswer(
   userId: string,
   sessionId: string,
-  input: { itemId: string; response: string; confidence: number | null; latencyMs: number; hintsUsed: number },
+  input: { itemId: string; response: string; confidence: number | null; latencyMs: number },
 ): Promise<FeedbackView> {
   const session = await getSession(userId, sessionId);
   if (session.endedAt) throw new HttpError(409, 'Session has ended');
@@ -268,6 +271,8 @@ export async function submitAnswer(
 
   const item = await db.query.items.findFirst({ where: eq(schema.items.id, input.itemId) });
   if (!item) throw new HttpError(404, 'Item not found');
+  // Counted on the server (hint ladder + tutor turns), never taken from the client.
+  const hintsUsed = helpUsed(session);
 
   const { nodes, byId } = await loadGraph(session.courseId);
   const states = await loadStates(userId, nodes.map((n) => n.id));
@@ -309,7 +314,7 @@ export async function submitAnswer(
       correct,
       confidence: input.confidence,
       latencyMs: input.latencyMs,
-      hintsUsed: input.hintsUsed,
+      hintsUsed,
       misconceptionId,
       expectedLatencyMs: EXPECTED_LATENCY_MS[item.format],
     },
@@ -328,7 +333,7 @@ export async function submitAnswer(
       correct,
       confidence: input.confidence,
       latencyMs: input.latencyMs,
-      hintsUsed: input.hintsUsed,
+      hintsUsed,
       misconceptionId,
       expected: result.expected,
       pKnownBefore: before.pKnown,
@@ -343,7 +348,7 @@ export async function submitAnswer(
         timesCorrect: sql`${schema.items.timesCorrect} + ${correct ? 1 : 0}`,
       })
       .where(eq(schema.items.id, item.id));
-    await tx.update(schema.sessions).set({ currentItemId: null }).where(eq(schema.sessions.id, sessionId));
+    await tx.update(schema.sessions).set(NO_CURRENT_ITEM).where(eq(schema.sessions.id, sessionId));
     // Calibrate the course's learning step in place (same rule as calibrateLearningStep; atomic under concurrency).
     await tx
       .update(schema.courses)
@@ -401,14 +406,44 @@ export async function submitAnswer(
   };
 }
 
-export async function getHint(userId: string, sessionId: string, itemId: string, level: number) {
+/** Help used on the current item: hints revealed plus tutor turns before answering (attempts.hints_used is capped at 10). */
+export function helpUsed(s: { currentHints: number; currentTutorTurns: number }): number {
+  return Math.min(10, s.currentHints + s.currentTutorTurns);
+}
+
+/**
+ * Advance the item's hint ladder by one step. The hint button and the Tutor's
+ * reveal_hint share it, so neither repeats a hint the other already gave.
+ * Atomic: concurrent calls can't skip or double-count a step. Returns how many
+ * hints are now revealed, or null if the ladder is exhausted or the item is no
+ * longer current.
+ */
+export async function revealNextHint(sessionId: string, itemId: string, hintCount: number): Promise<number | null> {
+  const [row] = await db
+    .update(schema.sessions)
+    .set({ currentHints: sql`${schema.sessions.currentHints} + 1` })
+    .where(and(eq(schema.sessions.id, sessionId), eq(schema.sessions.currentItemId, itemId), lt(schema.sessions.currentHints, hintCount)))
+    .returning({ revealed: schema.sessions.currentHints });
+  return row?.revealed ?? null;
+}
+
+/** Count one tutor turn as help, if the item is still unanswered. */
+export async function countTutorTurn(sessionId: string, itemId: string): Promise<void> {
+  await db
+    .update(schema.sessions)
+    .set({ currentTutorTurns: sql`${schema.sessions.currentTutorTurns} + 1` })
+    .where(and(eq(schema.sessions.id, sessionId), eq(schema.sessions.currentItemId, itemId)));
+}
+
+/** Reveal the next hint for the current item. Returns every hint revealed so far (button and Tutor). */
+export async function getHint(userId: string, sessionId: string, itemId: string) {
   const session = await getSession(userId, sessionId);
   if (session.currentItemId !== itemId) throw new HttpError(409, 'That question is no longer active');
   const item = await db.query.items.findFirst({ where: eq(schema.items.id, itemId) });
   if (!item) throw new HttpError(404, 'Item not found');
-  const hint = item.hints[level];
-  if (!hint) throw new HttpError(404, 'No more hints');
-  return { level, hint, remaining: item.hints.length - level - 1 };
+  // null here means the ladder is used up (the Tutor may have revealed the rest).
+  const revealed = (await revealNextHint(sessionId, itemId, item.hints.length)) ?? item.hints.length;
+  return { hints: item.hints.slice(0, revealed), remaining: item.hints.length - revealed };
 }
 
 // ── Overview (open learner model) ──────────────────────────────────────────

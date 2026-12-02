@@ -8,7 +8,7 @@ const Input = z.object({
   response: z.string().min(1).max(2000),
   confidence: z.number().int().min(1).max(4).nullable(),
   latencyMs: z.number().int().min(0).max(3_600_000),
-  hintsUsed: z.number().int().min(0).max(10),
+  // hintsUsed is counted on the server (sessions.current_hints / current_tutor_turns); a client value is ignored.
 });
 
 export const POST = handler(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {

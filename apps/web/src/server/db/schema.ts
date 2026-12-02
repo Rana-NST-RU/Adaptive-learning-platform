@@ -245,6 +245,14 @@ export const sessions = pgTable(
     /** Item currently shown to the learner (prevents answering stale items). */
     currentItemId: uuid('current_item_id'),
     currentWhy: jsonb('current_why').$type<string[]>(),
+    /**
+     * Help used on the current item, counted on the server and reset with
+     * currentItemId. One hint ladder is shared by the hint button and the
+     * Tutor's reveal_hint; tutor turns before answering also count as help.
+     * submitAnswer derives the attempt's hintsUsed from these.
+     */
+    currentHints: integer('current_hints').notNull().default(0),
+    currentTutorTurns: integer('current_tutor_turns').notNull().default(0),
   },
   (t) => [index('sessions_user').on(t.userId, t.startedAt)],
 );
