@@ -12,15 +12,15 @@ export function TutorPanel({
   itemId,
   answered,
   nudge,
-  onHelpUsed,
+  onHints,
   onClose,
 }: {
   sessionId: string;
   itemId: string;
   answered: boolean;
   nudge: string | null;
-  /** Called once per tutor turn before answering (+1 more if a hint was revealed). */
-  onHelpUsed: (units: number) => void;
+  /** Every hint revealed on this item so far; the Tutor and the hint button share one ladder. */
+  onHints: (hints: string[]) => void;
   onClose: () => void;
 }) {
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -82,7 +82,7 @@ export function TutorPanel({
           if (event === 'delta') setLast((s) => s + data.text);
           if (event === 'done') {
             setLast(() => data.reply); // authoritative (replaces a guarded/aborted stream)
-            if (!answered) onHelpUsed(1 + (data.hintRevealed ? 1 : 0));
+            if (!answered && Array.isArray(data.hints)) onHints(data.hints);
           }
           if (event === 'error') throw new Error(data.error);
         }

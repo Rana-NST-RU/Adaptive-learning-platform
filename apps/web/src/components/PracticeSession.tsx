@@ -35,7 +35,6 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
   const [reflection, setReflection] = useState<{ status: 'pending' | 'ready' | 'none'; reflection: SessionReflection | null } | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [tutorOpen, setTutorOpen] = useState(false);
-  const [tutorHelp, setTutorHelp] = useState(0);
   const shownAt = useRef(Date.now());
   const seenLessons = useRef(new Set<string>());
 
@@ -48,7 +47,6 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
       setSelected(null);
       setText('');
       setHints([]);
-      setTutorHelp(0);
       setShowWhy(false);
       setShowExplanation(false);
       if (s.kind === 'break') return setPhase('break');
@@ -93,8 +91,13 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
 
   async function takeHint() {
     if (!step?.item || hints.length >= step.item.hintCount) return;
-    const h = await api<{ hint: string }>(`/api/sessions/${sessionId}/hint`, { itemId: step.item.id, level: hints.length });
-    setHints((prev) => (prev.length === hints.length ? [...prev, h.hint] : prev));
+    // The server owns the ladder (shared with the Tutor) and returns every hint revealed so far.
+    const h = await api<{ hints: string[] }>(`/api/sessions/${sessionId}/hint`, { itemId: step.item.id });
+    syncHints(h.hints);
+  }
+
+  function syncHints(revealed: string[]) {
+    setHints((prev) => (revealed.length > prev.length ? revealed : prev));
   }
 
   async function submit(confidence: number | null) {
@@ -108,7 +111,6 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
         response,
         confidence,
         latencyMs: Date.now() - shownAt.current,
-        hintsUsed: Math.min(10, hints.length + tutorHelp),
       });
       setFeedback(fb);
       setShowExplanation(step.ux.explanationDepth !== 'brief' || !fb.correct);
@@ -371,7 +373,7 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
               itemId={step.item.id}
               answered={phase === 'feedback'}
               nudge={ux?.tutorNudge ?? null}
-              onHelpUsed={(n) => setTutorHelp((h) => h + n)}
+              onHints={syncHints}
               onClose={() => setTutorOpen(false)}
             />
           ) : (
