@@ -3,7 +3,8 @@
 // Turns a goal (+ optional learner material) into a validated concept DAG
 // with objectives, misconception catalogues and first-exposure lessons.
 // Tools: search_material (RAG over uploads), submit_curriculum (validated;
-// errors come back to fix), and optionally Claude's server-side web_search.
+// errors come back to fix), and optionally web search (Tavily, or Claude's
+// server-side search; see agents/websearch.ts).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'server-only';
@@ -15,6 +16,7 @@ import { searchKnowledge } from '../../rag/retrieve';
 import { emit } from '../../conductor';
 import { toolAgent, traced, withAgentRun, AgentError } from '../runtime';
 import { assignChunksToConcepts, indexDocument, ingestDocument } from '../librarian';
+import { webSearchFor } from '../websearch';
 import { Curriculum, validateCurriculum } from './rules';
 
 export const ARCHITECT_SYSTEM = `You are the Curriculum Architect on an adaptive learning platform. You turn a learner's goal into a concept graph that the platform's learner model and other agents run on.
@@ -83,8 +85,10 @@ export async function buildCourse({ courseId }: BuildRequest) {
             }),
           );
         }
-        const web = process.env.ALP_WEB_SEARCH === 'on' && !hasMaterial;
-        if (web) tools.push({ type: 'web_search_20260209', name: 'web_search', max_uses: 4 });
+        // Web search only without uploaded material (the material defines the scope).
+        const webPlan = hasMaterial ? ({ kind: 'none' } as const) : webSearchFor(run, 4);
+        if (webPlan.kind === 'tool') tools.push(webPlan.tool);
+        const web = webPlan.kind !== 'none';
 
         const outline = hasMaterial
           ? docs.map((d) => `- ${d.title}`).join('\n')
@@ -102,6 +106,7 @@ export async function buildCourse({ courseId }: BuildRequest) {
             .filter(Boolean)
             .join('\n\n'),
           tools,
+          ...(webPlan.kind === 'native' ? { nativeWebSearch: { maxUses: webPlan.maxUses } } : {}),
           effort: 'high',
           maxIterations: 14,
           maxTokens: 32_000,
