@@ -262,7 +262,7 @@ flowchart LR
 | Component | Model | Why |
 |---|---|---|
 | Knowledge | Bayesian Knowledge Tracing per concept; guess follows the format (1/options); hints weaken correct evidence; graph propagation to prerequisites/dependents | Interpretable, cold-start friendly, proven |
-| Ability & item difficulty | Learning-aware Elo / 1PL-IRT: uncertainty-decaying K, guess-corrected, a learning-velocity filter on ability, and item updates held while a learner's residuals show their estimate is behind | Calibrates LLM-written items from real answers without booking learning as item easiness (plain Elo drifted items 3.8 logits under adaptive selection, EVALS §1); drives ZPD item choice |
+| Ability & item difficulty | Learning-aware Elo / 1PL-IRT: uncertainty-decaying K, guess-corrected, an explicit per-answer learning step (AFM/PFA style) plus a small learning-velocity term on ability, and item updates held while a learner's residuals show their estimate is behind | Calibrates LLM-written items from real answers without booking learning as item easiness (plain Elo drifted items 3.8 logits under adaptive selection, EVALS §1); drives ZPD item choice |
 | Memory | FSRS-6 (`ts-fsrs`); grade from correctness × confidence × hints × speed | State-of-the-art spaced repetition |
 | Affect | Sensor-free log detectors: frustrated / bored / confused / disengaged / flow | Drives UX mode and ZPD target |
 | ZPD controller | Target P(correct) ≈ 0.72, moved by affect and the recent success rate (Pelánek-style correction) | Practice ≠ testing; learners prefer and benefit from ~65–75% |
