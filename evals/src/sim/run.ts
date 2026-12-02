@@ -9,14 +9,19 @@
 //   fixed-order       curriculum order, move on after 4 of the last 5 correct
 //   mastery-no-spacing  curriculum order, move on at P(known) ≥ 0.95, never review
 // Every policy updates the same engine learner model (so the engine's
-// estimates can be scored), but only `engine` uses it to choose.
+// estimates can be scored), but only `engine` uses it to choose. Policies that
+// select by difficulty (engine, mastery-no-spacing) get Author refills when a
+// concept has no unseen item near the target, as production does.
 //
 //   npm run eval:sim            (EVAL_SIM_LEARNERS=60 EVAL_SIM_SEED=2026 to vary;
-//                                EVAL_SIM_LEARN_SCALE=0.5 for slower learners)
+//                                EVAL_SIM_LEARN_SCALE=0.5 for slower learners;
+//                                EVAL_SIM_AUTHOR=0 for a fixed item bank)
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
   applyAttempt,
+  calibrateLearningStep,
+  ELO_TUNING,
   authoredDifficultyToLogit,
   chooseNextAction,
   detectAffect,
@@ -78,13 +83,49 @@ interface Ctx {
   asked: number;
   pointer: { i: number; window: boolean[] };
   r: Rng;
+  author: Author;
+  learner: number;
+}
+
+/**
+ * The Item Author, as production runs it (learner/service.ts → pool_low →
+ * conductor author_items): when no unseen item is within 0.15 of the target,
+ * ask for 3 items at levelFromLogit(ideal), varied ±1, one job per concept per
+ * 15 minutes. New items start at the authored level's logit and have the same
+ * authoring error as the seed bank. They are live from the next question.
+ */
+interface Author {
+  enabled: boolean;
+  r: Rng;
+  lastJob: Map<string, number>;
+  added: number;
+}
+const AUTHOR_BATCH = 3;
+const AUTHOR_COOLDOWN_MS = 15 * 60_000;
+const levelFromLogit = (x: number) => Math.min(5, Math.max(1, Math.round(x / 0.9 + 3)));
+
+function authorItems(ctx: Ctx, conceptId: string, idealDifficulty: number, learnerKey: string) {
+  const a = ctx.author;
+  const key = `${learnerKey}:${conceptId}`;
+  const last = a.lastJob.get(key);
+  if (!a.enabled || (last != null && ctx.now.getTime() - last < AUTHOR_COOLDOWN_MS)) return;
+  a.lastJob.set(key, ctx.now.getTime());
+  const base = levelFromLogit(idealDifficulty);
+  for (let k = 0; k < AUTHOR_BATCH; k++) {
+    const level = Math.min(5, Math.max(1, base + (k === 0 ? 0 : k === 1 ? -1 : 1)));
+    // Same authoring error as makeBank: authored level ≈ true/0.9 + 3 + N(0, 0.6).
+    const trueDifficulty = (level - 3 + a.r.normal(0, 0.6)) * 0.9;
+    ctx.bank.push({ id: `${conceptId}#a${a.added++}`, conceptId, difficulty: authoredDifficultyToLogit(level), optionCount: 4, timesServed: 0, trueDifficulty });
+  }
 }
 type Choice = { item: SimItem; target: number | null; kind: string } | null;
 
 function itemFor(ctx: Ctx, conceptId: string, target: number): SimItem {
   const pool = ctx.bank.filter((b) => b.conceptId === conceptId);
   const recent = new Set(ctx.recentItems.slice(-15));
-  const pick = selectItem(pool, ctx.states[conceptId]!, target, recent).item ?? selectItem(pool, ctx.states[conceptId]!, target, new Set()).item;
+  const choice = selectItem(pool, ctx.states[conceptId]!, target, recent);
+  if (choice.needsGeneration) authorItems(ctx, conceptId, choice.idealDifficulty, String(ctx.learner));
+  const pick = choice.item ?? selectItem(pool, ctx.states[conceptId]!, target, new Set()).item;
   return pick as SimItem;
 }
 
@@ -149,16 +190,23 @@ interface PolicyResult {
   targets: number[];
   /** Mean (estimated − true) item difficulty after each learner: drift of the shared bank's calibration. */
   itemBias: number[];
+  /** Picks whose predicted P(correct) was more than 0.15 from the policy's target. */
+  offTarget: boolean[];
+  authored: number;
+  learningStep: number;
 }
 
 function runPolicy(policy: PolicyName): PolicyResult {
   const res: PolicyResult = {
     gain: [], masteredEnd: [], ret7: [], ret30: [], droppedOut: [], answered: [], success: [],
-    masteryScores: [], masteryLabels: [], predicted: [], outcomes: [], zpdGap: [], quitReasons: { frustrated: 0, bored: 0 }, kinds: {}, targets: [], itemBias: [],
+    masteryScores: [], masteryLabels: [], predicted: [], outcomes: [], zpdGap: [], quitReasons: { frustrated: 0, bored: 0 }, kinds: {}, targets: [], itemBias: [], offTarget: [], authored: 0, learningStep: 0,
   };
   // Same population, bank and randomness for every policy.
   const bank = makeBank(rng(SEED + 1));
   const r = rng(SEED + 2);
+  // The course's learning step, calibrated online exactly as production does (learner/service.ts).
+  let courseStep: number = ELO_TUNING.learningStep;
+  const author: Author = { enabled: process.env.EVAL_SIM_AUTHOR !== '0', r: rng(SEED + 3), lastJob: new Map(), added: 0 };
   const start = new Date('2026-01-05T18:00:00Z').getTime();
 
   for (let id = 0; id < LEARNERS; id++) {
@@ -181,7 +229,7 @@ function runPolicy(policy: PolicyName): PolicyResult {
       for (let q = 0; q < QUESTIONS_PER_SESSION; q++) {
         const day = day0 + (q * SECONDS_PER_QUESTION) / 86_400;
         const now = new Date(start + day * 86_400_000);
-        const ctx: Ctx = { states, session, recentItems, bank, now, minutes: (q * SECONDS_PER_QUESTION) / 60, asked: q, pointer, r };
+        const ctx: Ctx = { states, session, recentItems, bank, now, minutes: (q * SECONDS_PER_QUESTION) / 60, asked: q, pointer, r, author, learner: id };
         const choice = choose(policy, ctx);
         if (!choice) break; // engine suggested a break: session ends normally
 
@@ -194,8 +242,11 @@ function runPolicy(policy: PolicyName): PolicyResult {
           { correct: a.correct, confidence: a.confidence, latencyMs: a.latencyMs, hintsUsed: 0, expectedLatencyMs: EXPECTED_MS },
           { nodes, states },
           now,
+          courseStep,
         );
+        courseStep = calibrateLearningStep(courseStep, result.state.velocity ?? 0);
         res.predicted.push(result.expected);
+        if (choice.target != null) res.offTarget.push(Math.abs(result.expected - choice.target) > 0.15);
         res.outcomes.push(a.correct);
         states = { ...states, [item.conceptId]: result.state };
         for (const [cid, p] of Object.entries(result.propagated)) states[cid] = { ...states[cid]!, pKnown: p };
@@ -252,6 +303,8 @@ function runPolicy(policy: PolicyName): PolicyResult {
     void lastDay;
     res.itemBias.push(mean(bank.map((b) => b.difficulty - b.trueDifficulty)));
   }
+  res.authored = author.added;
+  res.learningStep = courseStep;
   return res;
 }
 
@@ -275,18 +328,21 @@ const rel = reliability(e.predicted, e.outcomes);
 // Gates are regression floors set below the worst of seeds 2026, 7 and 99 at
 // 150 learners (the run is seeded, so a breach means behaviour changed). Targets are the aspirations
 // in docs/EVALS.md §1, tracked but not gating until the engine meets them.
-// Re-set in Step 12 (learning-aware Elo) and tightened in Step 13 (explicit learning step).
+// Re-set in Step 12 (learning-aware Elo), tightened in Step 13 (explicit learning step) and
+// re-set in Step 14 (Author refills on pool_low, which the selection baselines share; calibrated learning step).
 // Floors hold at the default learning speed; EVAL_SIM_LEARN_SCALE=0.5 / 0.25 is a robustness
 // check (gains shrink with slower learners, so the outcome floors do not apply there).
 const metrics: Metric[] = [
-  { name: 'Skill gain: engine − best baseline', value: gain(e) - best(gain), threshold: ['>=', 0.7], note: 'logits' },
+  { name: 'Skill gain: engine − best baseline', value: gain(e) - best(gain), threshold: ['>=', 0.65], note: 'logits' },
   { name: 'Concepts mastered: engine ÷ best baseline', value: mastered(e) / best(mastered), threshold: ['>=', 3.0], note: 'ratio' },
   { name: '30-day recall: engine − best baseline', value: ret30(e) - best(ret30), threshold: ['>=', 0.1], format: 'pct' },
-  { name: 'Mastery-estimate AUC', value: auc(e.masteryScores, e.masteryLabels), threshold: ['>=', 0.78], target: ['>=', 0.85] },
-  { name: 'Next-answer AUC', value: auc(e.predicted, e.outcomes), threshold: ['>=', 0.58], target: ['>=', 0.75], note: 'compressed by adaptive selection' },
-  { name: 'Next-answer calibration error (ECE)', value: rel.ece, threshold: ['<=', 0.07], target: ['<=', 0.03] },
-  { name: 'ZPD tracking |realised − target|', value: mean(e.zpdGap), threshold: ['<=', 0.1], target: ['<=', 0.08] },
-  { name: 'Item difficulty bias after all learners (engine)', value: e.itemBias.at(-1)!, threshold: ['>=', -0.3], target: ['>=', -0.2], note: 'estimated − true, logits' },
+  { name: 'Mastery-estimate AUC', value: auc(e.masteryScores, e.masteryLabels), threshold: ['>=', 0.75], target: ['>=', 0.85] },
+  { name: 'Next-answer AUC', value: auc(e.predicted, e.outcomes), threshold: ['>=', 0.53], target: ['>=', 0.75], note: 'compressed by adaptive selection: nearly every pick is on target' },
+  { name: 'Next-answer calibration error (ECE)', value: rel.ece, threshold: ['<=', 0.06], target: ['<=', 0.03] },
+  { name: 'ZPD tracking |realised − target|', value: mean(e.zpdGap), threshold: ['<=', 0.09], target: ['<=', 0.08] },
+  { name: 'Item difficulty bias after all learners (engine)', value: e.itemBias.at(-1)!, threshold: ['>=', -0.2], target: ['>=', -0.2], note: 'estimated − true, logits' },
+  { name: 'Off-target picks (|predicted − target| > 0.15)', value: rate(e.offTarget), threshold: ['<=', 0.05], format: 'pct', note: `${e.authored} items authored on pool_low` },
+  { name: 'Learned course learning step (engine)', value: e.learningStep, note: `logits per correct answer, started at ${ELO_TUNING.learningStep}` },
   { name: 'Dropout', value: dropout(e), format: 'pct' },
   { name: 'Dropout: engine − random', value: dropout(e) - dropout(results.random), threshold: ['<=', -0.2], target: ['<=', -0.3 * dropout(results.random)], format: 'pct' },
   { name: 'Sessions quit from boredom (engine)', value: e.quitReasons.bored!, format: 'int' },
@@ -342,7 +398,8 @@ finish({
     'Learners quit a session after too many wrong answers in a row (frustration) or too many trivially easy ones (boredom); two quits = dropout.',
     'Item-calibration drift (found by this suite, fixed in Step 12): plain Elo booked learning as item easiness, so under adaptive selection the most-served items drifted ~3.8 logits too easy, success ran at 82% against a 72% target and boredom quits drove dropout to 14 points above random. The engine now tracks learning velocity and holds item updates while a learner\u2019s residuals show their estimate is behind (packages/engine/src/elo.ts).',
     'Under-prediction (Step 13): an oracle check (engine given true skill) brought ECE to 0.027 while true item difficulties left it at 0.091, so the remaining error was the learner estimate. A velocity learned from residuals can only exist while the engine is already under-predicting; the fix is an explicit learning step per answer (AFM/PFA style), with the velocity kept small for individual differences. ECE 0.081–0.090 → 0.053–0.057; at half learning speed 0.056 → 0.033.',
-    'Off-target picks remain (~11% of answers predicted ≥ 15 points below target) when the items nearest the target were all seen recently. With true skill they are calibrated, so they cost ZPD accuracy, not prediction quality; in production the pool_low event asks the Author for items at the ideal difficulty.',
+    'Item Author (Step 14): as in production, when no unseen item is within 0.15 of the target the Author writes 3 items at the ideal level (one job per concept per 15 minutes, same authoring error as the seed bank). Off-target picks fell from ~16% to ~2%. The mastery-no-spacing baseline selects items the same way and gets the same refills, so gaps against it narrowed: the comparison now isolates scheduling, not item supply. Set EVAL_SIM_AUTHOR=0 for a fixed bank.',
+    'Calibrated learning step (Step 14): each course learns its own step from its learners\u2019 velocities (engine calibrateLearningStep). It converges from 0 or 0.2 to ~0.11 here, ~0.07 at EVAL_SIM_LEARN_SCALE=0.5 and ~0.04 at 0.25. Trade-off at full speed: ECE and ZPD improve, mastery-estimate AUC drops ~0.05; at half and quarter speed mastery AUC improves too.',
     'The simulator is a model of learning, not learning itself: use it to compare policy changes, then confirm on real learners (EVALS §8).',
   ],
 });
