@@ -53,13 +53,20 @@ export class Spend {
   }
 }
 
+/** Eval-only roles: the simulated learner and the LLM judge. */
+export type EvalRole = 'persona' | 'judge';
+
 /** A RunContext for evals: same interface agents expect, no database. */
-export function evalRun(agent: AgentName, spend: Spend): RunContext & { tools: Array<{ name: string; ok: boolean }> } {
-  const model = modelFor(agent);
+export function evalRun(agent: AgentName | EvalRole, spend: Spend): RunContext & { tools: Array<{ name: string; ok: boolean }> } {
+  const model =
+    agent === 'persona' || agent === 'judge'
+      ? (process.env[`EVAL_MODEL_${agent.toUpperCase()}`] ?? 'claude-opus-5-5')
+      : modelFor(agent);
   const tools: Array<{ name: string; ok: boolean }> = [];
   return {
     id: `eval-${agent}-${spend.calls}`,
-    agent,
+    // Personas and judges are not production agents; the label only appears in errors.
+    agent: agent as AgentName,
     model,
     tools,
     recordUsage(u) {
