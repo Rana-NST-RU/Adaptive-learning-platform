@@ -1,10 +1,10 @@
 // Integration tests: real Postgres, real migrations, real service code.
 // Each run creates a throwaway database, migrates and seeds it, and drops it
-// afterwards (test/integration/global-setup.ts). Unit tests (vitest.config.ts)
+// afterwards (test/throwaway-db.ts). Unit tests (vitest.config.ts)
 // stay database-free.
 //
 //   npm run test:integration -w @alp/web
-//   TEST_DATABASE_URL=postgres://user:pass@host:5432/postgres   server to use (default: the server in DATABASE_URL)
+//   TEST_DATABASE_URL=postgres://user:pass@host:5432/postgres   server to use (default: the server in DATABASE_URL); see test/throwaway-db.ts
 //   KEEP_TEST_DB=1                                              keep the database for inspection
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
