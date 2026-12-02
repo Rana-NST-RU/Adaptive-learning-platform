@@ -3,7 +3,7 @@
 // a learner, so they don't depend on each other's order.
 
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { inject } from 'vitest';
 import { db, schema } from '../../src/server/db';
 import { enroll, nextStep, startSession, type StepView } from '../../src/server/learner/service';
@@ -51,3 +51,31 @@ export const answer = (itemId: string, response: string, extra: { confidence?: n
   confidence: extra.confidence ?? null,
   latencyMs: extra.latencyMs ?? 8_000,
 });
+
+/** Poll until `check` returns a truthy value (background jobs run in-process via the Conductor). */
+export async function waitFor<T>(check: () => Promise<T | null | undefined | false>, what: string, timeoutMs = 10_000): Promise<T> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const v = await check();
+    if (v) return v;
+    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+/** Wait until no job is running or ready to run, twice in a row (emit() is fire-and-forget). */
+export async function jobsIdle(timeoutMs = 10_000) {
+  let quiet = 0;
+  await waitFor(
+    async () => {
+      const [row] = await db.execute<{ n: number }>(
+        sql`select count(*)::int as n from jobs where status = 'running' or (status = 'queued' and run_after <= now())`,
+      );
+      quiet = row!.n === 0 ? quiet + 1 : 0;
+      if (quiet < 3) await new Promise((r) => setTimeout(r, 60));
+      return quiet >= 3;
+    },
+    'background jobs to finish',
+    timeoutMs,
+  );
+}

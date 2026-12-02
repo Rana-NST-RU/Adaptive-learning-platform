@@ -1,0 +1,250 @@
+// Event → Conductor → agent → database, with a scripted fake Claude.
+// Everything but the model is real: the job queue and its cooldowns, the SDK
+// tool runner calling our tool code, the plan and item validators, the
+// Verifier's acceptance rule, agent tracing and token budgets.
+
+import { and, eq, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { authoredDifficultyToLogit } from '@alp/engine';
+import { db, schema } from '../../src/server/db';
+import { emit } from '../../src/server/conductor';
+import { nextStep } from '../../src/server/learner/service';
+import { DSA_CONCEPTS } from '../../src/server/db/seed/dsa';
+import { FAKE_USAGE_TOKENS, FakeClaude, type FakeRequest } from './fake-claude';
+import { courseId, jobsIdle, newLearner, sessionRow, waitFor } from './helpers';
+
+const fake = new FakeClaude();
+
+beforeAll(async () => {
+  process.env.ANTHROPIC_BASE_URL = await fake.start();
+  process.env.ANTHROPIC_API_KEY = 'fake-key-for-tests';
+});
+afterAll(async () => {
+  await jobsIdle();
+  await fake.stop();
+});
+
+/** Default scripts: the Director keeps the plan and the Author writes nothing, so background events stay quiet. */
+beforeEach(() => {
+  fake.reset();
+  fake.on('director', (r) => (r.turn === 0 ? { toolUse: [{ name: 'keep_current_plan', input: { reason: 'The engine is on track.' } }] } : { text: 'Done.' }));
+  fake.on('author', () => ({ text: 'Nothing to add.' }));
+});
+afterEach(async () => {
+  await jobsIdle();
+  fake.assertNoStrays();
+});
+
+const conceptId = async (slug: string) =>
+  (await db.query.concepts.findFirst({ where: and(eq(schema.concepts.courseId, courseId()), eq(schema.concepts.slug, slug)) }))!.id;
+
+const runsFor = (userId: string, agent: string) =>
+  db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, userId), eq(schema.agentRuns.agent, agent)));
+
+const plan = (over: Record<string, unknown> = {}) => ({
+  headline: 'Warm up on Big-O before moving on',
+  steps: ['Two short Big-O questions', 'Then we pick up the pace'],
+  reason: 'Starting with the basics builds a steady base.',
+  focusConcept: 'big-o',
+  targetDelta: 0.05,
+  modeOverride: 'focus',
+  durationMinutes: 10,
+  ...over,
+});
+
+describe('Learning Director', () => {
+  it('session start → Director job → plan stored on the session and shown with the next question', async () => {
+    fake.on('director', (r) => (r.turn === 0 ? { toolUse: [{ name: 'set_session_plan', input: plan() }] } : { text: 'Plan set.' }));
+    const { userId, sessionId } = await newLearner();
+
+    const s = await waitFor(async () => (await sessionRow(sessionId)).plan, 'the Director plan');
+    expect(s).toMatchObject({ by: 'director', trigger: 'session_started', focusConceptId: await conceptId('big-o'), targetDelta: 0.05, modeOverride: 'focus' });
+    const minutesLeft = (new Date(s.expiresAt!).getTime() - Date.now()) / 60_000;
+    expect(minutesLeft).toBeGreaterThan(9);
+    expect(minutesLeft).toBeLessThanOrEqual(10);
+
+    // The request carried the real prompt and tools.
+    const [first] = fake.calls('director');
+    expect(first!.tools.sort()).toEqual(['keep_current_plan', 'request_items', 'set_session_plan']);
+    expect(first!.prompt).toContain('session started');
+    expect(fake.calls('director')[1]!.toolResults[0]).toMatch(/Plan accepted/);
+
+    // Traced: one succeeded run with its tool call and token usage.
+    const runs = await runsFor(userId, 'director');
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ status: 'succeeded', trigger: 'session_started', inputTokens: 2 * 1_200, outputTokens: 2 * 300 });
+    expect(runs[0]!.toolCalls).toEqual([expect.objectContaining({ name: 'set_session_plan', ok: true })]);
+
+    const step = await nextStep(userId, sessionId);
+    expect(step.plan?.headline).toBe('Warm up on Big-O before moving on');
+  });
+
+  it('fixes a draft the plan rules reject, using the error the tool returned', async () => {
+    fake.on('director', (r: FakeRequest) => {
+      if (r.turn === 0) return { toolUse: [{ name: 'set_session_plan', input: plan({ focusConcept: 'dynamic-programming' }) }] };
+      if (r.turn === 1) {
+        expect(r.toolResults[0]).toMatch(/locked/);
+        return { toolUse: [{ name: 'set_session_plan', input: plan({ focusConcept: null }) }] };
+      }
+      return { text: 'Done.' };
+    });
+    const { userId, sessionId } = await newLearner();
+
+    const s = await waitFor(async () => (await sessionRow(sessionId)).plan, 'the corrected plan');
+    expect(s.focusConceptId).toBeNull();
+    const [run] = await runsFor(userId, 'director');
+    expect(run!.toolCalls).toHaveLength(2);
+    expect(fake.calls('director')).toHaveLength(3);
+  });
+});
+
+// Two well-formed recursion items and one with a key the blind solver disagrees with.
+const recursion = DSA_CONCEPTS.find((c) => c.slug === 'recursion')!;
+const [NO_BASE, CALLS_LINEAR] = recursion.misconceptions.map((m) => m.id) as [string, string];
+const draft = (stem: string, correct: string, wrongs: [string, string, string], level: number) => ({
+  stem,
+  code: null,
+  codeLanguage: null,
+  options: [
+    { text: correct, correct: true, misconceptionId: null, feedback: 'Yes, that is the reasoning.' },
+    { text: wrongs[0], correct: false, misconceptionId: NO_BASE, feedback: 'Tempting, but check where the recursion stops.' },
+    { text: wrongs[1], correct: false, misconceptionId: CALLS_LINEAR, feedback: 'Two calls per level multiply, they do not add.' },
+    { text: wrongs[2], correct: false, misconceptionId: null, feedback: 'Not quite; trace a small input by hand.' },
+  ],
+  explanation: 'Trace the calls for a small input and count how the call tree grows level by level.',
+  hints: ['Draw the call tree for a small input.', 'Count the calls on each level of the tree.'],
+  level,
+  bloom: 'apply' as const,
+  citations: [],
+});
+const GOOD_1 = draft('A recursive function calls itself twice on n - 1 and stops at n = 0. How many calls does it make for input n, roughly?', 'About 2ⁿ', ['It never stops', 'About 2n', 'About n²'], 3);
+const GOOD_2 = draft('Which part of a recursive function guarantees that the descent eventually stops for valid input?', 'The base case', ['The recursive call', 'The return type', 'The call stack'], 2);
+const FLAWED = draft('A function recurses on n // 2 until n reaches 1. What is the maximum recursion depth for input n?', 'About log₂ n', ['Unbounded', 'About n / 2', 'About n'], 3);
+const UNTAGGED = { ...FLAWED, options: FLAWED.options.map((o) => ({ ...o, misconceptionId: null })) };
+
+describe('Director → Item Author → Verifier → bank', () => {
+  it('request_items queues an Author job; validated drafts are verified and stored, the flawed one as rejected', async () => {
+    const recursionId = await conceptId('recursion');
+    const before = await db.select().from(schema.items).where(eq(schema.items.conceptId, recursionId));
+
+    let directorAsked = false;
+    fake.on('director', (r) => {
+      if (r.turn === 0 && !directorAsked) {
+        directorAsked = true;
+        return {
+          toolUse: [
+            { name: 'request_items', input: { concept: 'recursion', misconceptionId: null } },
+            { name: 'keep_current_plan', input: { reason: 'Fresh recursion questions are on the way.' } },
+          ],
+        };
+      }
+      return r.turn === 0 ? { toolUse: [{ name: 'keep_current_plan', input: { reason: 'On track.' } }] } : { text: 'Done.' };
+    });
+    fake.on('author', (r) => {
+      if (!r.prompt.includes('concept "Recursion"')) return { text: 'Nothing to add.' };
+      if (r.turn === 0) return { toolUse: [{ name: 'search_knowledge', input: { query: 'recursion base case call tree' } }, { name: 'list_existing_items', input: {} }] };
+      if (r.turn === 1) return { toolUse: [{ name: 'submit_item', input: GOOD_1 }, { name: 'submit_item', input: GOOD_2 }, { name: 'submit_item', input: UNTAGGED }] };
+      if (r.turn === 2) {
+        expect(r.toolResults.at(-1)).toMatch(/At least two distractors/);
+        return { toolUse: [{ name: 'submit_item', input: FLAWED }] };
+      }
+      return { text: 'Wrote three recursion questions.' };
+    });
+    fake.on('blind', (r) => {
+      const prompt = r.prompt;
+      // Options are listed 0-based; the key is always option 0. The blind solver disagrees on the flawed item.
+      const answerIndex = prompt.includes('n // 2') ? 2 : 0;
+      return { json: { reasoning: 'Worked it through.', answerIndex, confidence: 0.9, ambiguity: [] } };
+    });
+    fake.on('audit', () => ({
+      json: { keyCorrect: true, singleBestAnswer: true, grounded: true, distractorsMatchMisconceptions: true, estimatedLevel: 3, issues: [], verdict: 'accept', repairedExplanation: null },
+    }));
+
+    const { userId } = await newLearner();
+
+    const added = await waitFor(async () => {
+      const rows = await db.select().from(schema.items).where(and(eq(schema.items.conceptId, recursionId), eq(schema.items.source, 'agent')));
+      return rows.length === 3 ? rows : null;
+    }, 'three agent-written recursion items');
+    await jobsIdle();
+
+    const byStem = new Map(added.map((i) => [i.stem, i]));
+    for (const [d, status] of [[GOOD_1, 'active'], [GOOD_2, 'active'], [FLAWED, 'rejected']] as const) {
+      const row = byStem.get(d.stem)!;
+      const level = Math.round((d.level + 3) / 2);
+      expect(row).toMatchObject({ status, answer: 'a', authoredLevel: level, difficulty: authoredDifficultyToLogit(level), createdBy: 'agent:author' });
+      expect(row.options.map((o) => o.misconceptionId)).toEqual([null, NO_BASE, CALLS_LINEAR, null]);
+    }
+    expect(byStem.get(FLAWED.stem)!.verifierNotes).toMatch(/REJECTED: blind solver chose option 2, key is 0/);
+    expect(byStem.get(GOOD_1.stem)!.verifierNotes).toMatch(/^ACCEPTED/);
+    expect(before.every((b) => !byStem.has(b.stem))).toBe(true);
+
+    // The pool_low job was routed with the Director's ideal difficulty and finished.
+    const jobs = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `author:${recursionId}`));
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ kind: 'author_items', status: 'done', error: null });
+    expect(typeof jobs[0]!.payload.idealDifficulty).toBe('number');
+
+    // Traced per agent: one Author run (4 submits, the rejected draft resubmitted) and one Verifier run per draft.
+    const [author] = await runsFor(userId, 'author');
+    expect(author!.toolCalls.filter((t) => t.name === 'submit_item')).toHaveLength(4);
+    expect(author!.summary).toBe('Wrote 3 new questions on Recursion');
+    expect(await runsFor(userId, 'verifier')).toHaveLength(3);
+    expect(fake.calls('blind')).toHaveLength(3);
+    expect(fake.calls('audit')).toHaveLength(3);
+
+    // Cooldown: another pool_low for the same concept within 15 minutes queues nothing.
+    await emit({ type: 'pool_low', userId, conceptId: recursionId, idealDifficulty: 0 });
+    await jobsIdle();
+    expect(await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `author:${recursionId}`))).toHaveLength(1);
+  });
+});
+
+describe('failures and budgets', () => {
+  it('a failed agent call is traced, and the job is re-queued with backoff instead of lost', async () => {
+    fake.on('director', () => ({ status: 400, message: 'fake Claude: simulated bad request' }));
+    const { userId, sessionId } = await newLearner();
+
+    const job = await waitFor(async () => {
+      const [j] = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `director:${sessionId}:session_started`));
+      return j && j.status === 'queued' && j.attempts === 1 ? j : null;
+    }, 'the Director job to be re-queued');
+    expect(job.error).toMatch(/simulated bad request/);
+    expect(job.runAfter.getTime()).toBeGreaterThan(Date.now() + 5_000);
+
+    const [run] = await runsFor(userId, 'director');
+    expect(run).toMatchObject({ status: 'failed' });
+    expect(run!.error).toMatch(/simulated bad request/);
+    expect((await sessionRow(sessionId)).plan).toBeNull();
+
+    // Don't let the retry fire into a later test.
+    await db.update(schema.jobs).set({ status: 'failed' }).where(eq(schema.jobs.id, job.id));
+  });
+
+  it('over the daily token budget, the agent is skipped (not failed) and the session carries on', async () => {
+    const { userId, sessionId, step } = await newLearner();
+    await waitFor(async () => (await runsFor(userId, 'director')).find((r) => r.status === 'succeeded'), 'the opening Director run');
+    await jobsIdle();
+    const callsBefore = fake.calls('director').length;
+
+    process.env.ALP_DAILY_TOKEN_BUDGET = String(FAKE_USAGE_TOKENS); // already spent 2 × that today
+    try {
+      await emit({ type: 'struggling', userId, sessionId, conceptId: (await db.query.items.findFirst({ where: eq(schema.items.id, step.item.id) }))!.conceptId });
+      const skipped = await waitFor(async () => (await runsFor(userId, 'director')).find((r) => r.status === 'skipped'), 'a skipped Director run');
+      expect(skipped.summary).toMatch(/budget/i);
+      await jobsIdle();
+      const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `director:${sessionId}:struggling`));
+      expect(job).toMatchObject({ status: 'done', error: null });
+      expect(fake.calls('director')).toHaveLength(callsBefore);
+      expect((await nextStep(userId, sessionId)).item).not.toBeNull();
+    } finally {
+      delete process.env.ALP_DAILY_TOKEN_BUDGET;
+    }
+  });
+});
+
+// Keep the shared seed course's state visible when a test fails.
+afterAll(async () => {
+  const [row] = await db.execute<{ n: number }>(sql`select count(*)::int as n from jobs where status = 'failed' and kind <> 'director_replan'`);
+  if (row!.n) console.warn(`${row!.n} non-Director job(s) failed during the agent tests`);
+});
