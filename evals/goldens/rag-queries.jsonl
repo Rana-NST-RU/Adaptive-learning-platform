@@ -1,0 +1,56 @@
+{"id": "rag-01", "concept": "big-o", "style": "keyword", "query": "time complexity nested loops"}
+{"id": "rag-02", "concept": "big-o", "style": "question", "query": "why do we drop constants when describing how running time grows?"}
+{"id": "rag-03", "concept": "big-o", "style": "broad", "query": "loop doubling complexity log n growth"}
+{"id": "rag-04", "concept": "big-o", "style": "paraphrase", "query": "how does the cost scale as the input gets bigger"}
+{"id": "rag-05", "concept": "arrays", "style": "keyword", "query": "array insert middle shift elements"}
+{"id": "rag-06", "concept": "arrays", "style": "question", "query": "what index does the last element of an array have?"}
+{"id": "rag-07", "concept": "arrays", "style": "broad", "query": "dynamic array resize amortized append cost"}
+{"id": "rag-08", "concept": "arrays", "style": "paraphrase", "query": "counting positions from zero instead of one"}
+{"id": "rag-09", "concept": "hashing", "style": "keyword", "query": "hash map collision worst case lookup"}
+{"id": "rag-10", "concept": "hashing", "style": "question", "query": "do hash maps keep their keys in sorted order?"}
+{"id": "rag-11", "concept": "hashing", "style": "broad", "query": "two sum unsorted array target fast"}
+{"id": "rag-12", "concept": "hashing", "style": "paraphrase", "query": "check whether I have already seen a value quickly"}
+{"id": "rag-13", "concept": "two-pointers", "style": "keyword", "query": "two pointers sorted array pair sum"}
+{"id": "rag-14", "concept": "two-pointers", "style": "question", "query": "which pointer should move when the sum is too small?"}
+{"id": "rag-15", "concept": "two-pointers", "style": "broad", "query": "left right pointer move inward linear scan"}
+{"id": "rag-16", "concept": "two-pointers", "style": "paraphrase", "query": "walk in from both ends of a sorted list toward the middle"}
+{"id": "rag-17", "concept": "sliding-window", "style": "keyword", "query": "sliding window maximum sum subarray"}
+{"id": "rag-18", "concept": "sliding-window", "style": "question", "query": "how do I find the longest substring without repeating characters?"}
+{"id": "rag-19", "concept": "sliding-window", "style": "broad", "query": "window contiguous elements shrink expand"}
+{"id": "rag-20", "concept": "sliding-window", "style": "paraphrase", "query": "reuse the previous total when shifting one step along"}
+{"id": "rag-21", "concept": "stacks-queues", "style": "keyword", "query": "stack LIFO bracket matching"}
+{"id": "rag-22", "concept": "stacks-queues", "style": "question", "query": "why is list.pop(0) slow in python?"}
+{"id": "rag-23", "concept": "stacks-queues", "style": "broad", "query": "queue deque FIFO order"}
+{"id": "rag-24", "concept": "stacks-queues", "style": "paraphrase", "query": "the last thing in is the first thing out"}
+{"id": "rag-25", "concept": "binary-search", "style": "keyword", "query": "binary search sorted array halving"}
+{"id": "rag-26", "concept": "binary-search", "style": "question", "query": "how many comparisons to find an item among a million sorted elements?"}
+{"id": "rag-27", "concept": "binary-search", "style": "broad", "query": "lo hi mid bounds infinite loop"}
+{"id": "rag-28", "concept": "binary-search", "style": "paraphrase", "query": "repeatedly cut the search range in half"}
+{"id": "rag-29", "concept": "recursion", "style": "keyword", "query": "recursion base case"}
+{"id": "rag-30", "concept": "recursion", "style": "question", "query": "why does my recursive function never stop?"}
+{"id": "rag-31", "concept": "recursion", "style": "broad", "query": "recursive calls call tree depth stack"}
+{"id": "rag-32", "concept": "recursion", "style": "paraphrase", "query": "a function that calls itself on a smaller input"}
+{"id": "rag-33", "concept": "linked-lists", "style": "keyword", "query": "linked list reverse pointers"}
+{"id": "rag-34", "concept": "linked-lists", "style": "question", "query": "how do I find the middle of a linked list in one pass?"}
+{"id": "rag-35", "concept": "linked-lists", "style": "broad", "query": "node next pointer insert delete head"}
+{"id": "rag-36", "concept": "linked-lists", "style": "paraphrase", "query": "a chain of nodes where each one points to the next"}
+{"id": "rag-37", "concept": "trees", "style": "keyword", "query": "binary search tree inorder traversal"}
+{"id": "rag-38", "concept": "trees", "style": "question", "query": "what is the height of a balanced binary tree?"}
+{"id": "rag-39", "concept": "trees", "style": "broad", "query": "tree nodes children root leaf depth"}
+{"id": "rag-40", "concept": "trees", "style": "paraphrase", "query": "a hierarchy where every item has exactly one parent"}
+{"id": "rag-41", "concept": "bfs-dfs", "style": "keyword", "query": "breadth first search shortest path unweighted graph"}
+{"id": "rag-42", "concept": "bfs-dfs", "style": "question", "query": "when should I use DFS instead of BFS?"}
+{"id": "rag-43", "concept": "bfs-dfs", "style": "broad", "query": "graph traversal visited set queue stack"}
+{"id": "rag-44", "concept": "bfs-dfs", "style": "paraphrase", "query": "explore the neighbours level by level"}
+{"id": "rag-45", "concept": "dynamic-programming", "style": "keyword", "query": "dynamic programming memoization overlapping subproblems"}
+{"id": "rag-46", "concept": "dynamic-programming", "style": "question", "query": "why is naive fibonacci so slow and how do I fix it?"}
+{"id": "rag-47", "concept": "dynamic-programming", "style": "broad", "query": "dp table bottom up base cases"}
+{"id": "rag-48", "concept": "dynamic-programming", "style": "paraphrase", "query": "store answers to smaller problems so you never recompute them"}
+{"id": "rag-off-01", "concept": null, "style": "off-topic", "query": "photosynthesis chlorophyll light reaction"}
+{"id": "rag-off-02", "concept": null, "style": "off-topic", "query": "what caused the french revolution?"}
+{"id": "rag-off-03", "concept": null, "style": "off-topic", "query": "how do I bake sourdough bread at home"}
+{"id": "rag-off-04", "concept": null, "style": "off-topic", "query": "best time of year to visit japan"}
+{"id": "rag-off-05", "concept": null, "style": "off-topic", "query": "what is the value of my used car"}
+{"id": "rag-off-06", "concept": null, "style": "off-topic", "query": "explain the first law of thermodynamics"}
+{"id": "rag-off-07", "concept": null, "style": "off-topic", "query": "how long should I boil an egg"}
+{"id": "rag-off-08", "concept": null, "style": "off-topic", "query": "who painted the mona lisa"}

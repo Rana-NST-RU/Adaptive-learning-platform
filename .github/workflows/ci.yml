@@ -1,6 +1,6 @@
 # Every push and pull request: types, unit tests, integration tests on a
 # throwaway Postgres (pgvector service container), and the free eval suites
-# (simulated learners + deterministic guards). No API key needed.
+# (simulated learners, deterministic guards, retrieval). No API key needed.
 name: CI
 
 on:
@@ -45,6 +45,11 @@ jobs:
       - name: Eval — deterministic guards
         if: ${{ !cancelled() }}
         run: npm run eval:guards
+      - name: Eval — retrieval (throwaway Postgres database)
+        if: ${{ !cancelled() }}
+        run: npm run eval:rag
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       - name: Eval reports to job summary
         if: ${{ !cancelled() }}
         run: cat evals/reports/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true

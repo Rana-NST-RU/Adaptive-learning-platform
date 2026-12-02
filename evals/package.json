@@ -7,6 +7,7 @@
   "scripts": {
     "sim": "tsx src/sim/run.ts",
     "guards": "tsx --conditions=react-server src/guards/run.ts",
+    "rag": "tsx --conditions=react-server src/rag/run.ts",
     "verifier": "tsx --conditions=react-server src/llm/verifier.ts",
     "director": "tsx --conditions=react-server src/llm/director.ts",
     "tutor": "tsx --conditions=react-server src/llm/tutor.ts",
