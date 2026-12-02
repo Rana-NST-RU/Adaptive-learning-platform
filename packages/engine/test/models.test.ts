@@ -106,6 +106,14 @@ describe('Elo / IRT', () => {
     expect(v.trend).toBeGreaterThan(0.2);
   });
 
+  it('practice itself raises ability by the learning step', () => {
+    // An answer the model was already sure of carries no Elo surprise; what moves ability is the learning step.
+    const sure = eloUpdate(0, -12, true, 50, 50, 0.25);
+    expect(sure.ability - sure.velocity).toBeCloseTo(ELO_TUNING.learningStep, 3);
+    const unsure = eloUpdate(0, 12, false, 50, 50, 0);
+    expect(unsure.ability - unsure.velocity).toBeCloseTo(ELO_TUNING.learningStep * ELO_TUNING.learningStepWrong, 3);
+  });
+
   it('does not book learning as item easiness under adaptive selection', () => {
     // Learners improve 0.15 logits per answer and are always given the item
     // nearest a 72% target. Plain Elo drifted such a bank well below its true

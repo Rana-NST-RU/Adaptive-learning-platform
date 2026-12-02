@@ -14,13 +14,17 @@
 // improving learners, who beat it, so it looks easier still). The simulated-
 // learner study (evals, sim suite) measured the most-served items drifting
 // ~3.8 logits too easy, success running at 82% against a 72% target, and
-// boredom quits dominating dropout. Three changes close it:
-//   1. Learning velocity: an alpha-beta filter on ability, so the estimate
-//      keeps up with a learner who is improving instead of lagging forever.
-//   2. Residual gate: a running mean of the learner's residuals on this
+// boredom quits dominating dropout. Four changes close it:
+//   1. Learning step (Step 13): practice causes learning, so every graded
+//      answer raises ability by a small population-level step before the Elo
+//      correction (as in AFM/PFA, and Papoušek et al.'s PFA+Elo). Without it the
+//      estimate can only catch up by first under-predicting.
+//   2. Learning velocity: a small alpha-beta term on top, so an individual who
+//      learns faster (or slower: it can go negative) than the step is tracked.
+//   3. Residual gate: a running mean of the learner's residuals on this
 //      concept; while it shows the estimate is clearly behind (or ahead), the
 //      surprise is about the learner, not the item, and the item is left alone.
-//   3. Item steps shrink faster with exposure, so a shared item settles.
+//   4. Item steps shrink faster with exposure, so a shared item settles.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
@@ -38,8 +42,17 @@ export function uncertainty(n: number, a = 1.0, b = 0.06): number {
   return a / (1 + b * n);
 }
 
-/** Tuning, chosen on the simulated-learner study (seeds 2026, 7, 99). */
+/**
+ * Tuning, chosen on the simulated-learner study (seeds 2026, 7, 99), and
+ * checked at full, half and quarter simulated learning speed
+ * (EVAL_SIM_LEARN_SCALE) so a step that suits fast learners does not
+ * overshoot slow ones.
+ */
 export const ELO_TUNING = {
+  /** Logits of ability gained per correct answer, before the Elo correction (AFM/PFA fits: ~0.05–0.2). */
+  learningStep: 0.07,
+  /** A wrong answer teaches less than a correct one (PFA: ρ < γ). */
+  learningStepWrong: 0.6,
   /** Item step K(n) = 0.6 / (1 + 0.1·n): shared items settle after ~100 answers. */
   itemK: { a: 0.6, b: 0.1 },
   /** Weight of the newest residual in the running mean (≈ last 5 answers). */
@@ -47,7 +60,7 @@ export const ELO_TUNING = {
   /** |running residual| at which item updates stop entirely (linear fade to it). */
   itemGate: 0.15,
   /** Velocity filter: v ← clamp(decay·v + gain·residual, ±max), logits per answer. */
-  velocityGain: 0.1,
+  velocityGain: 0.03,
   velocityDecay: 0.95,
   velocityMax: 0.4,
 } as const;
@@ -86,7 +99,7 @@ export function eloUpdate(
   const itemWeight = Math.max(0, 1 - Math.abs(trend) / t.itemGate);
 
   return {
-    ability: ability + uncertainty(learnerAttempts) * delta + velocity,
+    ability: ability + uncertainty(learnerAttempts) * delta + t.learningStep * (correct ? 1 : t.learningStepWrong) + velocity,
     // Items calibrate more slowly; they are shared across many learners.
     difficulty: difficulty - uncertainty(itemAttempts, t.itemK.a, t.itemK.b) * itemWeight * delta,
     expected,
