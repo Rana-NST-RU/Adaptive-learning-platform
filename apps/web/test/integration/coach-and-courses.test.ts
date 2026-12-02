@@ -131,7 +131,7 @@ describe('Course building', () => {
       return { json: { documentSummary: 'Python basics notes.', contexts: Array.from({ length: n }, (_, i) => ({ ordinal: i, context: `Section ${i} of the Python notes` })) } };
     });
     fake.on('architect', (r) => {
-      if (r.turn === 0) return { toolUse: [{ name: 'search_material', input: { query: 'loops' } }] };
+      if (r.turn === 0) return { toolUse: [{ name: 'search_material', input: { query: 'python loops functions' } }] };
       if (r.turn === 1) {
         citedChunk = r.toolResults[0]!.match(/\[chunk ([^\]]+)\]/)![1]!;
         const cyclic = [concept('variables', 'Variables', []), concept('loops', 'Loops', ['functions']), concept('functions', 'Functions', ['loops']), concept('recursion', 'Recursion', ['functions'])];

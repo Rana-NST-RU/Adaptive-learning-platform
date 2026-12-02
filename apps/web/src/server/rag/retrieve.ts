@@ -1,6 +1,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Hybrid knowledge retrieval for agents (docs/ARCHITECTURE.md §5).
 //   1. full-text search (Postgres tsvector) and vector search (pgvector),
+//      full-text ranked by coverage: chunks with every query word first, then
+//      chunks with some of them (a strict AND returned nothing for broad
+//      queries like "python loops functions"; see evals/src/rag),
 //   2. fused with reciprocal-rank fusion (RRF, k = 60),
 //   3. graph expansion: boost chunks of the target concept and its
 //      prerequisites (recursive CTE over concept_edges).
@@ -22,17 +25,47 @@ export interface RetrievedChunk {
 }
 
 const RRF_K = 60;
+/**
+ * Default coverage floor for partial full-text matches. evals/src/rag sweeps
+ * it: any floor trades on-topic hits for fewer off-topic matches (0.34 → hit@5
+ * 1.00 → 0.90, off-topic answered 0.50 → 0.25). Grounding matters more, and
+ * agents judge relevance (the Tutor declines off-topic asks, the Verifier
+ * rejects ungrounded items), so no floor; partial matches are labelled instead.
+ */
+export const MIN_COVERAGE = 0;
 
 export async function searchKnowledge(opts: {
   courseId: string;
   query: string;
   conceptId?: string;
   k?: number;
+  /**
+   * 'ranked' (default): any query word can match; chunks matching all of them
+   * rank first. 'all': only chunks matching every word (the original
+   * behaviour, kept for the retrieval eval's baseline).
+   */
+  textMatch?: 'ranked' | 'all';
+  /**
+   * Ranked mode only: a chunk matching some but not all query words must
+   * contain at least this share of them (keeps off-topic queries from
+   * matching on one incidental word). Chunks matching every word always pass.
+   */
+  minCoverage?: number;
 }): Promise<RetrievedChunk[]> {
   const k = Math.min(10, opts.k ?? 5);
   const pool = k * 4;
   const conceptId = opts.conceptId ?? null;
   const qvec = await embedQuery(opts.query);
+  const strictOnly = opts.textMatch === 'all';
+  const minCoverage = opts.minCoverage ?? MIN_COVERAGE;
+  // Share of the query's lexemes present in the chunk.
+  const coverage = sql`(cardinality(array(select unnest(tsvector_to_array(c.tsv)) intersect select unnest(q.lexemes)))::real / greatest(1, cardinality(q.lexemes)))`;
+  const match = strictOnly
+    ? sql`c.tsv @@ q.strict`
+    : sql`c.tsv @@ coalesce(q.loose, q.strict) and (c.tsv @@ q.strict or ${coverage} >= ${minCoverage})`;
+  const order = strictOnly
+    ? sql`ts_rank(c.tsv, q.strict) desc`
+    : sql`(c.tsv @@ q.strict) desc, ts_rank(c.tsv, coalesce(q.loose, q.strict)) desc`;
 
   const rows = await db.execute<{
     id: string;
@@ -40,6 +73,7 @@ export async function searchKnowledge(opts: {
     content: string;
     concept_id: string | null;
     fts_rank: number | null;
+    all_words: boolean | null;
     vec_rank: number | null;
     near: boolean;
     exact: boolean;
@@ -51,12 +85,17 @@ export async function searchKnowledge(opts: {
       from concept_edges e join near on e.to_concept = near.id
       where near.depth < 2 and e.kind = 'prerequisite'
     ),
-    q as (select websearch_to_tsquery('english', ${opts.query}) as tsq),
+    q as (
+      select websearch_to_tsquery('english', ${opts.query}) as strict,
+             -- the same words OR-ed: plainto_tsquery gives 'a' & 'b', which becomes 'a' | 'b'
+             nullif(replace(plainto_tsquery('english', ${opts.query})::text, ' & ', ' | '), '')::tsquery as loose,
+             tsvector_to_array(to_tsvector('english', ${opts.query})) as lexemes
+    ),
     fts as (
-      select c.id, row_number() over (order by ts_rank(c.tsv, q.tsq) desc) as r
+      select c.id, row_number() over (order by ${order}) as r, (c.tsv @@ q.strict) as all_words
       from chunks c, q
-      where c.course_id = ${opts.courseId}::uuid and c.tsv @@ q.tsq
-      order by ts_rank(c.tsv, q.tsq) desc
+      where c.course_id = ${opts.courseId}::uuid and ${match}
+      order by ${order}
       limit ${pool}
     ),
     vec as (
@@ -71,7 +110,7 @@ export async function searchKnowledge(opts: {
     ),
     ids as (select id from fts union select id from vec union select id from own)
     select c.id, c.context, c.content, c.concept_id,
-           fts.r as fts_rank, vec.r as vec_rank,
+           fts.r as fts_rank, fts.all_words, vec.r as vec_rank,
            (c.concept_id in (select id from near where depth > 0)) as near,
            (c.concept_id = ${conceptId}::uuid) as exact
     from ids
@@ -85,7 +124,7 @@ export async function searchKnowledge(opts: {
       let score = 0;
       if (r.fts_rank != null) {
         score += 1 / (RRF_K + Number(r.fts_rank));
-        via.push('keyword');
+        via.push(r.all_words ? 'keyword' : 'keyword (partial)');
       }
       if (r.vec_rank != null) {
         score += 1 / (RRF_K + Number(r.vec_rank));
