@@ -1,0 +1,200 @@
+// Groq adapter and provider registry, against a local fake of Groq's
+// OpenAI-compatible API (no network, no key).
+
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { groqProvider, strictSchema } from './groq';
+import { availableProviders, modelFor, providerNameFor } from './index';
+import type { RunContext, Usage } from './types';
+
+type Reply = { status?: number; headers?: Record<string, string>; json?: unknown; sse?: unknown[] };
+let script: (body: any, n: number) => Reply = () => ({ status: 500, json: { error: { message: 'unscripted' } } });
+const bodies: any[] = [];
+const server = http.createServer((req, res) => {
+  let raw = '';
+  req.on('data', (c) => (raw += c));
+  req.on('end', () => {
+    const body = JSON.parse(raw);
+    bodies.push(body);
+    const r = script(body, bodies.length);
+    if (r.sse) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      for (const ev of r.sse) res.write(`data: ${typeof ev === 'string' ? ev : JSON.stringify(ev)}\n\n`);
+      return res.end();
+    }
+    res.writeHead(r.status ?? 200, { 'content-type': 'application/json', ...(r.headers ?? {}) });
+    res.end(JSON.stringify(r.json));
+  });
+});
+
+const ENV = ['GROQ_API_KEY', 'GROQ_BASE_URL', 'GROQ_MODEL', 'GROQ_MODEL_TUTOR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ALP_AGENTS', 'ALP_MODEL', 'ALP_PROVIDER', 'ALP_PROVIDER_TUTOR'];
+const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
+let base = '';
+beforeAll(async () => {
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => {
+  server.close();
+  for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : (process.env[k] = v);
+});
+beforeEach(() => {
+  for (const k of ENV) delete process.env[k];
+  process.env.GROQ_API_KEY = 'gsk_test';
+  process.env.GROQ_BASE_URL = base;
+  bodies.length = 0;
+});
+afterEach(() => {
+  script = () => ({ status: 500, json: { error: { message: 'unscripted' } } });
+});
+
+function run(model = 'openai/gpt-oss-120b') {
+  const usage: Usage[] = [];
+  const tools: string[] = [];
+  const ctx: RunContext = { id: 't', agent: 'coach', provider: 'groq', model, recordUsage: (u) => u && usage.push(u), recordTool: (n) => tools.push(n) };
+  return { ctx, usage, tools };
+}
+const completion = (message: Record<string, unknown>, finish = 'stop') => ({
+  json: { choices: [{ message: { content: null, ...message }, finish_reason: finish }], usage: { prompt_tokens: 100, completion_tokens: 20 } },
+});
+
+describe('provider registry', () => {
+  it('prefers Groq when its key is set, and honours explicit and per-agent choices', () => {
+    expect(availableProviders()).toEqual(['groq']);
+    expect(providerNameFor('director')).toBe('groq');
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+    expect(availableProviders()).toEqual(['groq', 'anthropic']);
+    expect(providerNameFor('director')).toBe('groq');
+    process.env.ALP_PROVIDER_TUTOR = 'anthropic';
+    expect(providerNameFor('tutor')).toBe('anthropic');
+    process.env.ALP_PROVIDER = 'anthropic';
+    expect(providerNameFor('director')).toBe('anthropic');
+    process.env.ALP_PROVIDER = 'openai';
+    expect(() => providerNameFor('director')).toThrow(/Unknown LLM provider/);
+  });
+
+  it('returns null when nothing is configured, or the chosen provider has no key', () => {
+    delete process.env.GROQ_API_KEY;
+    expect(providerNameFor('director')).toBeNull();
+    process.env.GROQ_API_KEY = 'gsk_test';
+    process.env.ALP_PROVIDER = 'anthropic';
+    expect(providerNameFor('director')).toBeNull();
+  });
+
+  it('keeps model settings per provider (a Claude ALP_MODEL never reaches Groq)', () => {
+    process.env.ALP_MODEL = 'claude-opus-5-5';
+    expect(modelFor('director', 'groq')).toBe('openai/gpt-oss-120b');
+    expect(modelFor('director', 'anthropic')).toBe('claude-opus-5-5');
+    process.env.GROQ_MODEL = 'openai/gpt-oss-20b';
+    process.env.GROQ_MODEL_TUTOR = 'llama-3.3-70b-versatile';
+    expect(modelFor('director', 'groq')).toBe('openai/gpt-oss-20b');
+    expect(modelFor('tutor', 'groq')).toBe('llama-3.3-70b-versatile');
+  });
+});
+
+describe('strictSchema', () => {
+  it('drops limits strict decoding may reject and requires every property', () => {
+    const s = strictSchema(z.toJSONSchema(z.object({ a: z.string().max(5), b: z.number().int().min(1).nullable(), c: z.array(z.object({ d: z.string().min(2) })).min(1) }))) as any;
+    expect(s.$schema).toBeUndefined();
+    expect(s.required).toEqual(['a', 'b', 'c']);
+    expect(s.additionalProperties).toBe(false);
+    expect(s.properties.a).toEqual({ type: 'string' });
+    expect(s.properties.c.items.additionalProperties).toBe(false);
+    expect(JSON.stringify(s)).not.toMatch(/minLength|maxLength|minItems|minimum|maximum/);
+  });
+});
+
+const Reflection = z.object({ headline: z.string().max(20), note: z.string().nullable() });
+
+describe('structured', () => {
+  it('asks for strict json_schema with reasoning effort, and repairs output Zod rejects', async () => {
+    script = (_b, n) => completion({ content: JSON.stringify(n === 1 ? { headline: 'x'.repeat(40), note: null } : { headline: 'Short and sweet', note: null }) });
+    const { ctx, usage } = run();
+    const out = await groqProvider.structured(ctx, { system: 'sys', prompt: 'p', schema: Reflection, effort: 'medium' });
+    expect(out).toEqual({ headline: 'Short and sweet', note: null });
+    expect(bodies[0]).toMatchObject({ model: 'openai/gpt-oss-120b', reasoning_effort: 'medium', response_format: { type: 'json_schema', json_schema: { strict: true } } });
+    expect(bodies[1].messages.at(-1).content).toMatch(/headline/);
+    expect(usage).toHaveLength(2);
+  });
+
+  it('uses JSON mode with the schema in the prompt on models without strict decoding', async () => {
+    script = () => completion({ content: JSON.stringify({ headline: 'ok', note: 'n' }) });
+    await groqProvider.structured(run('llama-3.3-70b-versatile').ctx, { system: 'sys', prompt: 'p', schema: Reflection, effort: 'high' });
+    expect(bodies[0].response_format).toEqual({ type: 'json_object' });
+    expect(bodies[0].reasoning_effort).toBeUndefined();
+    expect(bodies[0].messages[0].content).toMatch(/JSON Schema/);
+  });
+
+  it('gives up after one failed repair, and reports truncation', async () => {
+    script = () => completion({ content: '{"headline": 5}' });
+    await expect(groqProvider.structured(run().ctx, { system: 's', prompt: 'p', schema: Reflection, effort: 'low' })).rejects.toThrow(/did not match the schema/);
+    script = () => completion({ content: '{"head' }, 'length');
+    await expect(groqProvider.structured(run().ctx, { system: 's', prompt: 'p', schema: Reflection, effort: 'low' })).rejects.toThrow(/truncated/);
+  });
+});
+
+describe('toolAgent', () => {
+  it('runs tool calls through Zod, returns errors to the model, and stops on plain text', async () => {
+    const calls: number[] = [];
+    const add = betaZodTool({ name: 'add', description: 'Add', inputSchema: z.object({ a: z.number(), b: z.number() }), run: async ({ a, b }) => (calls.push(a + b), `sum=${a + b}`) });
+    script = (_b, n) =>
+      n === 1
+        ? completion({ tool_calls: [{ id: 'c1', type: 'function', function: { name: 'add', arguments: '{"a":"two","b":2}' } }] }, 'tool_calls')
+        : n === 2
+          ? completion({ tool_calls: [{ id: 'c2', type: 'function', function: { name: 'add', arguments: '{"a":2,"b":2}' } }] }, 'tool_calls')
+          : completion({ content: 'The sum is 4.' });
+    const out = await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'add 2 and 2', tools: [add], effort: 'low', maxIterations: 5 });
+    expect(out).toBe('The sum is 4.');
+    expect(calls).toEqual([4]);
+    expect(bodies[0].tools[0]).toMatchObject({ type: 'function', function: { name: 'add', parameters: { type: 'object', required: ['a', 'b'] } } });
+    expect(bodies[1].messages.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'c1', content: expect.stringMatching(/invalid input/) });
+    expect(bodies[2].messages.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'c2', content: 'sum=4' });
+  });
+
+  it('waits out a 429 using retry-after, then succeeds', async () => {
+    script = (_b, n) => (n === 1 ? { status: 429, headers: { 'retry-after': '1' }, json: { error: { message: 'rate limited' } } } : completion({ content: 'done' }));
+    const t = Date.now();
+    expect(await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 2 })).toBe('done');
+    expect(Date.now() - t).toBeGreaterThanOrEqual(900);
+  });
+
+  it('surfaces non-retryable errors with Groq\'s message', async () => {
+    script = () => ({ status: 400, json: { error: { message: 'model not found', type: 'invalid_request_error' } } });
+    await expect(groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 2 })).rejects.toThrow(/Groq 400: model not found/);
+  });
+});
+
+const delta = (d: Record<string, unknown>, finish: string | null = null) => ({ choices: [{ delta: d, finish_reason: finish }] });
+
+describe('streamingToolAgent', () => {
+  it('streams text, assembles tool-call deltas across chunks, and continues after the tool', async () => {
+    const hint = betaZodTool({ name: 'reveal_hint', description: 'Hint', inputSchema: z.object({}), run: async () => 'Hint 1: think about LIFO' });
+    script = (_b, n) =>
+      n === 1
+        ? { sse: [delta({ tool_calls: [{ index: 0, id: 'h1', function: { name: 'reveal_', arguments: '' } }] }), delta({ tool_calls: [{ index: 0, function: { name: 'hint', arguments: '{}' } }] }, 'tool_calls'), '[DONE]'] }
+        : { sse: [delta({ content: 'Think about ' }), delta({ content: 'which item went in last.' }, 'stop'), { choices: [], x_groq: { usage: { prompt_tokens: 50, completion_tokens: 9 } } }, '[DONE]'] };
+    const seen: string[] = [];
+    const { ctx, usage } = run();
+    const res = await groqProvider.streamingToolAgent(ctx, { system: [{ text: 'tutor', cache: true }, { text: 'context' }], messages: [{ role: 'user', content: 'help' }], tools: [hint], effort: 'low', maxIterations: 4 }, { onText: (d) => seen.push(d) });
+    expect(res).toEqual({ text: 'Think about which item went in last.', stoppedBy: null });
+    expect(seen).toEqual(['Think about ', 'which item went in last.']);
+    expect(bodies[0].messages[0]).toEqual({ role: 'system', content: 'tutor\n\ncontext' });
+    expect(bodies[1].messages.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'h1', content: 'Hint 1: think about LIFO' });
+    expect(usage).toEqual([{ input_tokens: 50, output_tokens: 9 }]);
+  });
+
+  it('aborts mid-stream when the guard fires, and never shows the offending text', async () => {
+    script = () => ({ sse: [delta({ content: 'Good question. ' }), delta({ content: 'The answer is (b).' }), delta({ content: ' More.' }, 'stop'), '[DONE]'] });
+    const seen: string[] = [];
+    const res = await groqProvider.streamingToolAgent(
+      run().ctx,
+      { system: [{ text: 's' }], messages: [{ role: 'user', content: 'tell me' }], tools: [], effort: 'low', maxIterations: 2 },
+      { onText: (d) => seen.push(d), guard: (t) => (/answer is \(b\)/.test(t) ? 'named the correct option letter' : null) },
+    );
+    expect(res).toEqual({ text: 'Good question. ', stoppedBy: 'named the correct option letter' });
+    expect(seen.join('')).toBe('Good question. ');
+  });
+});

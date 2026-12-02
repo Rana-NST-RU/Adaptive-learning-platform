@@ -7,7 +7,6 @@
 
 import 'server-only';
 import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
-import type Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import type { UxPolicy } from '@alp/engine';
 import { streamingToolAgent, traced, type RunContext } from '../llm';
@@ -134,10 +133,7 @@ export async function tutorRespond(
     }),
   ];
 
-  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [
-    ...history.map((h) => ({ role: h.role, content: h.content })),
-    { role: 'user' as const, content: message },
-  ];
+  const messages = [...history.map((h) => ({ role: h.role, content: h.content })), { role: 'user' as const, content: message }];
 
   const key = q.item.options.find((o) => o.id === q.item.answer);
   const guard = q.attempt
@@ -148,8 +144,8 @@ export async function tutorRespond(
     run,
     {
       system: [
-        { type: 'text', text: TUTOR_SYSTEM, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: tutorContext(q) },
+        { text: TUTOR_SYSTEM, cache: true },
+        { text: tutorContext(q) },
       ],
       messages,
       tools,

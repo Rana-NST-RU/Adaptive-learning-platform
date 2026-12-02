@@ -1,0 +1,293 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Groq provider (Adapter): Groq's OpenAI-compatible chat API over fetch.
+//   structured        response_format json_schema (strict on models that
+//                     support it), then Zod validation with one repair turn
+//   toolAgent         our own tool loop: betaZodTool objects become function
+//                     tools; arguments are validated by the tool's Zod parse
+//   streamingToolAgent the same loop over SSE, with the stream guard
+// Groq has no prompt caching, refusal fallback or server-side web search;
+// web search comes from Tavily instead (agents/websearch.ts).
+// Docs: console.groq.com/docs (models, structured-outputs, tool-use, reasoning).
+// ─────────────────────────────────────────────────────────────────────────────
+
+import 'server-only';
+import { z } from 'zod';
+import { AgentError, type AgentTool, type Effort, type LlmProvider, type RunContext } from './types';
+
+const BASE = () => (process.env.GROQ_BASE_URL ?? 'https://api.groq.com/openai/v1').replace(/\/$/, '');
+const MAX_OUTPUT = 32_768;
+
+/** Models with constrained decoding for json_schema (strict: true). Others get best-effort JSON. */
+const STRICT_JSON = /^(openai\/gpt-oss-(20b|120b)|qwen\/qwen3|meta-models\/muse-spark)/;
+
+/** reasoning_effort per model family; omitted for models without it. */
+function reasoningEffort(model: string, effort: Effort): string | undefined {
+  if (model.startsWith('openai/gpt-oss')) return effort === 'low' || effort === 'medium' ? effort : 'high';
+  if (model.startsWith('qwen/qwen3')) return effort === 'xhigh' || effort === 'max' ? 'high' : effort;
+  if (model.startsWith('meta-models/muse-spark')) return effort === 'max' ? 'xhigh' : effort;
+  return undefined;
+}
+
+// ── HTTP ────────────────────────────────────────────────────────────────────
+
+interface ToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+type Message =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[] }
+  | { role: 'tool'; tool_call_id: string; name: string; content: string };
+
+interface Completion {
+  choices: Array<{ message: { content: string | null; tool_calls?: ToolCall[] }; finish_reason: string }>;
+  usage?: { prompt_tokens: number; completion_tokens: number };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const MAX_ATTEMPTS = 5;
+const MAX_WAIT_MS = 60_000;
+
+/** POST with retries: 429 honours retry-after (Groq's per-minute token limits are tight), 5xx/498 back off. */
+async function post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
+  const key = process.env.GROQ_API_KEY;
+  if (!key) throw new AgentError('GROQ_API_KEY is not set');
+  for (let attempt = 1; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`${BASE()}/chat/completions`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: signal ?? AbortSignal.timeout(180_000),
+      });
+    } catch (e) {
+      if (signal?.aborted || attempt >= MAX_ATTEMPTS) throw e;
+      await sleep(1000 * 2 ** (attempt - 1));
+      continue;
+    }
+    if (res.ok) return res;
+    const retryable = res.status === 429 || res.status === 498 || res.status >= 500;
+    if (!retryable || attempt >= MAX_ATTEMPTS) {
+      const text = await res.text().catch(() => '');
+      let message = text.slice(0, 500);
+      try {
+        message = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? message;
+      } catch {}
+      throw new AgentError(`Groq ${res.status}: ${message}`);
+    }
+    const retryAfter = Number(res.headers.get('retry-after'));
+    await res.body?.cancel();
+    await sleep(Math.min(MAX_WAIT_MS, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** (attempt - 1)));
+  }
+}
+
+function baseBody(run: RunContext, effort: Effort, maxTokens: number) {
+  const re = reasoningEffort(run.model, effort);
+  return { model: run.model, max_completion_tokens: Math.min(maxTokens, MAX_OUTPUT), ...(re ? { reasoning_effort: re } : {}) };
+}
+
+function record(run: RunContext, usage: Completion['usage']) {
+  if (usage) run.recordUsage({ input_tokens: usage.prompt_tokens, output_tokens: usage.completion_tokens });
+}
+
+// ── Schemas and tools ───────────────────────────────────────────────────────
+
+/** Keywords strict mode may not accept; Zod re-checks them after decoding. */
+const DROP = new Set(['$schema', 'minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'pattern', 'format', 'default']);
+export function strictSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(strictSchema);
+  if (!schema || typeof schema !== 'object') return schema;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (DROP.has(k)) continue;
+    out[k] = k === 'properties' && v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([p, s]) => [p, strictSchema(s)])) : strictSchema(v);
+  }
+  if (out.type === 'object' && out.properties) {
+    out.additionalProperties = false;
+    out.required = Object.keys(out.properties as object);
+  }
+  return out;
+}
+
+function functionTools(tools: AgentTool[]) {
+  return tools.map((tool) => {
+    // betaZodTool objects carry description and a JSON-schema input_schema.
+    const t = tool as AgentTool & { description?: string; input_schema?: unknown };
+    return {
+      type: 'function' as const,
+      function: { name: t.name, description: t.description ?? '', parameters: strictSchema(t.input_schema ?? { type: 'object', properties: {} }) },
+    };
+  });
+}
+
+const issues = (e: z.ZodError) => e.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ');
+
+/** Run one tool call the way the Anthropic tool runner does: validate, run, return text (errors go back to the model). */
+async function runTool(tools: AgentTool[], call: ToolCall): Promise<string> {
+  const tool = tools.find((t) => t.name === call.function.name);
+  if (!tool) return `Error: unknown tool "${call.function.name}". Available: ${tools.map((t) => t.name).join(', ')}.`;
+  let args: unknown;
+  try {
+    args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
+  } catch {
+    return 'Error: the tool arguments were not valid JSON. Call the tool again with a JSON object.';
+  }
+  let input: unknown;
+  try {
+    input = tool.parse(args);
+  } catch (e) {
+    return e instanceof z.ZodError ? `Error: invalid input (${issues(e)}). Fix it and call the tool again.` : `Error: ${(e as Error).message}`;
+  }
+  try {
+    const out = await tool.run(input);
+    return typeof out === 'string' ? out : out.map((b) => ('text' in b ? b.text : '')).join('\n');
+  } catch (e) {
+    return `Error: ${(e as Error).message}`;
+  }
+}
+
+// ── Provider ────────────────────────────────────────────────────────────────
+
+export const groqProvider: LlmProvider = {
+  name: 'groq',
+  nativeWebSearch: false,
+
+  defaultModel: () => 'openai/gpt-oss-120b',
+
+  async structured(run, opts) {
+    const strict = STRICT_JSON.test(run.model);
+    const jsonSchema = strictSchema(z.toJSONSchema(opts.schema));
+    const messages: Message[] = [
+      { role: 'system', content: strict ? opts.system : `${opts.system}\n\nReply with one JSON object matching this JSON Schema, and nothing else:\n${JSON.stringify(jsonSchema)}` },
+      { role: 'user', content: opts.prompt },
+    ];
+    const format = strict
+      ? { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: jsonSchema } }
+      : { type: 'json_object' };
+
+    // One repair turn: strict decoding guarantees the shape, but not the limits Zod enforces (lengths, ranges).
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = (await (await post({ ...baseBody(run, opts.effort, opts.maxTokens ?? 16_000), messages, response_format: format })).json()) as Completion;
+      record(run, res.usage);
+      const choice = res.choices[0];
+      if (choice?.finish_reason === 'length') throw new AgentError(`${run.agent}: output truncated (max_tokens)`);
+      const content = choice?.message.content ?? '';
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        if (attempt === 1) throw new AgentError(`${run.agent}: response was not valid JSON`);
+        messages.push({ role: 'assistant', content }, { role: 'user', content: 'That was not valid JSON. Reply with the JSON object only.' });
+        continue;
+      }
+      const checked = opts.schema.safeParse(parsed);
+      if (checked.success) return checked.data;
+      if (attempt === 1) throw new AgentError(`${run.agent}: response did not match the schema (${issues(checked.error)})`);
+      messages.push({ role: 'assistant', content }, { role: 'user', content: `The JSON broke these rules: ${issues(checked.error)}. Reply with the corrected JSON object only.` });
+    }
+    throw new AgentError(`${run.agent}: no valid structured output`);
+  },
+
+  async toolAgent(run, opts) {
+    const messages: Message[] = [
+      { role: 'system', content: opts.system },
+      { role: 'user', content: opts.prompt },
+    ];
+    const tools = functionTools(opts.tools);
+    let finalText = '';
+    for (let i = 0; i < opts.maxIterations; i++) {
+      const res = (await (await post({ ...baseBody(run, opts.effort, opts.maxTokens ?? 16_000), messages, ...(tools.length ? { tools, tool_choice: 'auto' } : {}) })).json()) as Completion;
+      record(run, res.usage);
+      const choice = res.choices[0];
+      if (!choice) throw new AgentError(`${run.agent}: empty response`);
+      if (choice.finish_reason === 'length') throw new AgentError(`${run.agent}: output truncated (max_tokens)`);
+      const msg = choice.message;
+      if (msg.content) finalText = msg.content;
+      if (!msg.tool_calls?.length) break;
+      messages.push({ role: 'assistant', content: msg.content ?? null, tool_calls: msg.tool_calls });
+      for (const call of msg.tool_calls) {
+        messages.push({ role: 'tool', tool_call_id: call.id, name: call.function.name, content: await runTool(opts.tools, call) });
+      }
+    }
+    return finalText;
+  },
+
+  async streamingToolAgent(run, opts, hooks) {
+    const messages: Message[] = [
+      { role: 'system', content: opts.system.map((p) => p.text).join('\n\n') },
+      ...opts.messages.map((m) => ({ role: m.role, content: m.content }) as Message),
+    ];
+    const tools = functionTools(opts.tools);
+    let all = '';
+    let stoppedBy: string | null = null;
+
+    for (let i = 0; i < opts.maxIterations && !stoppedBy; i++) {
+      const abort = new AbortController();
+      const res = await post(
+        { ...baseBody(run, opts.effort, opts.maxTokens ?? 4_000), messages, stream: true, ...(tools.length ? { tools, tool_choice: 'auto' } : {}) },
+        abort.signal,
+      );
+      let turn = '';
+      const calls: ToolCall[] = [];
+      let finish = '';
+      const reader = res.body!.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      try {
+        read: for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line.startsWith('data:')) continue;
+            const data = line.slice(5).trim();
+            if (data === '[DONE]') break read;
+            const chunk = JSON.parse(data) as {
+              choices?: Array<{ delta?: { content?: string | null; tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> }; finish_reason?: string | null }>;
+              usage?: Completion['usage'];
+              x_groq?: { usage?: Completion['usage'] };
+            };
+            record(run, chunk.x_groq?.usage ?? chunk.usage);
+            const c = chunk.choices?.[0];
+            if (!c) continue;
+            if (c.finish_reason) finish = c.finish_reason;
+            const delta = c.delta?.content;
+            if (delta) {
+              const reason = hooks.guard?.(turn + delta) ?? null;
+              if (reason) {
+                stoppedBy = reason;
+                abort.abort();
+                break read;
+              }
+              turn += delta;
+              all += delta;
+              hooks.onText(delta);
+            }
+            for (const tc of c.delta?.tool_calls ?? []) {
+              const slot = (calls[tc.index] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
+              if (tc.id) slot.id = tc.id;
+              if (tc.function?.name) slot.function.name += tc.function.name;
+              if (tc.function?.arguments) slot.function.arguments += tc.function.arguments;
+            }
+          }
+        }
+      } catch (e) {
+        if (!stoppedBy) throw e; // our own abort ends the read with an error
+      }
+      if (stoppedBy) break;
+      if (finish === 'length') throw new AgentError(`${run.agent}: output truncated (max_tokens)`);
+      const toolCalls = calls.filter(Boolean);
+      if (!toolCalls.length) break;
+      messages.push({ role: 'assistant', content: turn || null, tool_calls: toolCalls });
+      for (const call of toolCalls) {
+        messages.push({ role: 'tool', tool_call_id: call.id, name: call.function.name, content: await runTool(opts.tools, call) });
+      }
+    }
+    return { text: all, stoppedBy };
+  },
+};

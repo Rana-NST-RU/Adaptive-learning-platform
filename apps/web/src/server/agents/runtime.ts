@@ -7,7 +7,7 @@
 import 'server-only';
 import { and, eq, gte, sql } from 'drizzle-orm';
 import { db, schema } from '../db';
-import { BudgetExceededError, modelFor, type AgentName, type RunContext } from './llm';
+import { BudgetExceededError, resolveAgent, type AgentName, type RunContext } from './llm';
 
 export * from './llm';
 
@@ -29,7 +29,7 @@ export async function withAgentRun<T>(
   meta: { agent: AgentName; trigger: string; userId?: string | null; input: unknown },
   fn: (run: RunContext) => Promise<{ output: T; summary?: string }>,
 ): Promise<T> {
-  const model = modelFor(meta.agent);
+  const { provider, model } = resolveAgent(meta.agent);
   const userId = meta.userId ?? null;
 
   if (userId) {
@@ -55,6 +55,7 @@ export async function withAgentRun<T>(
   const ctx: RunContext = {
     id: row!.id,
     agent: meta.agent,
+    provider,
     model,
     recordUsage(u) {
       if (!u) return;
