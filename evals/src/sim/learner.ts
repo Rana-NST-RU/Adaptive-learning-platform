@@ -66,7 +66,7 @@ export function makeLearner(id: number, nodes: ConceptNode[], r: Rng): SimLearne
     skill: { ...initial },
     stability: Object.fromEntries(nodes.map((n) => [n.id, 1])),
     lastPractice: Object.fromEntries(nodes.map((n) => [n.id, null])),
-    learnRate: r.uniform(0.22, 0.42),
+    learnRate: r.uniform(0.22, 0.42) * Number(process.env.EVAL_SIM_LEARN_SCALE ?? 1),
     frustrationTolerance: r.int(4, 7),
     boredomTolerance: r.int(6, 10),
     guessesWhenFrustrated: r.next() < 0.35,
