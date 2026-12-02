@@ -61,6 +61,8 @@ export function applyAttempt(
   attempt: AttemptInput,
   graph: { nodes: ConceptNode[]; states: Record<string, ConceptState> },
   now: Date = new Date(),
+  /** The course's calibrated learning step (calibrateLearningStep); defaults to ELO_TUNING.learningStep. */
+  learningStep?: number,
 ): AttemptResult {
   const events: EngineEvent[] = [];
   const wasMastered = effectiveMastery(state, now) >= MASTERY_THRESHOLD;
@@ -70,7 +72,7 @@ export function applyAttempt(
   const elo = eloUpdate(state.ability, item.difficulty, attempt.correct, state.attempts, item.timesServed, guess, {
     trend: state.trend,
     velocity: state.velocity,
-  });
+  }, learningStep);
 
   const fast = attempt.latencyMs < (attempt.expectedLatencyMs ?? 30_000) * 0.5;
   const memory = reviewMemory(state.memory, gradeFor(attempt.correct, attempt.confidence, attempt.hintsUsed, fast), now);

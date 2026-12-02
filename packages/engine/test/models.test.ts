@@ -6,6 +6,7 @@ import {
   eloPredict,
   eloUpdate,
   ELO_TUNING,
+  calibrateLearningStep,
   difficultyForTarget,
   authoredDifficultyToLogit,
   gradeFor,
@@ -112,6 +113,18 @@ describe('Elo / IRT', () => {
     expect(sure.ability - sure.velocity).toBeCloseTo(ELO_TUNING.learningStep, 3);
     const unsure = eloUpdate(0, 12, false, 50, 50, 0);
     expect(unsure.ability - unsure.velocity).toBeCloseTo(ELO_TUNING.learningStep * ELO_TUNING.learningStepWrong, 3);
+  });
+
+  it('calibrates the course learning step toward where learners actually are, within bounds', () => {
+    let fast: number = ELO_TUNING.learningStep;
+    let slow: number = ELO_TUNING.learningStep;
+    for (let i = 0; i < 500; i++) {
+      fast = calibrateLearningStep(fast, 0.1); // learners keep out-pacing the step
+      slow = calibrateLearningStep(slow, -0.1); // learners keep falling behind it
+    }
+    expect(fast).toBe(ELO_TUNING.learningStepMax);
+    expect(slow).toBe(0);
+    expect(calibrateLearningStep(0.07, 0)).toBe(0.07);
   });
 
   it('does not book learning as item easiness under adaptive selection', () => {

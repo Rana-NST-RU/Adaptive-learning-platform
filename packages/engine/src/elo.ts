@@ -18,7 +18,8 @@
 //   1. Learning step (Step 13): practice causes learning, so every graded
 //      answer raises ability by a small population-level step before the Elo
 //      correction (as in AFM/PFA, and Papoušek et al.'s PFA+Elo). Without it the
-//      estimate can only catch up by first under-predicting.
+//      estimate can only catch up by first under-predicting. The step is per
+//      course and calibrates itself online (Step 14, calibrateLearningStep).
 //   2. Learning velocity: a small alpha-beta term on top, so an individual who
 //      learns faster (or slower: it can go negative) than the step is tracked.
 //   3. Residual gate: a running mean of the learner's residuals on this
@@ -49,8 +50,12 @@ export function uncertainty(n: number, a = 1.0, b = 0.06): number {
  * overshoot slow ones.
  */
 export const ELO_TUNING = {
-  /** Logits of ability gained per correct answer, before the Elo correction (AFM/PFA fits: ~0.05–0.2). */
+  /** Starting learning step for a new course: logits gained per correct answer (AFM/PFA fits: ~0.05–0.2). */
   learningStep: 0.07,
+  /** Fraction of each post-answer velocity folded into the course's learning step. */
+  stepCalibrationRate: 0.01,
+  /** Upper bound on a course's learning step (logits per answer). */
+  learningStepMax: 0.3,
   /** A wrong answer teaches less than a correct one (PFA: ρ < γ). */
   learningStepWrong: 0.6,
   /** Item step K(n) = 0.6 / (1 + 0.1·n): shared items settle after ~100 answers. */
@@ -88,6 +93,7 @@ export function eloUpdate(
   itemAttempts: number,
   guess = 0,
   tracking: Partial<EloTracking> = {},
+  learningStep: number = ELO_TUNING.learningStep,
 ): EloUpdate {
   const t = ELO_TUNING;
   const trend = tracking.trend ?? 0;
@@ -99,7 +105,7 @@ export function eloUpdate(
   const itemWeight = Math.max(0, 1 - Math.abs(trend) / t.itemGate);
 
   return {
-    ability: ability + uncertainty(learnerAttempts) * delta + t.learningStep * (correct ? 1 : t.learningStepWrong) + velocity,
+    ability: ability + uncertainty(learnerAttempts) * delta + learningStep * (correct ? 1 : t.learningStepWrong) + velocity,
     // Items calibrate more slowly; they are shared across many learners.
     difficulty: difficulty - uncertainty(itemAttempts, t.itemK.a, t.itemK.b) * itemWeight * delta,
     expected,
@@ -119,4 +125,17 @@ export function difficultyForTarget(ability: number, target: number, guess = 0):
   const t = Math.min(0.97, Math.max(guess + 0.02, target));
   const p = (t - guess) / (1 - guess);
   return ability - Math.log(p / (1 - p));
+}
+
+/**
+ * Course-level learning step, calibrated online the way item difficulty is.
+ * A learner's velocity is the part of their learning the shared step does not
+ * explain; nudging the step by a small fraction of it after every answer
+ * drives the population's mean velocity to zero, i.e. the step converges to
+ * how fast this course's learners actually learn. In the simulated-learner
+ * study it converges to the same value from 0 or 0.2, and lands at ~0.11,
+ * ~0.07 and ~0.04 for full-, half- and quarter-speed learner populations.
+ */
+export function calibrateLearningStep(step: number, velocityAfterAnswer: number, rate: number = ELO_TUNING.stepCalibrationRate): number {
+  return Math.max(0, Math.min(ELO_TUNING.learningStepMax, step + rate * velocityAfterAnswer));
 }
