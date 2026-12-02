@@ -1,0 +1,1 @@
+ALTER TABLE "courses" ADD COLUMN "learning_step" real DEFAULT 0.07 NOT NULL;

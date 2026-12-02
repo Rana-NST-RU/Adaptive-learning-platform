@@ -8,6 +8,7 @@ import 'server-only';
 import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   applyAttempt,
+  ELO_TUNING,
   calibration,
   chooseNextAction,
   deriveUxPolicy,
@@ -272,6 +273,7 @@ export async function submitAnswer(
   const states = await loadStates(userId, nodes.map((n) => n.id));
   const before = states[item.conceptId]!;
   const now = new Date();
+  const course = await db.query.courses.findFirst({ where: eq(schema.courses.id, session.courseId), columns: { learningStep: true } });
 
   const byRule = gradeByRule(item, input.response);
   let { correct } = byRule;
@@ -313,6 +315,7 @@ export async function submitAnswer(
     },
     { nodes, states },
     now,
+    course?.learningStep,
   );
 
   await db.transaction(async (tx) => {
@@ -341,6 +344,13 @@ export async function submitAnswer(
       })
       .where(eq(schema.items.id, item.id));
     await tx.update(schema.sessions).set({ currentItemId: null }).where(eq(schema.sessions.id, sessionId));
+    // Calibrate the course's learning step in place (same rule as calibrateLearningStep; atomic under concurrency).
+    await tx
+      .update(schema.courses)
+      .set({
+        learningStep: sql`least(${ELO_TUNING.learningStepMax}, greatest(0, ${schema.courses.learningStep} + ${ELO_TUNING.stepCalibrationRate * (result.state.velocity ?? 0)}))`,
+      })
+      .where(eq(schema.courses.id, session.courseId));
   });
   await saveState(userId, result.state);
   for (const [cid, p] of Object.entries(result.propagated)) {

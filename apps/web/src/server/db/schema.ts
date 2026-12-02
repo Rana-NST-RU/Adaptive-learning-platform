@@ -81,6 +81,8 @@ export const courses = pgTable('courses', {
   ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
   source: text('source', { enum: ['seed', 'agent', 'teacher'] }).notNull().default('seed'),
   status: text('status', { enum: ['building', 'ready', 'failed'] }).notNull().default('ready'),
+  /** Learning step (logits per correct answer), calibrated online from this course's learners (engine/elo.ts). */
+  learningStep: real('learning_step').notNull().default(0.07),
   createdAt: createdAt(),
 });
 
