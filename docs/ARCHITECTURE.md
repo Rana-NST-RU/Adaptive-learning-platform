@@ -252,7 +252,7 @@ flowchart LR
 ```
 
 - **Contextual retrieval:** each chunk gets a short situating preamble before it is embedded and keyword-indexed. This is Anthropic's published technique for reducing retrieval failures.
-- **Hybrid search:** vector similarity plus Postgres full-text, merged with reciprocal-rank fusion. Keyword search catches exact terms (API names, Big-O notation) that embeddings blur.
+- **Hybrid search:** vector similarity plus Postgres full-text, merged with reciprocal-rank fusion. Keyword search catches exact terms (API names, Big-O notation) that embeddings blur. Full-text is ranked by coverage: chunks containing every query word come first, then chunks with some of them. Partial matches are labelled, so broad or paraphrased queries still find material. A strict all-words match missed 62% of the labelled queries ([EVALS.md §7](EVALS.md#7-rag)).
 - **Graph expansion (GraphRAG-lite):** retrieval is scoped to the target concept, then widened along prerequisite and related edges in the concept graph. The graph lives in Postgres and is traversed with recursive CTEs; no separate graph DB is needed.
 - **Embeddings are pluggable:** a provider interface with Voyage AI (Anthropic's recommended embeddings partner) as the default. A local model is the zero-key option, and a full-text-only fallback means the app still works with no embedding provider at all.
 - **Grounding contract:** Author and Tutor outputs cite chunk ids. The Verifier checks every factual claim in an item against the cited chunks, and an ungrounded claim means rejection.

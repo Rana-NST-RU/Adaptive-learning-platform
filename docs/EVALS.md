@@ -18,11 +18,12 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 |---|---|---|---|
 | `npm run eval:sim` | Simulated-learner study (§1) | no | every push and PR (`ci.yml`) |
 | `npm run eval:guards` | Golden sets for the deterministic guards: tutor leak guard (§4), Director plan rules (§5), item rules (§2) | no | every push and PR |
+| `npm run eval:rag` | Retrieval quality on a throwaway Postgres database (§7) | no (needs Postgres) | every push and PR |
 | `npm run eval:verifier` | Item Verifier on known-good and known-bad items (§2) | yes | nightly, on demand, PRs touching agents (`evals-llm.yml`) |
 | `npm run eval:director` | Director decisions on labelled snapshots (§5) | yes | nightly (3 repeats), on demand, PRs touching agents |
 | `npm run eval:tutor` | Tutor conversations with scripted personas, graded by a calibrated LLM judge (§4) | yes | nightly, on demand, PRs touching agents |
 
-`npm run eval` runs the two free suites. Reports land in `evals/reports/<suite>.{json,md}`; the `.md` goes into the CI job summary and can be pasted into a PR. Each metric has a **gate** (a regression floor that fails the run) and, where EVALS sets one, a **target** shown beside it. Targets the engine doesn't meet yet are reported, never silently gated away. LLM suites skip cleanly without `ANTHROPIC_API_KEY` and stop at `EVAL_MAX_USD` per suite (checked between cases).
+`npm run eval` runs the free suites (retrieval needs a local Postgres, like the integration tests). Reports land in `evals/reports/<suite>.{json,md}`; the `.md` goes into the CI job summary and can be pasted into a PR. Each metric has a **gate** (a regression floor that fails the run) and, where EVALS sets one, a **target** shown beside it. Targets the engine doesn't meet yet are reported, never silently gated away. LLM suites skip cleanly without `ANTHROPIC_API_KEY` and stop at `EVAL_MAX_USD` per suite (checked between cases).
 
 **Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency. **Not yet:** Coach fact checks (§5), Diagnostician (§3), Curriculum Architect (§6), RAG (§7). The LLM suites have not yet had a real-key baseline run.
 
@@ -162,6 +163,25 @@ Judges use a fixed rubric with anchors, run at low temperature-equivalent settin
 ## 7. RAG
 
 - **Retrieval:** a labelled set of 200 (query, concept) → relevant chunk ids over the seed corpus. Report recall@5 and MRR for vector, full-text, hybrid (RRF) and hybrid + graph expansion, with and without contextual chunk preambles. The table justifies the pipeline in ARCHITECTURE.md §5.
+
+**Implemented (`npm run eval:rag`, `evals/src/rag/run.ts`):**
+- **Corpus:** 60 chunks over the 12 seed concepts: the curriculum chunks, plus a notes document with one lesson chunk per concept and one worked example per seed question.
+- **Queries:** 48 on-topic queries (`goldens/rag-queries.jsonl`) labelled by concept, in four styles: agent keywords, learner questions, broad multi-word and paraphrase. Plus 8 off-topic queries.
+- **Measured:** full-text matching every word against coverage-ranked matching, with and without contextual preambles, plus a coverage-floor sweep. Vector and hybrid runs need embeddings (a Voyage key) and are not in the free suite yet.
+
+| Full-text variant | Hit@5 | MRR | Recall@5 | No results | Off-topic answered |
+|---|---|---|---|---|---|
+| All words (before Step 20) | 0.38 | 0.38 | 0.15 | 0.63 | 0.00 |
+| Ranked by coverage (current) | 1.00 | 0.94 | 0.66 | 0.00 | 0.50 |
+| Ranked, no preambles | 1.00 | 0.93 | 0.58 | 0.00 | 0.50 |
+| Ranked, partial matches need ≥ ⅓ of the words | 0.90 | 0.86 | 0.58 | 0.06 | 0.25 |
+| Ranked, partial matches need ≥ ½ | 0.81 | 0.80 | 0.51 | 0.15 | 0.13 |
+
+- **All-words matching** missed most learner questions and every paraphrase (hit@5 by style: keyword 0.75, question 0.42, broad 0.33, paraphrase 0.00). Ranked matching finds all four styles.
+- **Contextual preambles** add recall (0.58 → 0.66).
+- **No coverage floor:** any floor buys fewer off-topic matches with on-topic hits. Production uses none; it labels partial matches (`via: keyword (partial)`) and relies on the agents' own relevance checks.
+- **Gates** are floors under the measured values: hit@5 ≥ 0.9, MRR ≥ 0.85, recall@5 ≥ 0.55, no results ≤ 5%, and never worse than all-words.
+- **Limits:** the corpus is small, so hit@5 saturates. The labels are a first pass, short of the ~200 above.
 - **Faithfulness:** the share of generated statements supported by retrieved context (judge), for Author and Tutor outputs.
 - **Robustness:** answers when the knowledge base has nothing relevant must say so rather than hallucinate.
 

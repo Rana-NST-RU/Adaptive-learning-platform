@@ -33,7 +33,7 @@ npm run db:seed
 npm run dev                           # http://localhost:3000
 npm test                              # engine + web unit tests
 npm run test:integration              # service tests on a throwaway Postgres database (created, migrated, seeded, dropped)
-npm run eval                          # free eval suites: simulated learners + guard goldens (as in CI)
+npm run eval                          # free eval suites: simulated learners, guard goldens, retrieval (needs Postgres; as in CI)
 EVAL_MAX_USD=2 npm run eval:llm       # Verifier + Director + Tutor evals (calls Claude, capped per suite)
 npm run agents:author -w @alp/web -- two-pointers 2   # run Item Author → Verifier for one concept (uses real tokens)
 ```
