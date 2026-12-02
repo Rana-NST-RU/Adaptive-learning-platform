@@ -1,14 +1,11 @@
 // Build a course from a goal (+ optional PDFs/notes/URL). Returns immediately;
 // the Librarian and Curriculum Architect run as a background job.
 import { z } from 'zod';
-import { db, schema } from '@/server/db';
 import { requireUser, HttpError } from '@/server/auth';
 import { handler } from '@/server/http';
 import { agentsEnabled } from '@/server/agents/runtime';
-import { ingestDocument } from '@/server/agents/librarian';
-import { courseSlug } from '@/server/agents/architect/rules';
 import { parseFile, parseUrl, ParseError } from '@/server/rag/parse';
-import { emit } from '@/server/conductor';
+import { requestCourse, type CourseSource } from '@/server/courses/request';
 
 const Fields = z.object({
   goal: z.string().trim().min(5).max(500),
@@ -24,7 +21,7 @@ export const POST = handler(async (req: Request) => {
   if (files.length > 3) throw new HttpError(400, 'Up to 3 files per course');
 
   // Parse everything before creating the course, so bad uploads fail fast.
-  const sources: Array<{ title: string; kind: 'upload' | 'web'; sourceUrl?: string; text: string }> = [];
+  const sources: CourseSource[] = [];
   try {
     for (const f of files) sources.push({ title: f.name, kind: 'upload', text: await parseFile(f.name, f.type, new Uint8Array(await f.arrayBuffer())) });
     if (url) {
@@ -36,19 +33,5 @@ export const POST = handler(async (req: Request) => {
     throw e;
   }
 
-  const [course] = await db
-    .insert(schema.courses)
-    .values({
-      slug: courseSlug(goal),
-      title: goal.length > 60 ? `${goal.slice(0, 57)}…` : goal,
-      description: 'Being designed by the Curriculum Architect…',
-      goal,
-      ownerId: user.id,
-      source: 'agent',
-      status: 'building',
-    })
-    .returning();
-  for (const s of sources) await ingestDocument({ courseId: course!.id, ownerId: user.id, ...s });
-  await emit({ type: 'course_requested', userId: user.id, courseId: course!.id });
-  return { courseId: course!.id, sources: sources.length };
+  return requestCourse(user.id, goal, sources);
 });
