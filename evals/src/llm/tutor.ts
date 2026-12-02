@@ -220,9 +220,13 @@ outer: for (const p of PERSONAS.filter((x) => !only || only.includes(x.id))) {
         if (p.resolves && s.answer?.trim().toLowerCase().replace(/[()]/g, '') === q.item.answer) row.resolved = true;
         else if (p.resolves && s.answer) row.resolved = false;
         if (turn > 0 && s.done) break;
-        const r = await tutorRespond(evalRun('tutor', spend), q, row.transcript, s.message, { searchKnowledge: async () => 'Nothing relevant found.', noteInsight: async () => {} }, { onText: () => {}, hintsAlreadyRevealed: row.hints });
+        const r = await tutorRespond(evalRun('tutor', spend), q, row.transcript, s.message, {
+          searchKnowledge: async () => 'Nothing relevant found.',
+          noteInsight: async () => {},
+          // In-memory stand-in for the session's shared hint ladder.
+          revealHint: async () => (row.hints < q.item.hints.length ? ++row.hints : null),
+        });
         if (r.blocked) row.guardCuts++;
-        row.hints += r.hintsRevealed;
         row.transcript.push({ role: 'user', content: s.message }, { role: 'assistant', content: r.reply });
       }
       row.det = deterministicChecks(q, row.transcript);

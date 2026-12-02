@@ -62,7 +62,7 @@ flowchart LR
 | 3 | **Diagnostician** | Placement testing, misconception diagnosis, grading open responses | enrolment · wrong answer on open response · repeated misconception | `get_item_with_key`, `get_concept_misconceptions`, `get_attempt_history` | `record_misconception`, `grade_response` | Diagnosis + feedback |
 | 4 | **Item Author** | Writes items for a (concept, target difficulty, format, misconception) slot. Each distractor encodes a known misconception. Contexts are personalised to the learner's interests | pool for a slot falls below threshold | `search_knowledge`, `get_concept`, `get_existing_items` (dedup) | `submit_item_draft` | Draft items with source citations |
 | 5 | **Item Verifier** | Blind-solves each draft *without the key*, then audits it for correctness, ambiguity, single best answer, grounding in the cited source, difficulty estimate and bias | every draft | `get_draft` (key hidden on first pass), `get_sources` | `accept_item` / `reject_item` / `repair_item` | Verified item + verifier notes |
-| 6 | **Tutor** | Socratic help on the current item. Holds the answer key but never volunteers it; climbs a hint ladder; adapts tone to the UX policy | learner opens the tutor · proactive nudge from policy | `get_current_item` (with key), `get_learner_snapshot`, `search_knowledge` | `log_hint_level`, `record_misconception` | Streamed dialogue |
+| 6 | **Tutor** | Socratic help on the current item. Holds the answer key but never volunteers it; climbs the item's hint ladder, shared with the hint button and kept on the server; adapts tone to the UX policy | learner opens the tutor · proactive nudge from policy | `get_current_item` (with key), `get_learner_snapshot`, `search_knowledge` | `log_hint_level`, `record_misconception` | Streamed dialogue |
 | 7 | **Coach** | Metacognition and motivation: session reflection, confidence-calibration feedback, goal setting, weekly digest; maintains long-term learner memory | session end · nightly | `get_session_summary`, `get_calibration`, `get_learner_memory` | `write_learner_memory`, `set_goal` | Reflection card / digest |
 | 8 | **Librarian** (RAG) | Ingests sources (uploads, URLs, curriculum text): chunk → add context to each chunk → embed → index; serves hybrid retrieval to other agents | upload · course creation | — | `index_document` | Chunks + embeddings |
 
@@ -122,7 +122,7 @@ sequenceDiagram
   participant C as Conductor
   participant Ag as Agents (async)
 
-  L->>API: answer + confidence + latency + hints
+  L->>API: answer + confidence + latency (hints counted on the server)
   API->>E: grade (deterministic for MCQ)
   E->>E: BKT update · Elo (learner & item) · FSRS review · affect · calibration
   E->>E: next action (learn_new / practice / review / remediate / break / reflect)
@@ -295,8 +295,8 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
 | `courses`, `concepts`, `concept_edges` | concept graph (prerequisite / related), objectives, misconception catalogue; per-course calibrated learning step |
 | `enrollments`, `concept_states` | per-learner state: P(known), ability, learning trend and velocity, FSRS card, streaks, misconception counts |
 | `items` | item bank: stem, options with misconception tags and feedback, key, hints ladder, Elo difficulty, provenance, citations, verifier notes, status |
-| `attempts` | every answer: response, correctness, confidence, latency, hints, misconception, state before/after |
-| `sessions` | plan, UX policy history, summary |
+| `attempts` | every answer: response, correctness, confidence, latency, help used (hints revealed + tutor turns before answering, counted on the server), misconception, state before/after |
+| `sessions` | plan, UX policy history, summary; the current item with its help counters (`current_hints`: one hint ladder shared by the hint button and the Tutor, advanced atomically; `current_tutor_turns`), reset with each new item |
 | `documents`, `chunks` | RAG sources, contextualised chunks, `tsvector`, `vector` |
 | `tutor_messages` | tutor dialogue per item |
 | `agent_runs`, `jobs` | traces and async job queue |
