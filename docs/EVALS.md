@@ -186,3 +186,4 @@ An **A/B harness** lets policy variants (ZPD target, hint policy, Director on/of
 - Every prompt or agent change ships with its eval report in the PR description.
 - LLM eval runs carry a hard spend cap (`EVAL_MAX_USD`) and abort when it is reached.
 - Judge prompts are frozen per eval version so that scores remain comparable over time.
+- Service behaviour that only shows up against a real database (atomic counters, SQL-side calibration, session guards) is covered by integration tests rather than evals: `npm run test:integration` creates a throwaway Postgres database, applies every migration, seeds the DSA course, runs `apps/web/test/integration/`, and drops it. CI runs them on every push against a `pgvector/pgvector` service container.
