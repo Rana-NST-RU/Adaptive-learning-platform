@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decide, levelFromLogit, similarity, validateDraft, type Audit, type BlindSolve, type DraftItem } from './rules';
+import { applyRepairs, decide, levelFromLogit, similarity, validateDraft, type Audit, type BlindSolve, type DraftItem } from './rules';
 
 const good: DraftItem = {
   stem: 'In a sorted array, the sum at the two pointers is less than the target. Which pointer should move?',
@@ -80,6 +80,7 @@ describe('verifier decision', () => {
     issues: [],
     verdict: 'accept',
     repairedExplanation: null,
+    retags: [],
   };
 
   it('accepts when the blind solve matches the key and the audit passes', () => {
@@ -97,6 +98,8 @@ describe('verifier decision', () => {
     expect(decide(good, blind, { ...audit, singleBestAnswer: false }).accept).toBe(false);
     expect(decide(good, blind, { ...audit, grounded: false }).accept).toBe(false);
     expect(decide(good, blind, { ...audit, verdict: 'reject' }).accept).toBe(false);
+    // Tag problems alone are a repair: the item is kept.
+    expect(decide(good, blind, { ...audit, distractorsMatchMisconceptions: false, verdict: 'repair', retags: [{ optionIndex: 0, misconceptionId: null }] }).accept).toBe(true);
   });
 
   it('rejects ambiguity flagged with low confidence', () => {
@@ -110,5 +113,25 @@ describe('levelFromLogit', () => {
     expect(levelFromLogit(-1.8)).toBe(1);
     expect(levelFromLogit(1.8)).toBe(5);
     expect(levelFromLogit(9)).toBe(5);
+  });
+});
+
+describe('applyRepairs', () => {
+  const base = {
+    keyCorrect: true, singleBestAnswer: true, grounded: true, distractorsMatchMisconceptions: false, estimatedLevel: 2, issues: [],
+    verdict: 'repair' as const, repairedExplanation: null as string | null, retags: [] as Array<{ optionIndex: number; misconceptionId: string | null }>,
+  };
+  it('retags distractors to catalogue ids or null, never touches the key, and swaps in a repaired explanation', () => {
+    const fixed = applyRepairs(good, { ...base, repairedExplanation: '  Moving L right is the only way to increase the sum.  ', retags: [
+      { optionIndex: 0, misconceptionId: 'tp-unsorted' },
+      { optionIndex: 1, misconceptionId: 'tp-unsorted' }, // the key: ignored
+      { optionIndex: 2, misconceptionId: 'made-up' },     // unknown: untagged
+    ] }, ['tp-move-both', 'tp-unsorted']);
+    expect(fixed.options.map((o) => o.misconceptionId)).toEqual(['tp-unsorted', null, null, good.options[3]!.misconceptionId]);
+    expect(fixed.options[1]!.correct).toBe(true);
+    expect(fixed.explanation).toBe('Moving L right is the only way to increase the sum.');
+  });
+  it('changes nothing unless the verdict is repair', () => {
+    expect(applyRepairs(good, { ...base, verdict: 'accept', retags: [{ optionIndex: 0, misconceptionId: null }] }, ['tp-move-both'])).toBe(good);
   });
 });

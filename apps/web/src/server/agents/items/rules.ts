@@ -125,7 +125,10 @@ export const Audit = z.object({
   estimatedLevel: z.number().int().min(1).max(5),
   issues: z.array(z.string()),
   verdict: z.enum(['accept', 'repair', 'reject']),
-  repairedExplanation: z.string().nullable().describe('Only when verdict = repair: an improved explanation'),
+  repairedExplanation: z.string().nullable().describe('Only when verdict = repair and the explanation needs fixing: an improved explanation. Otherwise null'),
+  retags: z
+    .array(z.object({ optionIndex: z.number().int().min(0).max(4), misconceptionId: z.string().nullable() }))
+    .describe('Only when verdict = repair and a distractor is mis-tagged: its correct misconception id from the catalogue, or null if none fits. Otherwise empty'),
 });
 export type Audit = z.infer<typeof Audit>;
 
@@ -150,10 +153,28 @@ export function decide(draft: DraftItem, blind: BlindSolve, audit: Audit): Decis
   if (blind.ambiguity.length > 0 && blind.confidence < 0.6) reasons.push('blind solver flagged ambiguity with low confidence');
 
   const level = Math.round((draft.level + audit.estimatedLevel) / 2);
+  const repairs = [audit.repairedExplanation ? 'explanation' : '', audit.retags.length ? `${audit.retags.length} tag(s)` : ''].filter(Boolean);
+  const accepted = audit.verdict === 'repair' && repairs.length ? `ACCEPTED after repair (${repairs.join(', ')}): blind solve matched key` : 'ACCEPTED: blind solve matched key; audit passed';
   const notes = [
-    reasons.length ? `REJECTED: ${reasons.join('; ')}` : 'ACCEPTED: blind solve matched key; audit passed',
+    reasons.length ? `REJECTED: ${reasons.join('; ')}` : accepted,
     ...audit.issues.map((i) => `issue: ${i}`),
     ...blind.ambiguity.map((a) => `ambiguity: ${a}`),
   ].join('\n');
   return { accept: reasons.length === 0, level, notes };
+}
+
+/**
+ * Apply the audit's repairs (verdict "repair") to a draft: the rewritten
+ * explanation and corrected distractor tags. A tag outside the catalogue
+ * becomes null (untagged), and the correct option is never retagged.
+ */
+export function applyRepairs(draft: DraftItem, audit: Audit, catalogue: string[]): DraftItem {
+  if (audit.verdict !== 'repair') return draft;
+  const known = new Set(catalogue);
+  const options = draft.options.map((o, i) => {
+    const fix = audit.retags.find((r) => r.optionIndex === i);
+    if (!fix || o.correct) return o;
+    return { ...o, misconceptionId: fix.misconceptionId && known.has(fix.misconceptionId) ? fix.misconceptionId : null };
+  });
+  return { ...draft, explanation: audit.repairedExplanation?.trim() || draft.explanation, options };
 }

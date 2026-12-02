@@ -8,7 +8,7 @@
 
 import 'server-only';
 import { structured, type RunContext } from '../llm';
-import { Audit, BlindSolve, decide, type Decision, type DraftItem } from './rules';
+import { applyRepairs, Audit, BlindSolve, decide, type Decision, type DraftItem } from './rules';
 import type { RetrievedChunk } from '../../rag/retrieve';
 
 const BLIND_SYSTEM = `You are an expert solving a multiple-choice practice question. Work it out yourself, then choose the single best option. If the question is ambiguous, contains an error, or more than one option is defensible, say so in "ambiguity". Do not guess silently.`;
@@ -19,9 +19,14 @@ Check:
 - keyCorrect: the option marked correct really is correct.
 - singleBestAnswer: no other option is also defensible.
 - grounded: factual claims are supported by the provided sources or are uncontroversial textbook facts.
+- The explanation: it must argue for the marked key and contain no false claims.
 - distractorsMatchMisconceptions: each tagged distractor is what a learner holding that misconception would plausibly choose.
 - estimatedLevel: 1 = recall … 5 = transfer to a novel problem.
-Verdict: "accept" if sound, "repair" if only the explanation needs improving (then provide repairedExplanation), "reject" for anything else.`;
+
+Verdict:
+- "accept": the item is sound as written.
+- "repair": the key is correct and exactly one answer is defensible, but the explanation is wrong or weak (give repairedExplanation) and/or some distractors carry the wrong misconception tag (give retags: for each mis-tagged option, the catalogue id that fits, or null if none does). Tag problems alone are a repair, never a reject.
+- "reject": the key is wrong, more than one answer is defensible, or a claim in the stem or options is false or ungrounded.`;
 
 function renderQuestion(d: DraftItem) {
   return [
@@ -74,6 +79,5 @@ export async function verifyItem(
   // Run both in parallel: the blind pass never sees the audit's inputs.
   const [b, a] = await Promise.all([blindSolve(run, draft), audit(run, draft, concept, sources)]);
   const decision = decide(draft, b, a);
-  const final = a.verdict === 'repair' && a.repairedExplanation ? { ...draft, explanation: a.repairedExplanation } : draft;
-  return { decision, blind: b, audit: a, draft: final };
+  return { decision, blind: b, audit: a, draft: applyRepairs(draft, a, concept.misconceptions.map((m) => m.id)) };
 }

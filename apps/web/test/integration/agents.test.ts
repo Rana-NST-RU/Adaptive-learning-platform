@@ -138,7 +138,7 @@ describe('Director → Item Author → Verifier → bank', () => {
       return { json: { reasoning: 'Worked it through.', answerIndex, confidence: 0.9, ambiguity: [] } };
     });
     fake.on('audit', () => ({
-      json: { keyCorrect: true, singleBestAnswer: true, grounded: true, distractorsMatchMisconceptions: true, estimatedLevel: 3, issues: [], verdict: 'accept', repairedExplanation: null },
+      json: { keyCorrect: true, singleBestAnswer: true, grounded: true, distractorsMatchMisconceptions: true, estimatedLevel: 3, issues: [], verdict: 'accept', repairedExplanation: null, retags: [] },
     }));
 
     const { userId } = await newLearner();
