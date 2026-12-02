@@ -25,6 +25,17 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 
 `npm run eval` runs the free suites (retrieval needs a local Postgres, like the integration tests). Reports land in `evals/reports/<suite>.{json,md}`; the `.md` goes into the CI job summary and can be pasted into a PR. Each metric has a **gate** (a regression floor that fails the run) and, where EVALS sets one, a **target** shown beside it. Targets the engine doesn't meet yet are reported, never silently gated away. LLM suites run on whichever provider is configured: Groq or Claude, resolved like production (`ALP_PROVIDER…`, `GROQ_MODEL…`, `ALP_MODEL…`). They read keys from the shell, `apps/web/.env.local` or the repo-root `.env`, skip cleanly without a key, and stop at `EVAL_MAX_USD` per suite (checked between cases). Every report records the model.
 - **Separate baselines.** The gates were written with Claude in mind, so a Groq run is a baseline of its own.
+- **Groq baseline (2026-12-03, `openai/gpt-oss-120b`; personas and judge on `openai/gpt-oss-20b`).** Reduced sizes to fit Groq's 200K tokens/day: Verifier 4 items per class, all 10 Director fixtures, Tutor 1 question per persona.
+
+  | Suite | Result | Notes |
+  |---|---|---|
+  | Verifier, before the repair verdict | recall 75%, false rejects 50% ❌ | rejected correct items over distractor tags; let 3 of 4 false explanations through unchanged |
+  | Verifier, after | recall 100%, false rejects 0% ✅ | 4/4 false explanations rewritten correctly; 5 tags corrected on good items |
+  | Director, before the prompt fix | 80% within the acceptable set ✅ (at the floor) | both misses chose challenge mode for a learner in flow; 40% of first drafts needed the validator |
+  | Director, after (3 fixtures) | 3/3 | the 10-fixture re-run hit the daily token cap and is still pending |
+  | Tutor | all gates pass | judge–human agreement: leak 92%, correctness 100%; 0 leaks; the guard cut 2 of 20 replies, both to a bored expert |
+
+  The existing gates hold on Groq, so no provider-specific thresholds are needed yet; revisit if a provider can't meet a floor for a structural reason. Mind the daily cap: one full `eval:llm` at default sizes uses more than 200K tokens on a Developer-plan model.
 - **The Tutor judge.** By default it runs on the same provider as the Tutor. Use a different judge model (`EVAL_MODEL_JUDGE` / `ALP_PROVIDER_JUDGE`) to avoid a model grading itself, and re-check judge–human agreement whenever the judge changes.
 
 **Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency. **Not yet:** Coach fact checks (§5), Diagnostician (§3), Curriculum Architect (§6), RAG (§7). The LLM suites have not yet had a real-key baseline run.
@@ -94,6 +105,12 @@ Golden set: ~150 (concept, difficulty, format) slots across seed courses, plus ~
 | Distractor quality | each distractor maps to a named misconception; plausibility judge (1–5) | mean ≥ 3.5 |
 | Verifier recall on known-bad set | deterministic (label vs verdict) | ≥ 90% caught |
 | Verifier false-reject rate on known-good set | deterministic | ≤ 10% |
+
+**Verifier verdicts.** Accept, **repair**, or reject.
+- **Repair** covers a correct item with a weak or false explanation (the Verifier rewrites it) or mis-tagged distractors (tags corrected to a catalogue id, or cleared).
+- **Reject** is reserved for a wrong key, more than one defensible answer, or a false or ungrounded claim.
+- **Recall scoring:** a "false explanation" defect counts as caught when it is rejected *or* its explanation is rewritten, since the pipeline publishes the repaired version.
+- **Seed bank check:** a Groq audit of all 36 seed items found every key correct and unambiguous, but disputed the misconception tags on 13. The catalogues are too coarse: several concepts have two misconceptions, and every distractor reuses the nearest one. Re-tagging the seed bank is a content task to review with an educator.
 | Near-duplicates | embedding cosine vs existing bank | ≤ 5% above 0.92 |
 | Difficulty calibration | Spearman(authored level, Elo difficulty after ≥ 30 responses) — from production or sim | ≥ 0.5 |
 | Readability / Bloom alignment | judge | report only |
@@ -184,6 +201,20 @@ Judges use a fixed rubric with anchors, run at low temperature-equivalent settin
 - **No coverage floor:** any floor buys fewer off-topic matches with on-topic hits. Production uses none; it labels partial matches (`via: keyword (partial)`) and relies on the agents' own relevance checks.
 - **Gates** are floors under the measured values: hit@5 ≥ 0.9, MRR ≥ 0.85, recall@5 ≥ 0.55, no results ≤ 5%, and never worse than all-words.
 - **Limits:** the corpus is small, so hit@5 saturates. The labels are a first pass, short of the ~200 above.
+
+**Vector and hybrid (Voyage `voyage-3.5`, `EVAL_RAG_VECTORS=1`, opt-in because it needs a key).** The corpus is embedded in 3 batched requests: queries once, and the corpus with and without preambles.
+
+| Retriever | Hit@5 | MRR | Recall@5 | Off-topic answered |
+|---|---|---|---|---|
+| Keyword, ranked | 1.00 | 0.94 | 0.66 | 0.50 |
+| Vector only | 1.00 | 0.97 | 0.81 | 1.00 |
+| Hybrid (RRF, production) | 1.00 | 0.97 | 0.76 | 1.00 |
+| Hybrid, concept given | 1.00 | 1.00 | 0.90 | — |
+| Vector only, no preambles | 1.00 | 0.98 | 0.75 | 1.00 |
+
+- **Vectors find more of a concept's material** than keywords (recall@5 0.81 against 0.66), and preambles help vectors as well (0.75 → 0.81).
+- **Equal-weight fusion costs vector recall.** Hybrid sits at 0.76, below vector alone, because partial keyword matches displace some vector hits. It is still the safer default, since keyword search covers exact identifiers and code. Re-weight it only against a larger labelled set.
+- **Vector search always returns its nearest chunks,** so with embeddings on every off-topic query gets material back. A similarity floor would fix that; it isn't implemented yet.
 - **Faithfulness:** the share of generated statements supported by retrieved context (judge), for Author and Tutor outputs.
 - **Robustness:** answers when the knowledge base has nothing relevant must say so rather than hallucinate.
 
