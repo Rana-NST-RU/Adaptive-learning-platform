@@ -1,0 +1,218 @@
+// Session end → Coach reflection, and goal + material → Librarian →
+// Curriculum Architect → open course → first Author jobs. Fake Claude,
+// everything else real (see fake-claude.ts).
+
+import { and, asc, eq } from 'drizzle-orm';
+import { describe, expect, it } from 'vitest';
+import { db, schema } from '../../src/server/db';
+import { emit } from '../../src/server/conductor';
+import { requestCourse } from '../../src/server/courses/request';
+import { readMemory } from '../../src/server/learner/memory';
+import { endSession, latestReflection, sessionReflection, startSession, submitAnswer } from '../../src/server/learner/service';
+import { useFakeClaude } from './agent-harness';
+import { answer, courseId, itemRow, jobsIdle, newLearner, newUser, nextItem, waitFor } from './helpers';
+
+const fake = useFakeClaude();
+
+const REFLECTION = {
+  headline: 'Steady progress on Big-O, with one confident slip',
+  wentWell: 'You reasoned through the loop question carefully and got it right.',
+  toWorkOn: 'Nested loops multiply: when you feel certain, trace a tiny example first.',
+  calibrationNote: 'You were certain on a wrong answer once; a quick check would have caught it.',
+  nextStep: 'Start with one nested-loop question.',
+  memoryNote: 'Tends to add nested loop costs instead of multiplying them.',
+};
+
+/** A learner who answers `n` questions: wrong with a misconception, then alternating right / certain-but-wrong. */
+async function practise(n: number) {
+  const l = await newLearner();
+  let item = l.step.item;
+  for (let i = 0; i < n; i++) {
+    const row = await itemRow(item.id);
+    const tagged = row.options.find((o) => o.id !== row.answer && o.misconceptionId)!;
+    const [response, confidence] = i === 0 ? [tagged.id, 2] : i % 2 ? [row.answer, 4] : [tagged.id, 4];
+    await submitAnswer(l.userId, l.sessionId, answer(item.id, response, { confidence }));
+    if (i < n - 1) item = (await nextItem(l.userId, l.sessionId)).item;
+  }
+  return l;
+}
+
+describe('Coach', () => {
+  it('session end → reflection stored on the session, memory note kept, built from deterministic evidence', async () => {
+    fake.on('coach', () => ({ json: REFLECTION }));
+    const { userId, sessionId } = await practise(3);
+    await endSession(userId, sessionId);
+
+    const ready = await waitFor(async () => {
+      const r = await sessionReflection(userId, sessionId);
+      return r.status === 'ready' ? r : null;
+    }, 'the Coach reflection');
+    expect(ready.reflection).toMatchObject({ headline: REFLECTION.headline, toWorkOn: REFLECTION.toWorkOn, calibrationNote: REFLECTION.calibrationNote });
+    expect(ready.reflection).not.toHaveProperty('memoryNote'); // for agents, never shown to the learner
+    expect(await latestReflection(userId, courseId())).toEqual(ready.reflection);
+    expect((await readMemory(userId)).map((m) => [m.source, m.note])).toContainEqual(['coach', REFLECTION.memoryNote]);
+
+    // The prompt carried the computed evidence, not raw rows.
+    const [call] = fake.calls('coach');
+    expect(call!.prompt).toMatch(/Session: 3 answered, 1 correct/);
+    expect(call!.prompt).toMatch(/Sequence: ✗✓✗/);
+    expect(call!.prompt).toMatch(/1 "certain" but wrong/);
+    expect(call!.prompt).toMatch(/mistakes: /);
+
+    // Idempotent: a second session_ended re-uses the stored reflection without calling Claude.
+    await emit({ type: 'session_ended', userId, sessionId });
+    await jobsIdle();
+    expect(fake.calls('coach')).toHaveLength(1);
+  });
+
+  it('skips sessions with too little evidence, without calling Claude', async () => {
+    const { userId, sessionId } = await practise(1);
+    await endSession(userId, sessionId);
+    await jobsIdle();
+    expect(fake.calls('coach')).toHaveLength(0);
+    expect(await sessionReflection(userId, sessionId)).toEqual({ status: 'none', reflection: null });
+  });
+
+  it('rejects output that breaks the reflection schema; nothing reaches the learner', async () => {
+    fake.on('coach', () => ({ json: { ...REFLECTION, headline: 'x'.repeat(160) } }));
+    const { userId, sessionId } = await practise(3);
+    await endSession(userId, sessionId);
+
+    const job = await waitFor(async () => {
+      const [j] = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `coach:${sessionId}`));
+      return j && j.attempts === 1 && j.status === 'queued' ? j : null;
+    }, 'the Coach job to be re-queued');
+    const [run] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, userId), eq(schema.agentRuns.agent, 'coach')));
+    expect(run!.status).toBe('failed');
+    const s = await db.query.sessions.findFirst({ where: eq(schema.sessions.id, sessionId) });
+    expect(s!.summary?.reflection).toBeUndefined();
+    expect(await readMemory(userId)).toEqual([]);
+    await db.update(schema.jobs).set({ status: 'failed' }).where(eq(schema.jobs.id, job.id));
+  });
+});
+
+// ── Course building ─────────────────────────────────────────────────────────
+
+const sentences = (topic: string) =>
+  Array.from({ length: 9 }, (_, i) => `${topic} sentence ${i} explains the idea with a small example and why it matters in practice.`).join(' ');
+const NOTES = [
+  '# Python notes',
+  `## Variables\n\n${sentences('Variables')}\n\n${sentences('Assignment')}`,
+  `## Loops\n\n${sentences('Loops')}\n\n${sentences('Iteration')}`,
+  `## Functions\n\n${sentences('Functions')}\n\n${sentences('Return values')}`,
+].join('\n\n');
+
+const concept = (slug: string, name: string, prerequisites: string[], citations: string[] = []) => ({
+  slug,
+  name,
+  summary: `${name}: a core building block of Python programs.`,
+  objectives: [`Explain what ${name.toLowerCase()} are for`, `Use ${name.toLowerCase()} in a short program`],
+  misconceptions: [
+    { id: `${slug}-mix-up`, description: `Confuses ${name.toLowerCase()} with something that only looks similar` },
+    { id: `${slug}-scope`, description: `Thinks ${name.toLowerCase()} behave the same in every scope` },
+  ],
+  lesson: `**${name}** in one paragraph. ${sentences(name).slice(0, 400)}`,
+  prerequisites,
+  citations,
+});
+const curriculum = (concepts: ReturnType<typeof concept>[]) => ({
+  title: 'Python Foundations',
+  description: 'Variables, loops, functions and recursion, built from your own notes.',
+  concepts,
+});
+
+describe('Course building', () => {
+  it('goal + notes → Librarian indexes → Architect fixes a cyclic graph → course opens with linked material and first Author jobs', async () => {
+    const owner = await newUser();
+    let citedChunk = '';
+
+    fake.on('librarian', (r) => {
+      const n = Number(r.prompt.match(/n = 0…(\d+)/)![1]) + 1;
+      return { json: { documentSummary: 'Python basics notes.', contexts: Array.from({ length: n }, (_, i) => ({ ordinal: i, context: `Section ${i} of the Python notes` })) } };
+    });
+    fake.on('architect', (r) => {
+      if (r.turn === 0) return { toolUse: [{ name: 'search_material', input: { query: 'loops' } }] };
+      if (r.turn === 1) {
+        citedChunk = r.toolResults[0]!.match(/\[chunk ([^\]]+)\]/)![1]!;
+        const cyclic = [concept('variables', 'Variables', []), concept('loops', 'Loops', ['functions']), concept('functions', 'Functions', ['loops']), concept('recursion', 'Recursion', ['functions'])];
+        return { toolUse: [{ name: 'submit_curriculum', input: curriculum(cyclic) }] };
+      }
+      if (r.turn === 2) {
+        expect(r.toolResults.at(-1)).toMatch(/Prerequisite graph problem/);
+        const fixed = [
+          concept('variables', 'Variables', [], [citedChunk]),
+          concept('loops', 'Loops', ['variables']),
+          concept('functions', 'Functions', ['variables']),
+          concept('recursion', 'Recursion', ['functions']),
+        ];
+        return { toolUse: [{ name: 'submit_curriculum', input: curriculum(fixed) }] };
+      }
+      return { text: 'A four-concept Python course built from your notes.' };
+    });
+
+    const { courseId: id } = await requestCourse(owner.id, 'Learn Python basics from my notes', [{ title: 'python-notes.md', kind: 'upload', text: NOTES }]);
+    expect((await db.query.courses.findFirst({ where: eq(schema.courses.id, id) }))!.status).toBe('building');
+
+    const course = await waitFor(async () => {
+      const c = await db.query.courses.findFirst({ where: eq(schema.courses.id, id) });
+      return c?.status === 'ready' ? c : null;
+    }, 'the course to open');
+    await jobsIdle();
+    expect(course).toMatchObject({ title: 'Python Foundations', ownerId: owner.id });
+
+    // Graph persisted as designed.
+    const concepts = await db.select().from(schema.concepts).where(eq(schema.concepts.courseId, id)).orderBy(asc(schema.concepts.orderIndex));
+    expect(concepts.map((c) => c.slug)).toEqual(['variables', 'loops', 'functions', 'recursion']);
+    const slugOf = new Map(concepts.map((c) => [c.id, c.slug]));
+    const edges = await db.select().from(schema.conceptEdges).where(eq(schema.conceptEdges.courseId, id));
+    expect(edges.map((e) => `${slugOf.get(e.fromConcept)}→${slugOf.get(e.toConcept)}`).sort()).toEqual(['functions→recursion', 'variables→functions', 'variables→loops']);
+
+    // Librarian: the upload's chunks got contexts; each is linked to the concept its heading names.
+    const docs = await db.select().from(schema.documents).where(eq(schema.documents.courseId, id));
+    const upload = docs.find((d) => d.kind === 'upload')!;
+    const material = await db.select().from(schema.chunks).where(eq(schema.chunks.documentId, upload.id)).orderBy(asc(schema.chunks.ordinal));
+    expect(material).toHaveLength(3);
+    expect(material.every((m) => /: Section \d of the Python notes$/.test(m.context ?? ''))).toBe(true);
+    expect(material.map((m) => slugOf.get(m.conceptId!))).toEqual(['variables', 'loops', 'functions']);
+    expect(material.some((m) => m.id === citedChunk)).toBe(true);
+    // Curriculum lessons are indexed too (no Librarian call needed), one chunk per concept.
+    const lessons = await db.select().from(schema.chunks).where(eq(schema.chunks.documentId, docs.find((d) => d.kind === 'curriculum')!.id));
+    expect(new Set(lessons.map((l) => slugOf.get(l.conceptId!)))).toEqual(new Set(['variables', 'loops', 'functions', 'recursion']));
+    expect(fake.calls('librarian')).toHaveLength(1);
+
+    // Architect traced: search, the rejected submit, the accepted one.
+    const [run] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, owner.id), eq(schema.agentRuns.agent, 'architect')));
+    expect(run).toMatchObject({ status: 'succeeded', summary: 'Designed “Python Foundations”: 4 concepts' });
+    expect(run!.toolCalls.map((t) => t.name)).toEqual(['search_material', 'submit_curriculum', 'submit_curriculum']);
+
+    // Opened: owner enrolled, the entry concept got an Author job, and a session can start on it.
+    const variables = concepts.find((c) => c.slug === 'variables')!;
+    const [authorJob] = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `author:${variables.id}`));
+    expect(authorJob).toMatchObject({ kind: 'author_items', status: 'done' });
+    expect(authorJob!.payload).toMatchObject({ idealDifficulty: -0.9 });
+    expect(fake.calls('author').some((c) => c.prompt.includes('concept "Variables"'))).toBe(true);
+    const step = await startSession(owner.id, id);
+    expect(step.concept?.name).toBe('Variables');
+  });
+
+  it('marks the course failed when the Architect never produces a valid curriculum', async () => {
+    const owner = await newUser();
+    fake.on('architect', () => ({ text: 'Here is a curriculum in prose instead of calling the tool.' }));
+    const { courseId: id } = await requestCourse(owner.id, 'Learn Rust ownership', []);
+
+    const course = await waitFor(async () => {
+      const c = await db.query.courses.findFirst({ where: eq(schema.courses.id, id) });
+      return c?.status === 'failed' ? c : null;
+    }, 'the course to be marked failed');
+    expect(course.status).toBe('failed');
+    const [run] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, owner.id), eq(schema.agentRuns.agent, 'architect')));
+    expect(run).toMatchObject({ status: 'failed' });
+    expect(run!.error).toMatch(/without an accepted curriculum/);
+    expect(await db.select().from(schema.concepts).where(eq(schema.concepts.courseId, id))).toEqual([]);
+    expect(fake.calls('librarian')).toHaveLength(0); // no material, nothing to index
+
+    // A retry of the job is a no-op: the course is no longer 'building'.
+    const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `course:${id}`));
+    await db.update(schema.jobs).set({ status: 'failed' }).where(eq(schema.jobs.id, job!.id));
+  });
+});

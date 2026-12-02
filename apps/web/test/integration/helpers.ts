@@ -10,11 +10,16 @@ import { enroll, nextStep, startSession, type StepView } from '../../src/server/
 
 export const courseId = () => inject('seedCourseId');
 
-export async function newLearner() {
+export async function newUser() {
   const [user] = await db
     .insert(schema.users)
     .values({ email: `it-${randomUUID()}@test.local`, name: 'Integration learner', passwordHash: 'not-a-real-hash' })
     .returning();
+  return user!;
+}
+
+export async function newLearner() {
+  const user = await newUser();
   await enroll(user!.id, courseId());
   const step = await startSession(user!.id, courseId());
   return { userId: user!.id, sessionId: step.sessionId, step: await untilItem(user!.id, step) };

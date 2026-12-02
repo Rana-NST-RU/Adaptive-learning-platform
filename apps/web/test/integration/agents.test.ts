@@ -4,36 +4,17 @@
 // Verifier's acceptance rule, agent tracing and token budgets.
 
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { authoredDifficultyToLogit } from '@alp/engine';
 import { db, schema } from '../../src/server/db';
 import { emit } from '../../src/server/conductor';
 import { nextStep } from '../../src/server/learner/service';
 import { DSA_CONCEPTS } from '../../src/server/db/seed/dsa';
-import { FAKE_USAGE_TOKENS, FakeClaude, type FakeRequest } from './fake-claude';
+import { FAKE_USAGE_TOKENS, type FakeRequest } from './fake-claude';
+import { useFakeClaude } from './agent-harness';
 import { courseId, jobsIdle, newLearner, sessionRow, waitFor } from './helpers';
 
-const fake = new FakeClaude();
-
-beforeAll(async () => {
-  process.env.ANTHROPIC_BASE_URL = await fake.start();
-  process.env.ANTHROPIC_API_KEY = 'fake-key-for-tests';
-});
-afterAll(async () => {
-  await jobsIdle();
-  await fake.stop();
-});
-
-/** Default scripts: the Director keeps the plan and the Author writes nothing, so background events stay quiet. */
-beforeEach(() => {
-  fake.reset();
-  fake.on('director', (r) => (r.turn === 0 ? { toolUse: [{ name: 'keep_current_plan', input: { reason: 'The engine is on track.' } }] } : { text: 'Done.' }));
-  fake.on('author', () => ({ text: 'Nothing to add.' }));
-});
-afterEach(async () => {
-  await jobsIdle();
-  fake.assertNoStrays();
-});
+const fake = useFakeClaude();
 
 const conceptId = async (slug: string) =>
   (await db.query.concepts.findFirst({ where: and(eq(schema.concepts.courseId, courseId()), eq(schema.concepts.slug, slug)) }))!.id;

@@ -18,6 +18,8 @@ export const AGENTS = {
   blind: 'You are an expert solving a multiple-choice practice question',
   audit: 'You are the Item Verifier',
   coach: 'You are the Coach',
+  architect: 'You are the Curriculum Architect',
+  librarian: 'You prepare documents for retrieval',
   diagnostician: 'You are the Diagnostician',
 } as const;
 export type FakeAgent = keyof typeof AGENTS;
