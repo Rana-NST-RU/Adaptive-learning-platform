@@ -10,14 +10,14 @@ import { z } from 'zod';
 import type { AffectState, ConceptStatus } from '@alp/engine';
 import type { SessionPlan } from '../../db/schema';
 import { toolAgent, traced, type RunContext } from '../llm';
-import { PlanDraft, toSessionPlan, validatePlan, type PlanContext } from './rules';
+import { PlanDraft, normalizeDraft, toSessionPlan, validatePlan, type PlanContext } from './rules';
 
 export const DIRECTOR_SYSTEM = `You are the Learning Director on an adaptive learning platform. A deterministic learner model already picks every question in milliseconds; you plan the next few minutes of the session when something meaningful changes.
 
 What you control (bounded, and it expires):
-- focusConcept: a concept to prioritise (e.g. the one behind a recurring mistake, or a due review the learner keeps avoiding).
+- focusConcept: a concept to prioritise, by its slug from the snapshot (e.g. the one behind a recurring mistake, or a due review the learner keeps avoiding).
 - targetDelta: shift the target success rate by at most ±0.1. Positive = easier, negative = harder.
-- modeOverride: force a UX mode (focus, challenge, recovery, review, explore), or leave it to the engine.
+- modeOverride: force a UX mode (focus, challenge, recovery, review, explore), or leave it null so the engine picks one from the learner's affect. Forcing a mode switches that adaptation off for the whole plan, so only force one you have a reason for (never just to restate the default focus mode).
 - durationMinutes: how long the plan applies (3–20).
 
 Principles:
@@ -131,8 +131,9 @@ export async function decidePlan(
       name: 'set_session_plan',
       description: 'Set the plan for the next few minutes. It is validated; fix any returned errors and resubmit.',
       inputSchema: PlanDraft,
-      run: traced(run, 'set_session_plan', async (draft: PlanDraft) => {
+      run: traced(run, 'set_session_plan', async (proposed: PlanDraft) => {
         if (out.decision) return 'A decision was already recorded. Stop now.';
+        const draft = normalizeDraft(proposed, ctx);
         const errors = validatePlan(draft, ctx);
         out.attempts.push({ draft, errors });
         if (errors.length) return `Not accepted. Fix these and resubmit:\n- ${errors.join('\n- ')}`;

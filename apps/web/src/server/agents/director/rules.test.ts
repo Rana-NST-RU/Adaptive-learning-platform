@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toSessionPlan, validatePlan, type PlanContext, type PlanDraft } from './rules';
+import { normalizeDraft, toSessionPlan, validatePlan, type PlanContext, type PlanDraft } from './rules';
 
 const ctx = (affect: PlanContext['affect'] = 'flow'): PlanContext => ({
   affect,
@@ -70,5 +70,24 @@ describe('toSessionPlan', () => {
       reasons: ['The last few BFS questions were tough, so a quick win first.'],
       expiresAt: '2026-11-27T10:08:00.000Z',
     });
+  });
+});
+
+describe('normalizeDraft', () => {
+  it('maps a concept name to its slug when exactly one concept matches', () => {
+    expect(normalizeDraft(draft({ focusConcept: 'Breadth-first search' }), ctx()).focusConcept).toBe('bfs');
+    expect(normalizeDraft(draft({ focusConcept: '  arrays ' }), ctx()).focusConcept).toBe('arrays');
+    expect(validatePlan(normalizeDraft(draft({ focusConcept: 'Breadth-First Search' }), ctx()), ctx())).toEqual([]);
+  });
+
+  it('leaves slugs, nulls and unknown names alone (the validator still rejects unknowns)', () => {
+    const d = draft({ focusConcept: 'arrays' });
+    expect(normalizeDraft(d, ctx())).toBe(d);
+    expect(normalizeDraft(draft({ focusConcept: null }), ctx()).focusConcept).toBeNull();
+    expect(normalizeDraft(draft({ focusConcept: 'Heaps' }), ctx()).focusConcept).toBe('Heaps');
+  });
+
+  it('does not unlock a locked concept by name', () => {
+    expect(validatePlan(normalizeDraft(draft({ focusConcept: 'Dijkstra' }), ctx()), ctx())[0]).toContain('locked');
   });
 });

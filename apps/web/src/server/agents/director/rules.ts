@@ -36,6 +36,20 @@ export interface PlanContext {
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
+/**
+ * Deterministic repair before validation: a focusConcept given as the concept's
+ * name ("Two pointers") instead of its slug ("two-pointers") is mapped to the
+ * slug when exactly one concept matches. The Groq baseline showed this slip on
+ * first drafts, and the retry it forced could drift into a different plan.
+ */
+export function normalizeDraft(p: PlanDraft, ctx: PlanContext): PlanDraft {
+  if (p.focusConcept === null || ctx.concepts.has(p.focusConcept)) return p;
+  const key = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const wanted = key(p.focusConcept);
+  const matches = [...ctx.concepts].filter(([slug, c]) => key(c.name) === wanted || key(slug) === wanted);
+  return matches.length === 1 ? { ...p, focusConcept: matches[0]![0] } : p;
+}
+
 export function validatePlan(p: PlanDraft, ctx: PlanContext): string[] {
   const errs: string[] = [];
   const text = (s: string) => s.trim().length;
