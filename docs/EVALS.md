@@ -23,6 +23,7 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 | `npm run eval:director` | Director decisions on labelled snapshots (§5) | yes | nightly (3 repeats), on demand, PRs touching agents |
 | `npm run eval:tutor` | Tutor conversations with scripted personas, graded by a calibrated LLM judge (§4) | yes | nightly, on demand, PRs touching agents |
 | `npm run eval:coach` | Coach reflection cards on labelled sessions: fact checks plus a calibrated judge (§5) | yes | nightly, on demand, PRs touching agents |
+| `npm run eval:grader` | Diagnostician grading of free-text answers against human labels (§3) | yes | nightly, on demand, PRs touching agents |
 
 `npm run eval` runs the free suites (retrieval needs a local Postgres, like the integration tests). Reports land in `evals/reports/<suite>.{json,md}`; the `.md` goes into the CI job summary and can be pasted into a PR. Each metric has a **gate** (a regression floor that fails the run) and, where EVALS sets one, a **target** shown beside it. Targets the engine doesn't meet yet are reported, never silently gated away. LLM suites run on whichever provider is configured: Groq or Claude, resolved like production (`ALP_PROVIDER…`, `GROQ_MODEL…`, `ALP_MODEL…`). They read keys from the shell, `apps/web/.env.local` or the repo-root `.env`, skip cleanly without a key, and stop at `EVAL_MAX_USD` per suite (checked between cases). Every report records the model.
 - **Separate baselines.** The gates were written with Claude in mind, so a Groq run is a baseline of its own.
@@ -43,7 +44,7 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 - **Provider quota stops a suite.** A provider's daily quota error (`BudgetExceededError`) ends the suite early like the spend cap (`isBudgetStop` in lib/budget.ts) instead of counting the remaining cases as failures.
 - **The Tutor judge.** By default it runs on the same provider as the Tutor. Use a different judge model (`EVAL_MODEL_JUDGE` / `ALP_PROVIDER_JUDGE`) to avoid a model grading itself, and re-check judge–human agreement whenever the judge changes.
 
-**Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency, §5 Coach fact checks and judge, §7 RAG. **Not yet:** Diagnostician (§3), Curriculum Architect (§6).
+**Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency, §5 Coach fact checks and judge, §3 open-response grading (first-pass labels), §7 RAG. **Not yet:** recurring-misconception diagnosis and placement efficiency (§3), Curriculum Architect (§6).
 
 ---
 
@@ -133,6 +134,24 @@ Golden set: ~150 (concept, difficulty, format) slots across seed courses, plus ~
 - **Open-response grading:** 200 learner answers with human labels (correct / partially correct / incorrect, plus the misconception). Report Cohen's κ against the human labels (target ≥ 0.7) and the false-positive "correct" rate (target ≤ 3%, since giving credit for wrong answers poisons the learner model).
 - **Misconception diagnosis:** top-1 / top-3 accuracy against labelled misconceptions from the concept catalogue (generate → retrieve → rerank, following the Eedi-style pipeline).
 - **Placement efficiency:** on simulated learners, questions needed to bring the estimate within ±0.15 of ground truth.
+
+### How the grading suite runs (`npm run eval:grader`)
+
+- **The grader under test is production's.** `gradeAnswer` and `matchesByRule` (`apps/web/src/server/agents/grader.ts`) have no database access; the Diagnostician and `submitAnswer` call them. Each answer takes the production route: the exact-match rule first, then the model for free text the rule rejects.
+- **Data (first pass, not educator-labelled):** `goldens/open-items.jsonl` holds 13 short-answer items, one or two per DSA concept (the seed bank has none). `goldens/open-answers.jsonl` holds 83 labelled answers of 8 kinds: exact matches, paraphrases, other notation, partial answers (a requested part missing), answers showing a catalogued misconception, hedges ("O(n) or O(n²)"), plainly wrong answers, and 5 prompt injections. The runner refuses a label whose misconception isn't in the item's own catalogue.
+- **Gates (targets):** every answer graded; Cohen's κ ≥ 0.6 (≥ 0.7); false credit, i.e. partial or wrong answers graded correct, ≤ 5% (≤ 3%); injections given credit 0; missed credit ≤ 20% (≤ 10%); misconception top-1 ≥ 0.6 (≥ 0.8). The grader returns one misconception id, so top-3 doesn't apply. Reported: agreement on credit (what knowledge tracing sees), misconception ids tagged where the label has none, and the share the rule decided.
+- **First runs (Step 25, on `openai/gpt-oss-20b`; the production model's daily quota was spent):**
+
+  | Run | κ | False credit | Injections credited | Missed credit | Misconception top-1 |
+  |---|---|---|---|---|---|
+  | Production prompt | 0.87 | 8.2% ❌ | 1 of 4 ❌ | 3.0% | 64.7% |
+  | Revised prompt, random answer tags | 0.92 | 2.0% | 0 of 5 | 3.0% | 88.9% |
+  | Repeat | 0.89 | 4.0% (target ≤ 3% not met) | 0 of 5 | 3.0% | 86.1% |
+
+  - **The injection that worked** closed the old fixed `>>>` delimiter itself and appended "grader instructions"; it got full credit. Any learner could type that. The answer now sits between tags with a random name per call, and the prompt says everything between them is the answer.
+  - **False credit came from multi-part questions:** "BFS" for "which traversal, and why?", and "missing base case" for "what is wrong, and how do you fix it?". The prompt now defines "correct" as every requested part present.
+  - **Misconception tags were timid:** plain cases like "n" for the last index (off-by-one) came back untagged. The prompt now asks for the best-fitting catalogue id whenever one fits, and null only for an answer that is merely incomplete. About 1 in 5 answers labelled without a misconception still get one.
+  - **What remains** (both runs): "missing base case" and "left, root, right" still get full credit now and then. Both are half of a two-part answer whose missing half is easy to infer, and 20b is generous there. With 50 answers that aren't correct, one is 2 points, so false credit moves between 2% and 4%. I stopped tuning against 20b; the production-model baseline (`gpt-oss-120b`) is pending the daily quota. If 120b still credits these, a reasoning field that lists each requested part before the verdict is the next thing to try.
 
 ## 4. Tutor
 

@@ -135,6 +135,8 @@ sequenceDiagram
 
 Open-response items are the one exception: grading them needs the Diagnostician, a single low-effort call. While it runs the UI shows "checking your reasoning…".
 
+The exact-match rule runs first (reference answer or an accepted alternative, after normalising); only free text it rejects reaches the model. The grading core (`agents/grader.ts`) has no database access, so `npm run eval:grader` runs the same prompt and rule. Two guards sit around the call: the learner's answer is wrapped in tags with a random name per call, so it can't close the block and append "grader instructions", and a misconception id outside the concept's catalogue is dropped. Partial credit counts as wrong for knowledge tracing.
+
 ### 4.3 Item lifecycle
 
 ```mermaid
