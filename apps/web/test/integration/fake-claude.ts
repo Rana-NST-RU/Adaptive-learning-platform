@@ -21,6 +21,7 @@ export const AGENTS = {
   architect: 'You are the Curriculum Architect',
   librarian: 'You prepare documents for retrieval',
   diagnostician: 'You are the Diagnostician',
+  grader: 'You grade short free-text answers',
 } as const;
 export type FakeAgent = keyof typeof AGENTS;
 

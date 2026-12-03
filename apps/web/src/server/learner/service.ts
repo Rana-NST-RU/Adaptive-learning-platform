@@ -28,6 +28,7 @@ import { HttpError } from '../auth';
 import { emit, type ConductorEvent } from '../conductor';
 import { agentsEnabled } from '../agents/runtime';
 import { gradeOpenResponse, gradeToCorrect } from '../agents/diagnostician';
+import { matchesByRule } from '../agents/grader';
 import { MIN_ANSWERS_FOR_REFLECTION } from '../agents/coach';
 import {
   EXPECTED_LATENCY_MS,
@@ -247,17 +248,13 @@ export async function nextStep(userId: string, sessionId: string): Promise<StepV
 
 // ── Answer ─────────────────────────────────────────────────────────────────
 
-const normalise = (s: string) => s.toLowerCase().replace(/[^a-z0-9()+*/^.-]+/g, ' ').trim();
-
 function gradeByRule(item: typeof schema.items.$inferSelect, response: string) {
   if (item.format === 'mcq' || item.format === 'true_false' || (item.format === 'code_output' && item.options.length)) {
     const chosen: ItemOption | undefined = item.options.find((o) => o.id === response);
     if (!chosen) throw new HttpError(400, 'Unknown option');
     return { correct: response === item.answer, chosen };
   }
-  const r = normalise(response);
-  const ok = [item.answer, ...item.acceptable].some((a) => normalise(a) === r);
-  return { correct: ok, chosen: undefined };
+  return { correct: matchesByRule(item, response), chosen: undefined };
 }
 
 export async function submitAnswer(
