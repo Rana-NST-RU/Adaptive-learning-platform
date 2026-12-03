@@ -1,5 +1,5 @@
 # LLM agent evals (Item Verifier, Learning Director, Tutor personas, Coach,
-# Diagnostician grading). These call a model and cost money: each suite stops
+# Diagnostician grading and memory notes). These call a model and cost money: each suite stops
 # at EVAL_MAX_USD. They run nightly, on demand,
 # and on pull requests that change agent code or the evals themselves.
 # Needs a repository secret GROQ_API_KEY or ANTHROPIC_API_KEY (Groq is preferred
@@ -56,6 +56,9 @@ jobs:
       - name: Eval — Diagnostician open-answer grading
         if: ${{ !cancelled() }}
         run: npm run eval:grader
+      - name: Eval — Diagnostician memory notes + judge
+        if: ${{ !cancelled() }}
+        run: npm run eval:diagnosis
       - name: Eval reports to job summary
         if: ${{ !cancelled() }}
         run: cat evals/reports/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true

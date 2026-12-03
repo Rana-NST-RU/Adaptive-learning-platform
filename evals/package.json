@@ -13,7 +13,8 @@
     "tutor": "tsx --conditions=react-server src/llm/tutor.ts",
     "typecheck": "tsc --noEmit",
     "coach": "tsx --conditions=react-server src/llm/coach.ts",
-    "grader": "tsx --conditions=react-server src/llm/grader.ts"
+    "grader": "tsx --conditions=react-server src/llm/grader.ts",
+    "diagnosis": "tsx --conditions=react-server src/llm/diagnosis.ts"
   },
   "dependencies": {
     "@alp/engine": "*",
