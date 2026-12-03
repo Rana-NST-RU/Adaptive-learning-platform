@@ -137,6 +137,12 @@ Open-response items are the one exception: grading them needs the Diagnostician,
 
 The exact-match rule runs first (reference answer or an accepted alternative, after normalising); only free text it rejects reaches the model. The grading core (`agents/grader.ts`) has no database access, so `npm run eval:grader` runs the same prompt and rule. Two guards sit around the call: the learner's answer is wrapped in tags with a random name per call, so it can't close the block and append "grader instructions", and a misconception id outside the concept's catalogue is dropped. Partial credit counts as wrong for knowledge tracing.
 
+The recurring-misconception note goes into learner memory, which the Tutor (who holds the answer key), the Author and the Director read, so it is guarded the same way (`agents/diagnose.ts`, no database access, run by `npm run eval:diagnosis`):
+- **Learner text is fenced.** Text the learner typed sits between random-name tags.
+- **The catalogue bounds the id.** The prompt shows the whole catalogue, not just the flagged entry, and an id outside it is dropped.
+- **Code caps confidence.** The model rates nearly everything about 0.9, so confidence is capped at 0.5 below 3 wrong answers, and at 0.4 when at least half the rated answers were self-rated guesses (1 of 4).
+- **The stored note is built in code.** It reads `Concept [id] (tentative): diagnosis Next time: remediation`, and "tentative" marks every capped note.
+
 ### 4.3 Item lifecycle
 
 ```mermaid

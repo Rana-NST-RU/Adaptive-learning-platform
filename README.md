@@ -18,7 +18,7 @@ An adaptive learning platform where a **deterministic learner model** tracks wha
 | Learner model | `packages/engine`: graph-aware BKT, Elo/IRT, FSRS-6, affect detection, ZPD control, adaptive UX policy |
 | Agents | Anthropic SDK Tool Runner: Director, Curriculum Architect, Diagnostician, Item Author, Item Verifier, Tutor, Coach, Librarian |
 | Data | PostgreSQL (+ pgvector) via Drizzle |
-| Evals | `evals/`: simulated-learner study, guard goldens, LLM agent suites (Verifier, Director, Tutor, Coach, grader); CI in `.github/workflows` |
+| Evals | `evals/`: simulated-learner study, guard goldens, LLM agent suites (Verifier, Director, Tutor, Coach, grader, diagnosis); CI in `.github/workflows` |
 
 ## Run locally
 
@@ -34,7 +34,7 @@ npm run dev                           # http://localhost:3000
 npm test                              # engine + web unit tests
 npm run test:integration              # service tests on a throwaway Postgres database (created, migrated, seeded, dropped)
 npm run eval                          # free eval suites: simulated learners, guard goldens, retrieval (needs Postgres; as in CI)
-EVAL_MAX_USD=2 npm run eval:llm       # Verifier + Director + Tutor + Coach + grader evals (calls the configured LLM, capped per suite)
+EVAL_MAX_USD=2 npm run eval:llm       # Verifier + Director + Tutor + Coach + grader + diagnosis evals (calls the configured LLM, capped per suite)
 npm run agents:author -w @alp/web -- two-pointers 2   # run Item Author → Verifier for one concept (uses real tokens)
 ```
 
