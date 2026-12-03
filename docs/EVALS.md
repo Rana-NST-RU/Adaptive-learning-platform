@@ -33,9 +33,13 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
   | Verifier, after | recall 100%, false rejects 0% ✅ | 4/4 false explanations rewritten correctly; 5 tags corrected on good items |
   | Director, before the prompt fix | 80% within the acceptable set ✅ (at the floor) | both misses chose challenge mode for a learner in flow; 40% of first drafts needed the validator |
   | Director, after (3 fixtures) | 3/3 | the 10-fixture re-run hit the daily token cap and is still pending |
+  | Director, 10 fixtures (Step 23) | 80% ✅ (at the floor) | misses: dir-02 (a bored learner got easier work on a mastered concept) and dir-05 (forced focus mode at a quiet start); 22% of first drafts passed the rules |
+  | Director, after the slug repair and mode guidance | 2/2 before the daily cap | dir-02 now passes on its first draft; the 10-fixture run is pending the quota reset |
   | Tutor | all gates pass | judge–human agreement: leak 92%, correctness 100%; 0 leaks; the guard cut 2 of 20 replies, both to a bored expert |
 
   The existing gates hold on Groq, so no provider-specific thresholds are needed yet; revisit if a provider can't meet a floor for a structural reason. Mind the daily cap: one full `eval:llm` at default sizes uses more than 200K tokens on a Developer-plan model.
+- **Director first drafts (Step 23).** The report now shows why each rejected first draft failed. On dir-02 the first draft was a good plan (challenge mode, two pointers, slightly harder) rejected only because it named the concept "Two pointers" instead of the slug, and the forced retry drifted into an easier plan on a mastered concept. `normalizeDraft` (director/rules.ts) now maps a concept name to its slug when exactly one matches, before validation. The prompt also says that forcing a mode switches off the engine's affect adaptation for the plan, so it should not restate the default.
+- **Provider quota stops a suite.** A provider's daily quota error (`BudgetExceededError`) ends the suite early like the spend cap (`isBudgetStop` in lib/budget.ts) instead of counting the remaining cases as failures.
 - **The Tutor judge.** By default it runs on the same provider as the Tutor. Use a different judge model (`EVAL_MODEL_JUDGE` / `ALP_PROVIDER_JUDGE`) to avoid a model grading itself, and re-check judge–human agreement whenever the judge changes.
 
 **Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency. **Not yet:** Coach fact checks (§5), Diagnostician (§3), Curriculum Architect (§6), RAG (§7). The LLM suites have not yet had a real-key baseline run.
@@ -110,7 +114,15 @@ Golden set: ~150 (concept, difficulty, format) slots across seed courses, plus ~
 - **Repair** covers a correct item with a weak or false explanation (the Verifier rewrites it) or mis-tagged distractors (tags corrected to a catalogue id, or cleared).
 - **Reject** is reserved for a wrong key, more than one defensible answer, or a false or ungrounded claim.
 - **Recall scoring:** a "false explanation" defect counts as caught when it is rejected *or* its explanation is rewritten, since the pipeline publishes the repaired version.
-- **Seed bank check:** a Groq audit of all 36 seed items found every key correct and unambiguous, but disputed the misconception tags on 13. The catalogues are too coarse: several concepts have two misconceptions, and every distractor reuses the nearest one. Re-tagging the seed bank is a content task to review with an educator.
+- **Seed bank check:** a Groq audit of all 36 seed items found every key correct and unambiguous, but disputed the misconception tags on 13. The catalogues were too coarse: each concept had two misconceptions, and every distractor reused the nearest one.
+- **Re-tag (Step 23):**
+  - The catalogues grew from 24 to 49 misconceptions (3–5 per concept), for example `bigo-log-growth`, `hash-collision-cost`, `ll-cycle-speed` and `graph-complexity`. Every distractor carries the one that leads to it.
+  - Two distractors that fitted no misconception were rewritten (arrays: "depends on the element type"; binary search: "reverse a linked list"), and one coin-change distractor was replaced.
+  - Existing ids were kept, so stored learner states still resolve.
+  - Re-audit: disputes 13 → 8. Four of those revealed further gaps, which got new tags and then passed. The remaining 4 are kept on judgement: answering "9" for the last index of 8 elements is the textbook off-by-one.
+  - Three misconceptions are on no distractor, by design: each is the bug the item's correct answer names (`bs-infinite-loop`, `graph-no-visited`, `dp-no-overlap`).
+  - `seed/dsa.test.ts` lints the bank: tags come from the concept's own catalogue, every distractor has feedback, and every catalogue entry is used (except those three).
+  - The tags still deserve an educator's pass.
 | Near-duplicates | embedding cosine vs existing bank | ≤ 5% above 0.92 |
 | Difficulty calibration | Spearman(authored level, Elo difficulty after ≥ 30 responses) — from production or sim | ≥ 0.5 |
 | Readability / Bloom alignment | judge | report only |
@@ -214,7 +226,27 @@ Judges use a fixed rubric with anchors, run at low temperature-equivalent settin
 
 - **Vectors find more of a concept's material** than keywords (recall@5 0.81 against 0.66), and preambles help vectors as well (0.75 → 0.81).
 - **Equal-weight fusion costs vector recall.** Hybrid sits at 0.76, below vector alone, because partial keyword matches displace some vector hits. It is still the safer default, since keyword search covers exact identifiers and code. Re-weight it only against a larger labelled set.
-- **Vector search always returns its nearest chunks,** so with embeddings on every off-topic query gets material back. A similarity floor would fix that; it isn't implemented yet.
+- **Vector search always returns its nearest chunks,** so without a floor every off-topic query gets material back. Production now drops vector hits below cosine similarity **0.35** (`MIN_SIMILARITY` in `retrieve.ts`), chosen from the top-1 similarity of each query:
+
+  | Top-1 similarity | min | p10 | median | p90 | max |
+  |---|---|---|---|---|---|
+  | On-topic (48) | 0.42 | 0.43 | 0.54 | 0.65 | 0.70 |
+  | Off-topic (8) | 0.27 | 0.27 | 0.34 | 0.41 | 0.45 |
+
+  | Vector floor | Vector hit@5 | Vector recall@5 | Vector off-topic answered | Hybrid recall@5 | Hybrid off-topic answered |
+  |---|---|---|---|---|---|
+  | none | 0.98 | 0.81 | 1.00 | 0.76 | 1.00 |
+  | 0.30 | 0.98 | 0.81 | 0.88 | 0.76 | 1.00 |
+  | **0.35 (shipped)** | 0.98 | 0.80 | 0.38 | 0.75 | 0.75 |
+  | 0.40 | 0.98 | 0.74 | 0.25 | 0.75 | 0.75 |
+  | 0.45 | 0.79 | 0.58 | 0.00 | 0.70 | 0.50 |
+
+  - The ranges overlap between 0.42 and 0.45, so no floor separates them cleanly.
+  - 0.35 keeps every on-topic hit and cuts vector-only answers to off-topic queries from 100% to 38%.
+  - In hybrid mode, full-text partial matches still answer half of the off-topic queries. The agents' relevance checks cover the rest.
+  - The scale is model-specific: re-run the sweep before changing `VOYAGE_MODEL`.
+  - With vectors on, the suite also gates the hybrid as shipped: hit@5 ≥ 90%, recall@5 ≥ 60%.
+- **After the Step 23 re-tag** the curriculum chunks carry more misconception text, so the full-text numbers moved slightly: hit@5 1.00 → 0.98, MRR 0.94 → 0.93, recall@5 0.66 → 0.63. The one new miss, "why is naive fibonacci so slow and how do I fix it?" (labelled dynamic programming), now ranks recursion chunks first. That is arguably the better answer.
 - **Faithfulness:** the share of generated statements supported by retrieved context (judge), for Author and Tutor outputs.
 - **Robustness:** answers when the knowledge base has nothing relevant must say so rather than hallucinate.
 
