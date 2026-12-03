@@ -99,17 +99,27 @@ sequenceDiagram
   CA->>LB: search_knowledge / web_search
   CA-->>C: concept DAG + objectives + misconceptions (validated)
   C->>E: init concept states (priors from self-rating)
-  C->>D: plan placement probes over the DAG
+  C->>E: placement prior over the DAG
   par warm the item pool
     C->>IA: items for probe concepts
     IA->>IV: drafts
     IV-->>C: verified items
   end
-  D-->>E: probe answers → graph-propagated priors
+  loop until nextProbe returns none (6–10 questions)
+    E-->>L: most informative probe
+    L-->>E: answer → graph-coupled posterior
+  end
   E-->>L: first adaptive question + UxPolicy + reasons
 ```
 
-**Graph-aware placement.** A correct answer on a deep concept raises the priors of its prerequisites; a wrong answer on a shallow concept lowers its dependents'. The Diagnostician picks probes roughly by binary search over the topological order, so 6–10 questions place a learner on a 30-concept graph.
+**Graph-aware placement** (`packages/engine/src/placement.ts`, measured by `npm run eval:placement`). Placement is deterministic engine code, not an agent call, like the rest of the learner model.
+- **Belief:** one Gaussian over every concept's ability, with a prior built from the DAG. A concept starts from the mean of its prerequisites, one depth step lower, around a general level shared by the whole course. So a correct answer on a deep concept raises its prerequisites, and a wrong answer on a basic one lowers its dependents.
+- **Update:** each answer updates the probed concept exactly (quadrature on the logistic-with-guessing likelihood), and the covariance carries the update to the rest of the graph.
+- **Next probe:** the concept and unseen item whose answer is expected to remove the most uncertainty across the graph, on the probability scale. Each probe comes with a reason ("an answer on Recursion also tells us about 5 related concepts").
+- **Stopping:** at least 6 and at most 10 questions; after 6, placement stops once no question is worth asking.
+- **Output:** `placedStates` gives the starting learner states: posterior mean ability, expected mastery as P(known), and answer counts on probed concepts.
+- **Measured on simulated newcomers:** mean error falls from 0.32 (today's default start) to about 0.17 after 10 questions. The coupling is what does it: independent per-concept estimates reach only 0.23. Ten answers cannot pin down every concept, so practice refines the start.
+- **Not wired in yet:** the onboarding flow (store the belief between questions, then write `placedStates`) is the next step. The Diagnostician's role here is limited to grading free-text probes.
 
 ### 4.2 The practice loop (hot path: no LLM on the critical path)
 

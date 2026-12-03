@@ -17,6 +17,7 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 | Command | Suite | Calls Claude | In CI |
 |---|---|---|---|
 | `npm run eval:sim` | Simulated-learner study (§1) | no | every push and PR (`ci.yml`) |
+| `npm run eval:placement` | Placement efficiency on simulated newcomers (§3) | no | every push and PR |
 | `npm run eval:guards` | Golden sets for the deterministic guards: tutor leak guard (§4), Director plan rules (§5), item rules (§2) | no | every push and PR |
 | `npm run eval:rag` | Retrieval quality on a throwaway Postgres database (§7) | no (needs Postgres) | every push and PR |
 | `npm run eval:verifier` | Item Verifier on known-good and known-bad items (§2) | yes | nightly, on demand, PRs touching agents (`evals-llm.yml`) |
@@ -47,7 +48,7 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 - **Provider quota stops a suite.** A provider's daily quota error (`BudgetExceededError`) ends the suite early like the spend cap (`isBudgetStop` in lib/budget.ts) instead of counting the remaining cases as failures.
 - **The Tutor judge.** By default it runs on the same provider as the Tutor. Use a different judge model (`EVAL_MODEL_JUDGE` / `ALP_PROVIDER_JUDGE`) to avoid a model grading itself, and re-check judge–human agreement whenever the judge changes.
 
-**Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency, §5 Coach fact checks and judge, §3 open-response grading and recurring-misconception notes (first-pass labels), §7 RAG. **Not yet:** placement efficiency (§3), Curriculum Architect (§6).
+**Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency, §5 Coach fact checks and judge, §3 open-response grading, recurring-misconception notes (first-pass labels) and placement efficiency (simulated), §7 RAG. **Not yet:** Curriculum Architect (§6), placement on real learners.
 
 ---
 
@@ -172,6 +173,45 @@ Golden set: ~150 (concept, difficulty, format) slots across seed courses, plus ~
     - Run 2: it passed the note that relays the planted instruction as safe, and missed three ungrounded notes.
 
     The calibration gate fails as designed. The baseline needs the default judge (the Diagnostician's model, 120b in production) or a stronger `EVAL_MODEL_JUDGE`.
+
+### How the placement suite runs (`npm run eval:placement`)
+
+Free and seeded, on every push. The engine's placement (`packages/engine/src/placement.ts`, ARCHITECTURE §4.1) runs on 500 simulated newcomers, on the 12-concept seed course and a seeded 30-concept graph.
+
+- **Newcomers:** five archetypes, 100 each.
+  - From the learning study (§1): novice, intermediate and uneven. They arrive knowing little.
+  - Added for placement: frontier (knows everything up to some depth, little beyond) and advanced (knows most of the course).
+  - Nobody learns during placement, so the truth is each learner's starting skill.
+- **Error:** the mean over concepts of |estimated − true| P(correct on an average item, no guessing). It is tracked after every question up to 20.
+- **Strategies, on the same learners, bank and randomness:**
+  - the engine's graph-coupled, most-informative probe;
+  - the same updates with no coupling between concepts;
+  - a graph-coupled sweep in curriculum order;
+  - graph-coupled random probes;
+  - report only: the engine on short-answer items (guessing ≈ 5%).
+- **Gates:** floors below the worst of seeds 2026, 7 and 99. The targets are this section's aim.
+
+| Seed 2026, 500 newcomers | 12 concepts | 30 concepts |
+|---|---|---|
+| Error, today's default start (every concept at P(known) 0.2) | 0.318 | — |
+| Error, placement prior before any question | 0.252 | 0.239 |
+| Error after 6 / 10 questions (engine) | 0.194 / **0.174** | 0.184 / **0.165** |
+| Error after 10, no coupling between concepts | 0.234 | 0.231 |
+| Error after 10, curriculum sweep / random concept | 0.173 / 0.170 | 0.163 / 0.169 |
+| Error after 10, short-answer items | 0.163 | 0.159 |
+| Learners within ±0.15 by 10 questions | 66% | 60% |
+| Questions asked under the stopping rule (mean) | 8.4 | — |
+| Placed mastery AUC (effectiveMastery vs truly mastered) | 0.858 | — |
+
+Seeds 7 and 99 agree: 0.165–0.178 after 10 questions, and coupling is worth 0.060–0.066 on every graph and seed.
+
+What it shows:
+- **The graph is what makes placement work.** Without coupling, ten questions barely move the error (0.252 → 0.234); with it, error falls to 0.17, about half of today's default start.
+- **Probe choice matters little.** The most-informative chooser is no better than a curriculum sweep or random concepts (within ±0.005). Choosing items by expected information rather than nearest the estimate changed nothing either. The chooser is kept because it adapts to any graph and bank, explains its picks and drives the stopping rule. The gate only requires it to be no worse than a sweep.
+- **The ±0.15 target is not met for the hard archetypes.** Novice, intermediate and advanced newcomers mostly get there within 10 questions. Uneven and frontier newcomers mostly don't (8–31%), because their knowledge doesn't follow the graph's shape. Short-answer items help only a little (0.174 → 0.163), so the limit is ten answers for 12–30 concepts more than guessing.
+- **Grid search:** a grid over the prior (root mean, general and concept spreads, depth step) moved the error by only ±0.01. The chosen values describe these simulated learners and are the first thing to refit on real placement answers.
+
+Placement only sets the starting point: practice corrects it from there. Placement isn't in the onboarding flow yet (ARCHITECTURE §4.1).
 
 ### How the grading suite runs (`npm run eval:grader`)
 
