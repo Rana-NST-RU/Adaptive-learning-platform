@@ -101,7 +101,11 @@ describe('strictSchema', () => {
     expect(s.$schema).toBeUndefined();
     expect(s.required).toEqual(['a', 'b', 'c']);
     expect(s.additionalProperties).toBe(false);
-    expect(s.properties.a).toEqual({ type: 'string' });
+    expect(s.properties.a).toEqual({ type: 'string', description: 'At most 5 characters' });
+    expect(JSON.stringify(s.properties.b)).toContain('"At least 1"');
+    expect(s.properties.c.description).toBe('At least 1 items');
+    const described = strictSchema(z.toJSONSchema(z.object({ h: z.string().max(100).describe('One warm line') }))) as any;
+    expect(described.properties.h.description).toBe('One warm line (at most 100 characters)');
     expect(s.properties.c.items.additionalProperties).toBe(false);
     expect(JSON.stringify(s)).not.toMatch(/minLength|maxLength|minItems|minimum|maximum/);
   });
@@ -126,6 +130,17 @@ describe('structured', () => {
     expect(bodies[0].response_format).toEqual({ type: 'json_object' });
     expect(bodies[0].reasoning_effort).toBeUndefined();
     expect(bodies[0].messages[0].content).toMatch(/JSON Schema/);
+  });
+
+  it('resamples once when Groq rejects its own strict output (400), and gives up on a second', async () => {
+    const rejected = { status: 400, json: { error: { message: 'Generated JSON does not match the expected schema. Please adjust your prompt.', code: 'json_validate_failed' } } };
+    script = (_b, n) => (n === 1 ? rejected : completion({ content: JSON.stringify({ headline: 'Second try', note: null }) }));
+    expect(await groqProvider.structured(run().ctx, { system: 's', prompt: 'p', schema: Reflection, effort: 'low' })).toEqual({ headline: 'Second try', note: null });
+    expect(bodies).toHaveLength(2);
+    bodies.length = 0;
+    script = () => rejected;
+    await expect(groqProvider.structured(run().ctx, { system: 's', prompt: 'p', schema: Reflection, effort: 'low' })).rejects.toThrow(/Groq 400: Generated JSON/);
+    expect(bodies).toHaveLength(2);
   });
 
   it('gives up after one failed repair, and reports truncation', async () => {

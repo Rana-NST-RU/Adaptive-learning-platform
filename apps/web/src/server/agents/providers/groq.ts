@@ -48,6 +48,8 @@ interface Completion {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MAX_ATTEMPTS = 5;
 const MAX_WAIT_MS = 60_000;
+/** Groq's 400 when its own strict-mode output failed schema validation. */
+const GENERATION_REJECTED = /^Groq 400: .*(json_validate_failed|does not match the expected schema|failed to generate json)/i;
 
 /** POST with retries: 429 honours retry-after (Groq's per-minute token limits are tight), 5xx/498 back off. */
 async function post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
@@ -110,14 +112,33 @@ function record(run: RunContext, usage: Completion['usage']) {
 
 /** Keywords strict mode may not accept; Zod re-checks them after decoding. */
 const DROP = new Set(['$schema', 'minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'pattern', 'format', 'default']);
+function limitText(s: Record<string, unknown>): string {
+  // z.int() adds ±MAX_SAFE_INTEGER bounds of its own: not a real limit.
+  const n = (k: string) => (typeof s[k] === 'number' && Math.abs(s[k] as number) < Number.MAX_SAFE_INTEGER ? (s[k] as number) : null);
+  const parts: string[] = [];
+  const range = (lo: number | null, hi: number | null, unit: string) => {
+    if (lo != null && hi != null) parts.push(`${lo}–${hi}${unit}`);
+    else if (hi != null) parts.push(`at most ${hi}${unit}`);
+    else if (lo != null) parts.push(`at least ${lo}${unit}`);
+  };
+  range(n('minLength'), n('maxLength'), ' characters');
+  range(n('minItems'), n('maxItems'), ' items');
+  range(n('minimum') ?? n('exclusiveMinimum'), n('maximum') ?? n('exclusiveMaximum'), '');
+  return parts.join('; ');
+}
+
 export function strictSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(strictSchema);
   if (!schema || typeof schema !== 'object') return schema;
   const out: Record<string, unknown> = {};
+  // Strict decoding rejects limit keywords, so they are dropped, but the model
+  // must still know them (Zod enforces them afterwards): restate them in words.
+  const limits = limitText(schema as Record<string, unknown>);
   for (const [k, v] of Object.entries(schema)) {
     if (DROP.has(k)) continue;
     out[k] = k === 'properties' && v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([p, s]) => [p, strictSchema(s)])) : strictSchema(v);
   }
+  if (limits) out.description = out.description ? `${out.description} (${limits})` : limits.charAt(0).toUpperCase() + limits.slice(1);
   if (out.type === 'object' && out.properties) {
     out.additionalProperties = false;
     out.required = Object.keys(out.properties as object);
@@ -183,7 +204,17 @@ export const groqProvider: LlmProvider = {
 
     // One repair turn: strict decoding guarantees the shape, but not the limits Zod enforces (lengths, ranges).
     for (let attempt = 0; attempt < 2; attempt++) {
-      const res = (await (await post({ ...baseBody(run, opts.effort, opts.maxTokens ?? 16_000), messages, response_format: format })).json()) as Completion;
+      let raw: Response;
+      try {
+        raw = await post({ ...baseBody(run, opts.effort, opts.maxTokens ?? 16_000), messages, response_format: format });
+      } catch (e) {
+        // Groq validates strict output server-side and sometimes rejects its own
+        // generation (400 json_validate_failed). A resample usually succeeds,
+        // so it uses up the one repair turn instead of failing the call.
+        if (attempt === 0 && e instanceof AgentError && GENERATION_REJECTED.test(e.message)) continue;
+        throw e;
+      }
+      const res = (await raw.json()) as Completion;
       record(run, res.usage);
       const choice = res.choices[0];
       if (choice?.finish_reason === 'length') throw new AgentError(`${run.agent}: output truncated (max_tokens)`);
