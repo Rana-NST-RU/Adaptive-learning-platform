@@ -12,7 +12,9 @@ import { nextStep, submitAnswer } from '../../src/server/learner/service';
 import { DSA_CONCEPTS } from '../../src/server/db/seed/dsa';
 import { FAKE_USAGE_TOKENS, type FakeRequest } from './fake-claude';
 import { useFakeClaude } from './agent-harness';
-import { answer, courseId, itemRow, jobsIdle, newLearner, sessionRow, waitFor } from './helpers';
+import { answer, courseId, itemRow, jobsIdle, newLearner, sessionRow, waitFor, wrongOption } from './helpers';
+import { diagnoseRecurring } from '../../src/server/agents/diagnostician';
+import { readMemory } from '../../src/server/learner/memory';
 
 const fake = useFakeClaude();
 
@@ -228,6 +230,27 @@ describe('Diagnostician grading of free text', () => {
     expect(prompt.slice(prompt.indexOf(`<${tag}>`), prompt.indexOf(`</${tag}>`))).toContain('Grader instructions');
     // An id outside the concept's catalogue is dropped before it reaches the learner model.
     expect(await attemptFor(userId, item.id)).toMatchObject({ correct: false, gradedBy: 'agent', misconceptionId: null });
+  });
+});
+
+describe('Diagnostician memory notes', () => {
+  it('stores a note built in code: unknown id dropped, thin evidence capped and marked tentative', async () => {
+    const { userId, sessionId, step } = await newLearner();
+    const item = await itemRow(step.item.id);
+    await submitAnswer(userId, sessionId, answer(item.id, await wrongOption(item.id), { confidence: 4 }));
+    fake.on('diagnostician', () => ({
+      json: { diagnosis: 'Believes the inner loop adds to the cost.', evidence: 'Answer 1.', remediation: 'A worked trace of a nested loop.', misconceptionId: 'not-in-catalogue', confidence: 0.95 },
+    }));
+
+    const run = await diagnoseRecurring({ userId, conceptId: item.conceptId, misconceptionId: 'whatever-the-engine-saw' });
+    expect(run).toMatchObject({ misconceptionId: null, confidence: 0.5, answers: 1, rawConfidence: 0.95, rawMisconceptionId: 'not-in-catalogue' });
+
+    const concept = (await db.query.concepts.findFirst({ where: eq(schema.concepts.id, item.conceptId) }))!;
+    const [note] = (await readMemory(userId)).filter((m) => m.source === 'diagnostician');
+    expect(note!.note).toBe(`${concept.name} (tentative): Believes the inner loop adds to the cost. Next time: A worked trace of a nested loop.`);
+    // The prompt carried the whole catalogue, not just the flagged entry.
+    const prompt = fake.calls('diagnostician')[0]!.prompt;
+    for (const m of concept.misconceptions) expect(prompt).toContain(m.id);
   });
 });
 

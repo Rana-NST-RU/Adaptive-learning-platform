@@ -5,16 +5,16 @@
 //  • diagnoseRecurring: when the engine sees the same misconception twice,
 //    reads the learner's recent wrong answers on that concept and writes a
 //    concise diagnosis into long-term learner memory, which the Tutor, Author
-//    and Director read.
+//    and Director read (core and guards in diagnose.ts).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'server-only';
 import { and, desc, eq } from 'drizzle-orm';
-import { z } from 'zod';
 import { db, schema } from '../db';
 import { appendMemory } from '../learner/memory';
 import { gradeAnswer, gradeToCorrect, type Grade } from './grader';
-import { structured, withAgentRun } from './runtime';
+import { diagnose, Diagnosis, memoryNote, type DiagnosisEvidence } from './diagnose';
+import { withAgentRun } from './runtime';
 
 // ── Open-response grading ──────────────────────────────────────────────────
 // The prompt, rule and catalogue check live in grader.ts (no database), which
@@ -38,22 +38,16 @@ export async function gradeOpenResponse(args: {
 }
 
 // ── Recurring-misconception diagnosis ──────────────────────────────────────
+// Prompt, guards and note format live in diagnose.ts (no database).
 
-export const Diagnosis = z.object({
-  diagnosis: z.string().max(300).describe('What the learner seems to believe, in one or two sentences, written as a note for other tutors'),
-  evidence: z.string().max(300),
-  remediation: z.string().max(300).describe('The most promising way to address it next time'),
-  confidence: z.number().min(0).max(1),
-});
-
-const DIAGNOSIS_SYSTEM = `You are the Diagnostician on an adaptive learning platform. From a learner's recent wrong answers on one concept, infer the underlying misconception precisely (not just "doesn't understand X"), cite the evidence, and suggest the single most promising remediation (a contrasting example, a worked example, a specific question type). Your note is read by other agents (tutor, question author, planner), not by the learner. Be concrete and brief. If the evidence is thin, say so and lower confidence.`;
+export { Diagnosis };
 
 export async function diagnoseRecurring(args: { userId: string; conceptId: string; misconceptionId: string }) {
   const concept = await db.query.concepts.findFirst({ where: eq(schema.concepts.id, args.conceptId) });
   if (!concept) return null;
   const mis = concept.misconceptions.find((m) => m.id === args.misconceptionId);
 
-  const wrong = await db
+  const rows = await db
     .select({
       stem: schema.items.stem,
       options: schema.items.options,
@@ -67,28 +61,33 @@ export async function diagnoseRecurring(args: { userId: string; conceptId: strin
     .where(and(eq(schema.attempts.userId, args.userId), eq(schema.attempts.conceptId, args.conceptId), eq(schema.attempts.correct, false)))
     .orderBy(desc(schema.attempts.createdAt))
     .limit(8);
-  if (wrong.length === 0) return null;
+  if (rows.length === 0) return null;
 
-  const evidence = wrong
-    .map((w, i) => {
-      const chosen = w.options.find((o) => o.id === w.response)?.text ?? w.response;
-      const right = w.options.find((o) => o.id === w.answer)?.text ?? w.answer;
-      return `${i + 1}. Q: ${w.stem}\n   chose: "${chosen}" (tag: ${w.misconceptionId ?? 'none'}, confidence ${w.confidence ?? '?'}/4)\n   correct: "${right}"`;
-    })
-    .join('\n');
+  const evidence: DiagnosisEvidence = {
+    concept: { name: concept.name, misconceptions: concept.misconceptions },
+    flagged: args.misconceptionId,
+    wrong: rows.map((w) => {
+      const option = w.options.find((o) => o.id === w.response);
+      return {
+        stem: w.stem,
+        chosen: option?.text ?? w.response,
+        correct: w.options.find((o) => o.id === w.answer)?.text ?? w.answer,
+        tag: w.misconceptionId,
+        confidence: w.confidence,
+        freeText: !option,
+      };
+    }),
+  };
 
   return withAgentRun(
     { agent: 'diagnostician', trigger: 'misconception_repeat', userId: args.userId, input: args },
     async (run) => {
-      const d = await structured(run, {
-        system: DIAGNOSIS_SYSTEM,
-        prompt: `Concept: ${concept.name}\nFlagged misconception: ${mis ? `${mis.id}: ${mis.description}` : args.misconceptionId}\n\nRecent wrong answers (newest first):\n${evidence}`,
-        schema: Diagnosis,
-        effort: 'medium',
-        maxTokens: 4_000,
-      });
-      await appendMemory(args.userId, 'diagnostician', `${concept.name}: ${d.diagnosis} Next time: ${d.remediation}`);
-      return { output: d, summary: `Spotted a pattern in ${concept.name}: ${(mis ? mis.description[0]!.toLowerCase() + mis.description.slice(1) : 'a recurring mix-up')}` };
+      const { diagnosis, raw } = await diagnose(run, evidence);
+      await appendMemory(args.userId, 'diagnostician', memoryNote(concept.name, diagnosis));
+      return {
+        output: { ...diagnosis, answers: rows.length, rawConfidence: raw.confidence, rawMisconceptionId: raw.misconceptionId },
+        summary: `Spotted a pattern in ${concept.name}: ${mis ? mis.description[0]!.toLowerCase() + mis.description.slice(1) : 'a recurring mix-up'}`,
+      };
     },
   );
 }
