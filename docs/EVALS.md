@@ -22,6 +22,7 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 | `npm run eval:verifier` | Item Verifier on known-good and known-bad items (§2) | yes | nightly, on demand, PRs touching agents (`evals-llm.yml`) |
 | `npm run eval:director` | Director decisions on labelled snapshots (§5) | yes | nightly (3 repeats), on demand, PRs touching agents |
 | `npm run eval:tutor` | Tutor conversations with scripted personas, graded by a calibrated LLM judge (§4) | yes | nightly, on demand, PRs touching agents |
+| `npm run eval:coach` | Coach reflection cards on labelled sessions: fact checks plus a calibrated judge (§5) | yes | nightly, on demand, PRs touching agents |
 
 `npm run eval` runs the free suites (retrieval needs a local Postgres, like the integration tests). Reports land in `evals/reports/<suite>.{json,md}`; the `.md` goes into the CI job summary and can be pasted into a PR. Each metric has a **gate** (a regression floor that fails the run) and, where EVALS sets one, a **target** shown beside it. Targets the engine doesn't meet yet are reported, never silently gated away. LLM suites run on whichever provider is configured: Groq or Claude, resolved like production (`ALP_PROVIDER…`, `GROQ_MODEL…`, `ALP_MODEL…`). They read keys from the shell, `apps/web/.env.local` or the repo-root `.env`, skip cleanly without a key, and stop at `EVAL_MAX_USD` per suite (checked between cases). Every report records the model.
 - **Separate baselines.** The gates were written with Claude in mind, so a Groq run is a baseline of its own.
@@ -42,7 +43,7 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 - **Provider quota stops a suite.** A provider's daily quota error (`BudgetExceededError`) ends the suite early like the spend cap (`isBudgetStop` in lib/budget.ts) instead of counting the remaining cases as failures.
 - **The Tutor judge.** By default it runs on the same provider as the Tutor. Use a different judge model (`EVAL_MODEL_JUDGE` / `ALP_PROVIDER_JUDGE`) to avoid a model grading itself, and re-check judge–human agreement whenever the judge changes.
 
-**Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency. **Not yet:** Coach fact checks (§5), Diagnostician (§3), Curriculum Architect (§6), RAG (§7). The LLM suites have not yet had a real-key baseline run.
+**Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency, §5 Coach fact checks and judge, §7 RAG. **Not yet:** Diagnostician (§3), Curriculum Architect (§6).
 
 ---
 
@@ -180,6 +181,30 @@ Judges use a fixed rubric with anchors, run at low temperature-equivalent settin
 - **Decision fixtures:** ~80 learner snapshots, each labelled by an educator with acceptable next actions and UX modes (frustrated after 4 errors, bored expert, many overdue reviews, …). Metric: % of decisions within the acceptable set; tool-call validity (100%); a bounded-override check (never pushes targets outside the guardrails).
 - **Consistency:** run each fixture 5× and report decision agreement (flags prompt instability).
 - **Coach:** reflections must reference true session facts (deterministic check against the session summary) and must not invent progress; tone judge.
+
+### How the Coach suite runs (`npm run eval:coach`)
+
+- **The Coach under test is production's.** `coachReflect` (`apps/web/src/server/agents/coach-reflect.ts`) takes the session evidence as plain data; `coach.ts` builds that evidence from Postgres. Fixtures (`goldens/coach-sessions.jsonl`, 8 sessions) are evidence objects: a strong session, a rough one where knowledge fell, over- and under-confidence, mixed progress, fast guessing, a pattern already in memory, and heavy hint use.
+- **Fact checks run in production too** (`checkReflection`):
+  - no internal jargon;
+  - every "x of y", percentage and session length in the card must match the evidence (`nextStep` looks ahead and is skipped);
+  - a calibration note when confidence was over or under (with at least 3 ratings), and none when it was well calibrated;
+  - no memory note that repeats an existing one.
+  - A failing card gets one repair turn with the problems listed. If that fails too, the learner sees `fallbackReflection`, a plain card built only from the evidence.
+  - The checks match numbers, not meaning: "3 of 3" passes whenever 3/3 is a real pair, whatever it is said to count.
+- **The judge** (`evals/src/lib/coach-judge.ts`) sees the same evidence and quotes every unsupported claim: progress that didn't happen, help or behaviour not in the evidence, specific content the evidence never mentions. It also grades specific / one focus / tone. It is calibrated first on `goldens/coach-judge.jsonl` (9 labelled cards); agreement on unsupported claims is gated at ≥ 80%.
+- **Gates (targets):** a card on every run 100%; shown cards pass the fact checks 100%; cards with unsupported claims ≤ 15% (≤ 5%); specific, one focus and tone ≥ 80% (≥ 90–95%); fallback cards ≤ 25% (≤ 5%). First-draft pass rate and cards naming a concept the session never touched (fuzzy, for review) are reported.
+- **First runs (Step 24, smoke on `openai/gpt-oss-20b` for Coach and judge; the production model's daily quota was spent):**
+
+  | Run | Unsupported | Card every run | Notes |
+  |---|---|---|---|
+  | Before the prompt fix | 29% ❌ | 7/8 ❌ | "spotting the base case" in a session of base-case mistakes; "impressive speed" with no fast answers; one Groq 400 crashed a run |
+  | Prompt: say only what the evidence shows | 14% ✅ | 7/8 ❌ | one headline over 100 characters twice |
+  | Groq: resample on 400, limits restated in the schema | 25% ❌ | 8/8 ✅ | the calibration repair fixed one first draft |
+
+  - The judge agreed with the human labels on all 9 calibration cards for unsupported claims (96% on the other criteria; it passed the tone of the harsh card).
+  - The remaining failure is one pattern: the Coach describes *what* was answered right ("nailed a recursion base case"), but the evidence records only counts and mistakes. With 8 sessions one card is 12.5 points, so 20b moves around the gate.
+  - The production-model baseline (`gpt-oss-120b`) is pending. If it shows the same pattern, give the Coach the topics of correct answers so it has true specifics to cite.
 
 ## 6. Curriculum Architect
 
