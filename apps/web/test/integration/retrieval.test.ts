@@ -59,3 +59,30 @@ describe('searchKnowledge full-text ranking', () => {
     expect(await searchKnowledge({ courseId, query: 'heap priority queue', minCoverage: 0.3 })).toHaveLength(3);
   });
 });
+
+describe('searchKnowledge vector similarity floor', () => {
+  // Unit vectors with a chosen cosine similarity to the query (e0): no API calls.
+  const DIMS = 1024;
+  const at = (cos: number) => Array.from({ length: DIMS }, (_, i) => (i === 0 ? cos : i === 1 ? Math.sqrt(1 - cos * cos) : 0));
+  const query = at(1);
+
+  beforeAll(async () => {
+    const { eq } = await import('drizzle-orm');
+    await db.update(schema.chunks).set({ embedding: at(0.9) }).where(eq(schema.chunks.id, ids.all!));
+    await db.update(schema.chunks).set({ embedding: at(0.4) }).where(eq(schema.chunks.id, ids.two!));
+    await db.update(schema.chunks).set({ embedding: at(0.2) }).where(eq(schema.chunks.id, ids.one!));
+  });
+
+  const vectorOnly = (minSimilarity?: number) =>
+    searchKnowledge({ courseId, query: 'unused', channels: { text: false }, queryVector: query, minSimilarity }).then((hs) => hs.map((h) => h.id));
+
+  it('drops vector hits below the shipped floor (MIN_SIMILARITY = 0.35)', async () => {
+    expect(await vectorOnly()).toEqual([ids.all, ids.two]);
+  });
+
+  it('returns every embedded chunk with no floor, and honours a stricter one', async () => {
+    expect(await vectorOnly(0)).toEqual([ids.all, ids.two, ids.one]);
+    expect(await vectorOnly(0.5)).toEqual([ids.all]);
+    expect(await vectorOnly(0.95)).toEqual([]);
+  });
+});

@@ -7,7 +7,8 @@
 //   2. fused with reciprocal-rank fusion (RRF, k = 60),
 //   3. graph expansion: boost chunks of the target concept and its
 //      prerequisites (recursive CTE over concept_edges).
-// Vector search is skipped when embeddings aren't configured.
+// Vector search is skipped when embeddings aren't configured, and its hits
+// can be held to a cosine-similarity floor (MIN_SIMILARITY).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'server-only';
@@ -33,6 +34,17 @@ const RRF_K = 60;
  * rejects ungrounded items), so no floor; partial matches are labelled instead.
  */
 export const MIN_COVERAGE = 0;
+/**
+ * Cosine-similarity floor for vector hits. Nearest-neighbour search always
+ * returns k chunks, however unrelated the query, so without a floor every
+ * off-topic question is "answered". Measured on voyage-3.5 (evals/src/rag,
+ * EVAL_RAG_VECTORS=1): on-topic queries' best match scores 0.42–0.70, off-topic
+ * 0.27–0.45 (median 0.34). At 0.35 on-topic hit@5 is unchanged and recall@5
+ * drops 0.81 → 0.80, while off-topic queries answered by vector search fall
+ * 100% → 38%; at 0.45, 19% of on-topic queries return nothing. The scale is
+ * model-specific: re-run the sweep before changing VOYAGE_MODEL.
+ */
+export const MIN_SIMILARITY = 0.35;
 
 export async function searchKnowledge(opts: {
   courseId: string;
@@ -51,6 +63,8 @@ export async function searchKnowledge(opts: {
    * matching on one incidental word). Chunks matching every word always pass.
    */
   minCoverage?: number;
+  /** Vector channel only: drop chunks whose cosine similarity to the query is below this. */
+  minSimilarity?: number;
   /** Which retrievers to use (both by default; vector only when embeddings are configured). */
   channels?: { text?: boolean; vector?: boolean };
   /** A precomputed query embedding (evals batch them); null = no vector search. */
@@ -64,6 +78,8 @@ export async function searchKnowledge(opts: {
   const qvec = !useVector ? null : opts.queryVector !== undefined ? opts.queryVector : await embedQuery(opts.query);
   const strictOnly = opts.textMatch === 'all';
   const minCoverage = opts.minCoverage ?? MIN_COVERAGE;
+  const minSimilarity = opts.minSimilarity ?? MIN_SIMILARITY;
+  const qvecLiteral = qvec ? `[${qvec.join(',')}]` : null;
   // Share of the query's lexemes present in the chunk.
   const coverage = sql`(cardinality(array(select unnest(tsvector_to_array(c.tsv)) intersect select unnest(q.lexemes)))::real / greatest(1, cardinality(q.lexemes)))`;
   const match = strictOnly
@@ -105,10 +121,12 @@ export async function searchKnowledge(opts: {
       limit ${pool}
     ),
     vec as (
-      select c.id, row_number() over (order by c.embedding <=> ${qvec ? `[${qvec.join(',')}]` : null}::vector) as r
+      -- <=> is cosine distance, so similarity = 1 − distance
+      select c.id, row_number() over (order by c.embedding <=> ${qvecLiteral}::vector) as r
       from chunks c
       where ${qvec !== null} and c.course_id = ${opts.courseId}::uuid and c.embedding is not null
-      order by c.embedding <=> ${qvec ? `[${qvec.join(',')}]` : null}::vector
+        and 1 - (c.embedding <=> ${qvecLiteral}::vector) >= ${minSimilarity}
+      order by c.embedding <=> ${qvecLiteral}::vector
       limit ${pool}
     ),
     own as (
