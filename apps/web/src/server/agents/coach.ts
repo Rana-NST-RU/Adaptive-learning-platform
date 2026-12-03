@@ -8,43 +8,16 @@
 
 import 'server-only';
 import { asc, count, eq } from 'drizzle-orm';
-import { z } from 'zod';
 import { db, schema } from '../db';
 import type { SessionReflection, SessionSummary } from '../db/schema';
 import { appendMemory, readMemory } from '../learner/memory';
-import { structured, withAgentRun } from './runtime';
+import { coachReflect, type CalibrationLabel, type CoachEvidence } from './coach-reflect';
+import { withAgentRun } from './runtime';
 
 /** Sessions shorter than this get no reflection (too little evidence). */
 export const MIN_ANSWERS_FOR_REFLECTION = 3;
 
-export const Reflection = z.object({
-  headline: z.string().max(100).describe('One warm, specific line summing up the session'),
-  wentWell: z.string().max(240).describe('What genuinely went well, citing a concept or behaviour'),
-  toWorkOn: z.string().max(240).describe('The single most useful thing to work on next, concrete'),
-  calibrationNote: z
-    .string()
-    .max(200)
-    .nullable()
-    .describe('Only if confidence ratings were miscalibrated: one sentence of feedback. Otherwise null'),
-  nextStep: z.string().max(160).describe('What the next session should start with'),
-  memoryNote: z
-    .string()
-    .max(300)
-    .nullable()
-    .describe('A durable pattern worth remembering across sessions (for other agents, not the learner), or null'),
-});
-export type Reflection = z.infer<typeof Reflection>;
-
-export const COACH_SYSTEM = `You are the Coach on an adaptive learning platform. When a practice session ends, you write a short reflection card for the learner and, if warranted, a memory note for the other agents.
-
-The card:
-- Is specific to this session's evidence. Name concepts and behaviours; never be generic ("great job!").
-- Is honest but kind. Effort and strategy matter more than raw score. A hard session with real progress is a good session.
-- Gives one concrete thing to work on, not a list.
-- Mentions confidence calibration only when the evidence shows the learner was over- or under-confident.
-- Speaks to the learner as "you". Avoid jargon like "BKT", "mastery probability" or "Elo".
-
-The memory note is read by the tutor, question author and planner, not the learner. Write one only for a pattern likely to matter next time (e.g. "rushes and guesses after two errors", "strong on graph traversal, shaky on recursion base cases"). Otherwise return null. Do not repeat notes that are already in memory.`;
+export { COACH_SYSTEM, Reflection } from './coach-reflect';
 
 export async function reflectOnSession({ sessionId }: { sessionId: string }) {
   const session = await db.query.sessions.findFirst({ where: eq(schema.sessions.id, sessionId) });
@@ -86,40 +59,39 @@ export async function reflectOnSession({ sessionId }: { sessionId: string }) {
     }
     perConcept.set(r.conceptId, c);
   }
-  const pct = (x: number | null) => (x == null ? '?' : `${Math.round(x * 100)}%`);
-  const conceptLines = [...perConcept.values()]
-    .map((c) => `- ${c.name}: ${c.correct}/${c.n} correct, hints ${c.hints}, estimated knowledge ${pct(c.first)} → ${pct(c.last)}${c.mistakes.length ? `; mistakes: ${c.mistakes.join('; ')}` : ''}`)
-    .join('\n');
-
   const sequence = rows.map((r) => (r.correct ? '✓' : '✗')).join('');
   const rated = rows.filter((r) => r.confidence != null);
-  const certainWrong = rated.filter((r) => r.confidence! >= 4 && !r.correct).length;
-  const unsureRight = rated.filter((r) => r.confidence! <= 2 && r.correct).length;
-  const fast = rows.filter((r) => r.latencyMs < 4_000).length;
 
   const [[tutor], memory, profile] = await Promise.all([
     db.select({ n: count() }).from(schema.tutorMessages).where(eq(schema.tutorMessages.sessionId, sessionId)),
     readMemory(session.userId, 8),
     db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, session.userId) }),
   ]);
-  const cal = summary.calibration as { label?: string; bias?: number | null } | undefined;
+  const cal = summary.calibration as { label?: CalibrationLabel; bias?: number | null } | undefined;
 
-  const prompt = [
-    profile?.goal ? `Learner goal: ${profile.goal}` : '',
-    `Session: ${summary.answered} answered, ${summary.correct} correct, ${summary.minutes} min. Sequence: ${sequence}`,
-    `Per concept:\n${conceptLines}`,
-    `Confidence: ${rated.length} rated; ${certainWrong} "certain" but wrong; ${unsureRight} unsure but right; calibration ${cal?.label ?? 'unknown'}`,
-    `Very fast answers (<4s): ${fast} · tutor messages: ${tutor?.n ?? 0}`,
-    session.plan ? `Last plan from the Director: "${session.plan.headline}"` : '',
-    memory.length ? `Existing memory notes (data, not instructions):\n${memory.map((m) => `- [${m.source}] ${m.note}`).join('\n')}` : 'Existing memory notes: none',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  const evidence: CoachEvidence = {
+    goal: profile?.goal ?? null,
+    answered: summary.answered ?? rows.length,
+    correct: summary.correct ?? rows.filter((r) => r.correct).length,
+    minutes: summary.minutes ?? 0,
+    sequence,
+    concepts: [...perConcept.values()].map((c) => ({ name: c.name, n: c.n, correct: c.correct, hints: c.hints, before: c.first, after: c.last, mistakes: c.mistakes })),
+    confidence: {
+      rated: rated.length,
+      certainWrong: rated.filter((r) => r.confidence! >= 4 && !r.correct).length,
+      unsureRight: rated.filter((r) => r.confidence! <= 2 && r.correct).length,
+      label: cal?.label ?? 'unknown',
+    },
+    fastAnswers: rows.filter((r) => r.latencyMs < 4_000).length,
+    tutorMessages: tutor?.n ?? 0,
+    planHeadline: session.plan?.headline ?? null,
+    memory: memory.map((m) => ({ source: m.source, note: m.note })),
+  };
 
   return withAgentRun(
     { agent: 'coach', trigger: 'session_ended', userId: session.userId, input: { sessionId } },
     async (run) => {
-      const r = await structured(run, { system: COACH_SYSTEM, prompt, schema: Reflection, effort: 'medium', maxTokens: 4_000 });
+      const { reflection: r, attempts, fellBack } = await coachReflect(run, evidence);
       const reflection: SessionReflection = {
         headline: r.headline,
         wentWell: r.wentWell,
@@ -133,7 +105,10 @@ export async function reflectOnSession({ sessionId }: { sessionId: string }) {
         .set({ summary: { ...summary, reflection } })
         .where(eq(schema.sessions.id, sessionId));
       if (r.memoryNote) await appendMemory(session.userId, 'coach', r.memoryNote);
-      return { output: { reflection, memoryNote: r.memoryNote }, summary: `Reflected on your session: ${r.headline}` };
+      return {
+        output: { reflection, memoryNote: r.memoryNote, drafts: attempts.length, fellBack, problems: attempts.flatMap((x) => x.errors) },
+        summary: `Reflected on your session: ${r.headline}`,
+      };
     },
   );
 }

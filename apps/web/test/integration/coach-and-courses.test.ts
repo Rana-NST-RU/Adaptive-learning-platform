@@ -73,6 +73,25 @@ describe('Coach', () => {
     expect(await sessionReflection(userId, sessionId)).toEqual({ status: 'none', reflection: null });
   });
 
+  it('repairs once, then shows a plain evidence-only card when the Coach keeps inventing facts', async () => {
+    const invented = { ...REFLECTION, headline: 'A perfect session: 5 of 5 right' };
+    fake.on('coach', () => ({ json: invented }));
+    const { userId, sessionId } = await practise(3);
+    await endSession(userId, sessionId);
+
+    const ready = await waitFor(async () => {
+      const r = await sessionReflection(userId, sessionId);
+      return r.status === 'ready' ? r : null;
+    }, 'the fallback reflection');
+    expect(fake.calls('coach')).toHaveLength(2);
+    expect(fake.calls('coach')[1]!.prompt).toContain('"5 of 5"');
+    expect(ready.reflection!.headline).not.toContain('5 of 5');
+    expect(ready.reflection!.headline).toMatch(/3 questions/);
+    expect(await readMemory(userId)).toEqual([]); // the fallback writes no memory note
+    const [run] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, userId), eq(schema.agentRuns.agent, 'coach')));
+    expect(run!.output).toMatchObject({ fellBack: true, drafts: 2 });
+  });
+
   it('rejects output that breaks the reflection schema; nothing reaches the learner', async () => {
     fake.on('coach', () => ({ json: { ...REFLECTION, headline: 'x'.repeat(160) } }));
     const { userId, sessionId } = await practise(3);
