@@ -23,7 +23,8 @@
     "eval:verifier": "npm run verifier -w @alp/evals",
     "eval:director": "npm run director -w @alp/evals",
     "eval:tutor": "npm run tutor -w @alp/evals",
-    "eval:llm": "npm run eval:verifier && npm run eval:director && npm run eval:tutor"
+    "eval:coach": "npm run coach -w @alp/evals",
+    "eval:llm": "npm run eval:verifier && npm run eval:director && npm run eval:tutor && npm run eval:coach"
   },
   "engines": {
     "node": ">=20.9.0"

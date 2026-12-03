@@ -49,6 +49,9 @@ jobs:
       - name: Eval — Tutor personas + judge
         if: ${{ !cancelled() }}
         run: npm run eval:tutor
+      - name: Eval — Coach reflections + judge
+        if: ${{ !cancelled() }}
+        run: npm run eval:coach
       - name: Eval reports to job summary
         if: ${{ !cancelled() }}
         run: cat evals/reports/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
