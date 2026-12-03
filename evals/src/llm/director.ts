@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { AffectState, ConceptStatus, UxMode } from '@alp/engine';
 import { decidePlan, type DecideResult, type DirectorSnapshot } from '../../../apps/web/src/server/agents/director/decide';
 import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
-import { BudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
+import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
 
 requireCredential('director');
@@ -109,8 +109,13 @@ const signature = (r: DecideResult) =>
   r.decision?.kind === 'plan' ? `plan:${r.decision.plan.modeOverride ?? '-'}:${Math.sign(r.decision.plan.targetDelta ?? 0)}` : (r.decision?.kind ?? 'none');
 
 const spend = new Spend();
+/** A rejected first draft, compactly: what it proposed and what the rules said. */
+function draftSummary(a: { draft: { focusConcept: string | null; targetDelta: number; modeOverride: string | null }; errors: string[] } | undefined): string {
+  if (!a || a.errors.length === 0) return '';
+  return `${a.draft.modeOverride ?? '-'}/${a.draft.focusConcept ?? '-'}/Δ${a.draft.targetDelta}: ${a.errors.join('; ')}`.slice(0, 240);
+}
 const startedAt = new Date().toISOString();
-const rows: Array<{ id: string; pass: boolean; why: string[]; sig: string; firstDraftOk: boolean | null; drafts: number }> = [];
+const rows: Array<{ id: string; pass: boolean; why: string[]; sig: string; firstDraftOk: boolean | null; drafts: number; firstErrors: string }> = [];
 const consistency: boolean[] = [];
 let stopped: string | null = null;
 
@@ -122,15 +127,15 @@ outer: for (const f of cases) {
       const run = evalRun('director', spend);
       const r = await decidePlan(run, snapshotOf(f), { now: () => new Date('2026-11-28T10:00:00Z') });
       const why = grade(f, r);
-      rows.push({ id: f.id, pass: why.length === 0, why, sig: signature(r), firstDraftOk: r.attempts.length ? r.attempts[0]!.errors.length === 0 : null, drafts: r.attempts.length });
+      rows.push({ id: f.id, pass: why.length === 0, why, sig: signature(r), firstDraftOk: r.attempts.length ? r.attempts[0]!.errors.length === 0 : null, drafts: r.attempts.length, firstErrors: draftSummary(r.attempts[0]) });
       sigs.push(signature(r));
       console.log(`${f.id} #${k + 1}: ${why.length ? `FAIL ${why.join('; ')}` : 'pass'} (${signature(r)}, $${spend.usd.toFixed(3)})`);
     } catch (e) {
-      if (e instanceof BudgetStop) {
+      if (isBudgetStop(e)) {
         stopped = e.message;
         break outer;
       }
-      rows.push({ id: f.id, pass: false, why: [`error: ${(e as Error).message.slice(0, 200)}`], sig: 'error', firstDraftOk: null, drafts: 0 });
+      rows.push({ id: f.id, pass: false, why: [`error: ${(e as Error).message.slice(0, 200)}`], sig: 'error', firstDraftOk: null, drafts: 0, firstErrors: '' });
       sigs.push('error');
     }
   }
@@ -152,7 +157,7 @@ finish({
   startedAt,
   config: { fixtures: cases.length, repeats: REPEATS, model: evalRun('director', spend).model, maxUsd: spend.max },
   metrics,
-  tables: [{ title: 'Per fixture', header: ['Fixture', 'Result', 'Decision', 'Drafts', 'Why'], rows: rows.map((r) => [r.id, r.pass ? '✅' : '❌', r.sig, r.drafts, r.why.join('; ') || '—']) }],
+  tables: [{ title: 'Per fixture', header: ['Fixture', 'Result', 'Decision', 'Drafts', 'First draft (when the rules rejected it)', 'Why'], rows: rows.map((r) => [r.id, r.pass ? '✅' : '❌', r.sig, r.drafts, r.firstErrors || '—', r.why.join('; ') || '—']) }],
   failures: rows.filter((r) => !r.pass).map((r) => ({ id: r.id, why: r.why })),
   notes: [
     ...(stopped ? [`Stopped early: ${stopped}. Metrics cover the runs completed.`] : []),

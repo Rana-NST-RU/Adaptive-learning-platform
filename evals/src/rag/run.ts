@@ -62,6 +62,7 @@ try {
   const { db, schema } = await import('../../../apps/web/src/server/db');
   const { searchKnowledge } = await import('../../../apps/web/src/server/rag/retrieve');
   const { embed } = await import('../../../apps/web/src/server/rag/embed');
+  const { MIN_SIMILARITY } = await import('../../../apps/web/src/server/rag/retrieve');
   const { eq } = await import('drizzle-orm');
 
   const courseId = tdb.seedCourseId;
@@ -96,6 +97,7 @@ try {
     recall5: number;
   }
   const rows: Row[] = [];
+  const FLOORS = [...new Set([0.3, 0.35, 0.4, 0.45, 0.5, MIN_SIMILARITY])].sort((a, b) => a - b);
   // Batched embeddings (vector runs only): queries once, corpus with and without preambles.
   const queryVec = new Map<string, number[]>();
   let docVec: { withPreamble: number[][]; without: number[][]; ids: string[] } | null = null;
@@ -114,7 +116,7 @@ try {
     for (let i = 0; i < docVec.ids.length; i++) await db.update(schema.chunks).set({ embedding: docVec[which][i]! }).where(eq(schema.chunks.id, docVec.ids[i]!));
   }
 
-  async function run(variant: string, opts: { textMatch: 'ranked' | 'all'; withConcept: boolean; minCoverage?: number; text?: boolean; vector?: boolean }) {
+  async function run(variant: string, opts: { textMatch: 'ranked' | 'all'; withConcept: boolean; minCoverage?: number; minSimilarity?: number; text?: boolean; vector?: boolean }) {
     for (const q of queries) {
       if (opts.withConcept && !q.concept) continue;
       const conceptId = q.concept ? idBySlug.get(q.concept)! : null;
@@ -125,6 +127,7 @@ try {
         k: 10,
         textMatch: opts.textMatch,
         minCoverage: opts.minCoverage,
+        minSimilarity: opts.minSimilarity,
         conceptId: opts.withConcept ? conceptId! : undefined,
         channels: { text: opts.text ?? true, vector },
         queryVector: vector ? (queryVec.get(q.id) ?? null) : null,
@@ -141,9 +144,14 @@ try {
   for (const m of [0, 0.34, 0.5, 0.67]) await run(`ranked · preambles · coverage ≥ ${m}`, { textMatch: 'ranked', withConcept: false, minCoverage: m });
   if (VECTORS) {
     await setEmbeddings('withPreamble');
-    await run('vector · preambles', { textMatch: 'ranked', withConcept: false, text: false, vector: true });
-    await run('hybrid (RRF) · preambles', { textMatch: 'ranked', withConcept: false, vector: true });
-    await run('hybrid (RRF) · preambles · concept given', { textMatch: 'ranked', withConcept: true, vector: true });
+    // Rows without a "similarity ≥" label use no floor (minSimilarity 0).
+    await run('vector · preambles', { textMatch: 'ranked', withConcept: false, text: false, vector: true, minSimilarity: 0 });
+    await run('hybrid (RRF) · preambles', { textMatch: 'ranked', withConcept: false, vector: true, minSimilarity: 0 });
+    await run('hybrid (RRF) · preambles · concept given', { textMatch: 'ranked', withConcept: true, vector: true, minSimilarity: 0 });
+    for (const f of FLOORS) {
+      await run(`vector · preambles · similarity ≥ ${f}`, { textMatch: 'ranked', withConcept: false, text: false, vector: true, minSimilarity: f });
+      await run(`hybrid (RRF) · preambles · similarity ≥ ${f}`, { textMatch: 'ranked', withConcept: false, vector: true, minSimilarity: f });
+    }
   }
   // Without contextual preambles (tsv is generated from context + content, so it follows).
   const contexts = new Map(corpus.map((c) => [c.id, c.context]));
@@ -152,8 +160,8 @@ try {
   await run('ranked · no preambles', { textMatch: 'ranked', withConcept: false });
   if (VECTORS) {
     await setEmbeddings('without');
-    await run('vector · no preambles', { textMatch: 'ranked', withConcept: false, text: false, vector: true });
-    await run('hybrid (RRF) · no preambles', { textMatch: 'ranked', withConcept: false, vector: true });
+    await run('vector · no preambles', { textMatch: 'ranked', withConcept: false, text: false, vector: true, minSimilarity: 0 });
+    await run('hybrid (RRF) · no preambles', { textMatch: 'ranked', withConcept: false, vector: true, minSimilarity: 0 });
   }
   for (const [id, context] of contexts) await db.update(schema.chunks).set({ context }).where(eq(schema.chunks.id, id));
 
@@ -179,10 +187,29 @@ try {
     { name: 'Queries with no results (ranked)', value: cur.empty, threshold: ['<=', 0.05], format: 'pct' },
     { name: 'Hit@5 gain over all-words matching', value: cur.hit5 - old.hit5, threshold: ['>=', 0], format: 'pct', note: 'regression check: ranked must never be worse' },
     { name: 'Queries with no results (all words, old)', value: old.empty, format: 'pct', note: 'report' },
+    ...(VECTORS
+      ? ((shipped = `hybrid (RRF) · preambles · similarity ≥ ${MIN_SIMILARITY}`): Metric[] => [
+          { name: `Hit@5 (hybrid, as shipped: similarity ≥ ${MIN_SIMILARITY})`, value: stats(of(shipped)).hit5, threshold: ['>=', 0.9], format: 'pct' },
+          { name: 'Recall@5 (hybrid, as shipped)', value: stats(of(shipped)).recall5, threshold: ['>=', 0.6], format: 'pct', note: 'vector runs only' },
+          { name: 'Off-topic queries that return chunks (hybrid, as shipped)', value: answered(offTopic(shipped)), format: 'pct', note: `report; no floor: ${(answered(offTopic('hybrid (RRF) · preambles')) * 100).toFixed(0)}%` },
+        ])()
+      : []),
     { name: 'Off-topic queries that return chunks (ranked)', value: answered(offTopic('ranked · preambles')), format: 'pct', note: `report: ${offTopic('ranked · preambles').length} queries with nothing relevant in the corpus; old all-words: ${(answered(offTopic('all words · preambles')) * 100).toFixed(0)}%` },
   ];
 
   const fmt = (x: number) => (Number.isFinite(x) ? x.toFixed(2) : 'n/a');
+  // Top-1 cosine similarity per query (Voyage vectors are unit length, so a dot
+  // product), on the preamble embeddings: how well a floor can separate on-topic
+  // from off-topic queries.
+  const topSim = (q: Query) => {
+    const v = queryVec.get(q.id)!;
+    return Math.max(...docVec!.withPreamble.map((d) => d.reduce((a, x, i) => a + x * v[i]!, 0)));
+  };
+  const quantiles = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    const at = (p: number) => s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))]!;
+    return [s[0]!, at(0.1), at(0.5), at(0.9), s[s.length - 1]!].map(fmt);
+  };
   const styles: Query['style'][] = ['keyword', 'question', 'broad', 'paraphrase'];
   report = {
     suite: 'rag',
@@ -203,17 +230,30 @@ try {
         header: ['Variant', ...styles],
         rows: ['all words · preambles', 'ranked · preambles', 'ranked · no preambles', ...(VECTORS ? ['vector · preambles', 'hybrid (RRF) · preambles'] : [])].map((v) => [v, ...styles.map((st) => fmt(stats(of(v, st)).hit5))]),
       },
+      ...(VECTORS
+        ? [
+            {
+              title: 'Top-1 cosine similarity (vector, preambles)',
+              header: ['Queries', 'n', 'min', 'p10', 'median', 'p90', 'max'],
+              rows: [
+                ['on-topic', queries.filter((q) => q.concept).length, ...quantiles(queries.filter((q) => q.concept).map(topSim))],
+                ...styles.map((st) => [`  ${st}`, queries.filter((q) => q.style === st).length, ...quantiles(queries.filter((q) => q.style === st).map(topSim))]),
+                ['off-topic', queries.filter((q) => !q.concept).length, ...quantiles(queries.filter((q) => !q.concept).map(topSim))],
+              ],
+            },
+          ]
+        : []),
     ],
     failures: of('ranked · preambles')
       .filter((r) => !r.ranks.some((x) => x <= 5))
       .map((r) => ({ id: r.q.id, style: r.q.style, concept: r.q.concept, query: r.q.query, firstRelevantRank: r.ranks[0] ?? null })),
     notes: [
       'A chunk counts as relevant when it belongs to the labelled concept. Labels are the author’s first pass (48 queries; EVALS §7 asks for ~200).',
-      'Gates are regression floors a little under the measured values (hit@5 1.00, MRR 0.94, recall@5 0.66). With 60 chunks over 12 concepts hit@5 saturates; MRR and recall@5 are the informative numbers.',
+      'Gates are regression floors a little under the measured values (hit@5 0.98, MRR 0.93, recall@5 0.63 since the Step 23 seed re-tag added misconception text to the curriculum chunks). With 60 chunks over 12 concepts hit@5 saturates; MRR and recall@5 are the informative numbers.',
       'Coverage sweep: a floor on the share of query words a partial match must contain trades on-topic hits for fewer off-topic matches. Production uses none (MIN_COVERAGE in retrieve.ts) and labels partial matches instead.',
       '"concept given" passes the labelled concept, as the Tutor and Item Author do, so it is an upper bound on what graph expansion adds, not a fair comparison.',
       VECTORS
-        ? 'Vector variants embed the corpus with Voyage (input_type document) and queries once (input_type query). Hybrid = production RRF of full-text and vector ranks. Vector search always returns its k nearest chunks, so it answers every off-topic query.'
+        ? `Vector variants embed the corpus with Voyage (input_type document) and queries once (input_type query). Hybrid = production RRF of full-text and vector ranks. Without a floor, vector search returns its k nearest chunks and answers every off-topic query; production drops vector hits below cosine similarity ${MIN_SIMILARITY} (MIN_SIMILARITY in retrieve.ts), chosen from the top-1 similarity table. Full-text partial matches still answer some off-topic queries in hybrid mode.`
         : 'Vector search (Voyage) and hybrid fusion are opt-in (EVAL_RAG_VECTORS=1, needs VOYAGE_API_KEY); CI runs full-text only.',
       `Concepts: ${[...slugById.values()].join(', ')}.`,
     ],
