@@ -2,7 +2,7 @@
   "name": "@alp/engine",
   "version": "2.0.0",
   "private": true,
-  "description": "Deterministic learner model: graph-aware BKT, Elo/IRT calibration, FSRS memory, affect detection, ZPD control, next-best-action and adaptive UX policy.",
+  "description": "Deterministic learner model: graph-aware BKT and placement, Elo/IRT calibration, FSRS memory, affect detection, ZPD control, next-best-action and adaptive UX policy.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

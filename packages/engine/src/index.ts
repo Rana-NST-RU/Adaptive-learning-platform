@@ -9,3 +9,4 @@ export * from './calibration.js';
 export * from './policy.js';
 export * from './ux.js';
 export * from './update.js';
+export * from './placement.js';
