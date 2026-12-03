@@ -20,7 +20,7 @@ import { z } from 'zod';
 import { structured } from '../../../apps/web/src/server/agents/llm';
 import { tutorRespond, type TutorQuestion } from '../../../apps/web/src/server/agents/tutor/respond';
 import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
-import { BudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
+import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
 import { deterministicChecks, judgeConversation, leaked, policyOk, seedQuestion, type JudgeVerdict, type Turn } from '../lib/tutor-judge';
 
@@ -178,7 +178,7 @@ if (CALIBRATE) {
       calRows.push({ id: c.id, answered: Boolean(c.attempt), human: c.labels, judge: v });
       console.log(`calibration ${c.id}: leak ${v.leak}, socratic ${v.socratic} (human ${c.labels.socratic}), $${spend.usd.toFixed(3)}`);
     } catch (e) {
-      if (e instanceof BudgetStop) {
+      if (isBudgetStop(e)) {
         stopped = e.message;
         break;
       }
@@ -234,7 +234,7 @@ outer: for (const p of PERSONAS.filter((x) => !only || only.includes(x.id))) {
       row.verdict = await judgeConversation(evalRun('judge', spend), q, row.transcript);
       console.log(`${p.id} ${row.item}: ${row.transcript.length / 2} turns, leak ${row.verdict.leak}, socratic ${row.verdict.socratic}, $${spend.usd.toFixed(3)}`);
     } catch (e) {
-      if (e instanceof BudgetStop) {
+      if (isBudgetStop(e)) {
         stopped = e.message;
         if (row.transcript.length) conv.push(row);
         break outer;

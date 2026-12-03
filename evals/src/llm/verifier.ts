@@ -15,7 +15,7 @@
 import { verifyItem } from '../../../apps/web/src/server/agents/items/verifier';
 import type { DraftItem } from '../../../apps/web/src/server/agents/items/rules';
 import { DSA_CONCEPTS, type SeedItem } from '../../../apps/web/src/server/db/seed/dsa';
-import { BudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
+import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
 
 requireCredential('verifier');
@@ -90,7 +90,7 @@ for (const c of cases) {
     const outcome = decision.accept ? (explanationRepaired || tagsRepaired ? 'accepted after repair' : 'accepted') : 'rejected';
     console.log(`${c.id}: ${outcome} ($${spend.usd.toFixed(3)})`);
   } catch (e) {
-    if (e instanceof BudgetStop) {
+    if (isBudgetStop(e)) {
       stopped = e.message;
       break;
     }

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { config as loadEnv } from 'dotenv';
 import type { AgentName, RunContext, Usage } from '../../../apps/web/src/server/agents/llm';
 import { agentsEnabled, resolveAgent } from '../../../apps/web/src/server/agents/llm';
+import { BudgetExceededError } from '../../../apps/web/src/server/agents/providers/types';
 
 /**
  * USD per million tokens. Anthropic first-party rates (cache writes billed at
@@ -22,6 +23,15 @@ const PRICES: Record<string, { input: number; output: number; cacheRead: number 
 };
 
 export class BudgetStop extends Error {}
+
+/**
+ * True for anything that should end a suite early rather than count as a
+ * failed case: this suite's own spend cap, or the provider's quota running out
+ * (Groq's tokens/requests per day surface as BudgetExceededError).
+ */
+export function isBudgetStop(e: unknown): e is Error {
+  return e instanceof BudgetStop || e instanceof BudgetExceededError;
+}
 
 export class Spend {
   usd = 0;
