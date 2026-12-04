@@ -8,6 +8,8 @@ import 'server-only';
 import { and, count, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import {
   applyAttempt,
+  eloPredict,
+  guessFor,
   ELO_TUNING,
   calibration,
   chooseNextAction,
@@ -18,6 +20,9 @@ import {
   selectItem,
   statusOf,
   isDue,
+  PLACEMENT,
+  placementEstimates,
+  placementUpdate,
   type AffectEstimate,
   type NextAction,
   type UxPolicy,
@@ -40,6 +45,7 @@ import {
   saveState,
   sessionSignals,
 } from './repo';
+import { activePlacement, finishPlacement, initialPlacement, placementProbe, savePlacementAnswer } from './placement';
 
 // ── View models sent to the client (never include answers) ─────────────────
 
@@ -55,7 +61,7 @@ export interface ItemView {
 
 export interface StepView {
   sessionId: string;
-  kind: NextAction['kind'];
+  kind: NextAction['kind'] | 'placement';
   concept: { id: string; name: string; summary: string; lesson: string | null } | null;
   item: ItemView | null;
   ux: UxPolicy;
@@ -65,6 +71,8 @@ export interface StepView {
   progress: { answered: number; correct: number; minutes: number };
   /** Whether AI agents (tutor etc.) are available on this server. */
   agents: boolean;
+  /** Set while the step is a placement probe. */
+  placement: { asked: number; min: number; max: number } | null;
 }
 
 export interface FeedbackView {
@@ -76,6 +84,26 @@ export interface FeedbackView {
   misconception: string | null;
   mastery: { conceptId: string; name: string; before: number; after: number };
   events: string[];
+  /** Set for a placement probe: the UI moves straight on, and shows a summary when `done`. */
+  placement?: { asked: number; max: number; done: boolean; mastered: number | null };
+}
+
+/** UI policy while placing: no hints, timer, confidence prompt or celebration. */
+function placementUx(asked: number): UxPolicy {
+  return {
+    mode: 'focus',
+    hintPolicy: 'after_attempt',
+    explanationDepth: 'brief',
+    tone: 'neutral',
+    showTimer: false,
+    askConfidence: false,
+    celebration: 0,
+    density: 'standard',
+    suggestedQuestionsLeft: Math.max(0, PLACEMENT.maxQuestions - asked),
+    suggestBreak: false,
+    tutorNudge: null,
+    reasons: ['Placement: a few questions across the course, so practice can skip what you already know.'],
+  };
 }
 
 function toItemView(row: typeof schema.items.$inferSelect): ItemView {
@@ -91,7 +119,7 @@ function toItemView(row: typeof schema.items.$inferSelect): ItemView {
 }
 
 /** Clears the current item and its help counters (after an answer or at session end). */
-const NO_CURRENT_ITEM = { currentItemId: null, currentHints: 0, currentTutorTurns: 0 } as const;
+const NO_CURRENT_ITEM = { currentItemId: null, currentHints: 0, currentTutorTurns: 0, currentProbe: false } as const;
 
 async function getSession(userId: string, sessionId: string) {
   const s = await db.query.sessions.findFirst({ where: eq(schema.sessions.id, sessionId) });
@@ -104,9 +132,14 @@ async function getSession(userId: string, sessionId: string) {
 export async function enroll(userId: string, courseId: string) {
   const course = await db.query.courses.findFirst({ where: eq(schema.courses.id, courseId) });
   if (!course || course.status !== 'ready' || (course.ownerId && course.ownerId !== userId)) throw new HttpError(404, 'Course not available');
-  await db.insert(schema.enrollments).values({ userId, courseId }).onConflictDoNothing();
   const { nodes } = await loadGraph(courseId);
-  await loadStates(userId, nodes.map((n) => n.id)); // initialise priors
+  const profile = await db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, userId), columns: { selfRatedLevel: true } });
+  // A new enrolment starts with placement; enrolling again changes nothing.
+  await db
+    .insert(schema.enrollments)
+    .values({ userId, courseId, placement: initialPlacement(profile?.selfRatedLevel ?? 2, nodes) })
+    .onConflictDoNothing();
+  await loadStates(userId, nodes.map((n) => n.id)); // initialise priors (placement overwrites them when it finishes)
   return course;
 }
 
@@ -153,6 +186,14 @@ export async function nextStep(userId: string, sessionId: string): Promise<StepV
   const profile = await db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, userId) });
   const { nodes, byId } = await loadGraph(session.courseId);
   const conceptIds = nodes.map((n) => n.id);
+
+  const belief = await activePlacement(userId, session.courseId);
+  if (belief) {
+    const probe = await placementProbe(belief, nodes);
+    if (probe) return placementStep(userId, session, probe, belief, byId);
+    await finishPlacement(userId, session.courseId, belief); // finished, or no items to probe with
+  }
+
   const [states, signals, allSignals] = await Promise.all([
     loadStates(userId, conceptIds),
     sessionSignals(sessionId),
@@ -228,7 +269,7 @@ export async function nextStep(userId: string, sessionId: string): Promise<StepV
 
   await db
     .update(schema.sessions)
-    .set({ currentItemId: itemRow?.id ?? null, currentHints: 0, currentTutorTurns: 0, currentWhy: why, lastUx: ux })
+    .set({ currentItemId: itemRow?.id ?? null, currentHints: 0, currentTutorTurns: 0, currentProbe: false, currentWhy: why, lastUx: ux })
     .where(eq(schema.sessions.id, sessionId));
 
   const c = action.conceptId ? byId.get(action.conceptId) : null;
@@ -243,7 +284,54 @@ export async function nextStep(userId: string, sessionId: string): Promise<StepV
     plan,
     progress,
     agents: agentsEnabled(),
+    placement: null,
   };
+}
+
+async function placementStep(
+  userId: string,
+  session: typeof schema.sessions.$inferSelect,
+  probe: NonNullable<Awaited<ReturnType<typeof placementProbe>>>,
+  belief: NonNullable<Awaited<ReturnType<typeof activePlacement>>>,
+  byId: Awaited<ReturnType<typeof loadGraph>>['byId'],
+): Promise<StepView> {
+  const itemRow = (await db.query.items.findFirst({ where: eq(schema.items.id, probe.item.id) }))!;
+  const asked = belief.answers.length;
+  const why = [probe.why, `Placement question ${asked + 1} of at most ${PLACEMENT.maxQuestions}. It's fine not to know: a wrong answer here is useful information, not a mark against you.`];
+  const ux = placementUx(asked);
+  await db
+    .update(schema.sessions)
+    .set({ currentItemId: itemRow.id, currentHints: 0, currentTutorTurns: 0, currentProbe: true, currentWhy: why, lastUx: ux })
+    .where(eq(schema.sessions.id, session.id));
+  const signals = await sessionSignals(session.id);
+  const c = byId.get(probe.conceptId)!;
+  return {
+    sessionId: session.id,
+    kind: 'placement',
+    concept: { id: c.id, name: c.name, summary: c.summary, lesson: null },
+    item: toItemView(itemRow),
+    ux,
+    affect: { state: 'unknown', confidence: 0, evidence: [] },
+    why,
+    plan: null,
+    progress: {
+      answered: signals.length,
+      correct: signals.filter((a) => a.correct).length,
+      minutes: Math.round((Date.now() - session.startedAt.getTime()) / 60_000),
+    },
+    agents: agentsEnabled(),
+    placement: { asked, min: PLACEMENT.minQuestions, max: PLACEMENT.maxQuestions },
+  };
+}
+
+/** Stop placement now ("skip the rest"): what was answered so far still places the learner. */
+export async function stopPlacement(userId: string, sessionId: string) {
+  const session = await getSession(userId, sessionId);
+  const belief = await activePlacement(userId, session.courseId);
+  if (!belief) return { mastered: null };
+  const mastered = await finishPlacement(userId, session.courseId, belief, { stoppedByLearner: true });
+  await db.update(schema.sessions).set(NO_CURRENT_ITEM).where(eq(schema.sessions.id, sessionId));
+  return { mastered };
 }
 
 // ── Answer ─────────────────────────────────────────────────────────────────
@@ -255,6 +343,95 @@ function gradeByRule(item: typeof schema.items.$inferSelect, response: string) {
     return { correct: response === item.answer, chosen };
   }
   return { correct: matchesByRule(item, response), chosen: undefined };
+}
+
+/** Rule grading, then the Grader for free text the rule can't accept. */
+async function gradeResponse(userId: string, item: typeof schema.items.$inferSelect, response: string) {
+  const byRule = gradeByRule(item, response);
+  let { correct } = byRule;
+  const { chosen } = byRule;
+  let misconceptionId = !correct ? (chosen?.misconceptionId ?? null) : null;
+  let gradedBy: 'rule' | 'agent' = 'rule';
+  let agentFeedback: string | null = null;
+
+  if (item.format === 'short_answer' && !correct && agentsEnabled()) {
+    const concept = (await db.query.concepts.findFirst({ where: eq(schema.concepts.id, item.conceptId) }))!;
+    try {
+      const g = await gradeOpenResponse({ userId, item, concept, response });
+      correct = gradeToCorrect(g);
+      misconceptionId = correct ? null : g.misconceptionId;
+      agentFeedback = g.feedback;
+      gradedBy = 'agent';
+    } catch (e) {
+      console.warn('[grading] agent grading unavailable, keeping rule result', (e as Error).message);
+    }
+  }
+  return { correct, chosen, misconceptionId, gradedBy, agentFeedback };
+}
+
+/**
+ * A placement probe answer: updates the stored belief only. The attempt is
+ * recorded (with the belief's prediction and mastery estimates) so history,
+ * session counts and the misconception tags stay complete.
+ */
+async function submitProbeAnswer(
+  userId: string,
+  session: typeof schema.sessions.$inferSelect,
+  item: typeof schema.items.$inferSelect,
+  input: { response: string; confidence: number | null; latencyMs: number },
+  grade: { correct: boolean; misconceptionId: string | null; gradedBy: 'rule' | 'agent' },
+  nodes: Awaited<ReturnType<typeof loadGraph>>['nodes'],
+  byId: Awaited<ReturnType<typeof loadGraph>>['byId'],
+): Promise<FeedbackView> {
+  const belief = await activePlacement(userId, session.courseId);
+  if (!belief) throw new HttpError(409, 'That question is no longer active');
+  const summary = {
+    id: item.id,
+    conceptId: item.conceptId,
+    difficulty: item.difficulty,
+    optionCount: item.format === 'short_answer' ? 0 : item.options.length,
+    timesServed: item.timesServed,
+  };
+  const after = placementUpdate(belief, summary, grade.correct);
+  if (!(await savePlacementAnswer(userId, session.courseId, belief, after))) throw new HttpError(409, 'That question is no longer active');
+
+  const was = placementEstimates(belief)[item.conceptId]!;
+  const now = placementEstimates(after)[item.conceptId]!;
+  await db.transaction(async (tx) => {
+    await tx.insert(schema.attempts).values({
+      userId,
+      sessionId: session.id,
+      itemId: item.id,
+      conceptId: item.conceptId,
+      response: input.response,
+      correct: grade.correct,
+      confidence: input.confidence,
+      latencyMs: input.latencyMs,
+      hintsUsed: 0,
+      misconceptionId: grade.misconceptionId,
+      expected: eloPredict(was.ability, item.difficulty, guessFor(summary.optionCount)),
+      pKnownBefore: was.mastery,
+      pKnownAfter: now.mastery,
+      gradedBy: grade.gradedBy,
+    });
+    await tx.update(schema.sessions).set(NO_CURRENT_ITEM).where(eq(schema.sessions.id, session.id));
+  });
+
+  const done = (await placementProbe(after, nodes)) === null;
+  const mastered = done ? await finishPlacement(userId, session.courseId, after) : null;
+  const concept = byId.get(item.conceptId)!;
+  const correctOption = item.options.find((o) => o.id === item.answer);
+  return {
+    correct: grade.correct,
+    correctOptionId: item.options.length ? item.answer : null,
+    correctAnswer: correctOption?.text ?? item.answer,
+    explanation: item.explanation,
+    optionFeedback: null,
+    misconception: null,
+    mastery: { conceptId: concept.id, name: concept.name, before: was.mastery, after: now.mastery },
+    events: [],
+    placement: { asked: after.answers.length, max: PLACEMENT.maxQuestions, done, mastered },
+  };
 }
 
 export async function submitAnswer(
@@ -272,31 +449,13 @@ export async function submitAnswer(
   const hintsUsed = helpUsed(session);
 
   const { nodes, byId } = await loadGraph(session.courseId);
+  const { correct, chosen, misconceptionId, gradedBy, agentFeedback } = await gradeResponse(userId, item, input.response);
+  if (session.currentProbe) return submitProbeAnswer(userId, session, item, input, { correct, misconceptionId, gradedBy }, nodes, byId);
+
   const states = await loadStates(userId, nodes.map((n) => n.id));
   const before = states[item.conceptId]!;
   const now = new Date();
   const course = await db.query.courses.findFirst({ where: eq(schema.courses.id, session.courseId), columns: { learningStep: true } });
-
-  const byRule = gradeByRule(item, input.response);
-  let { correct } = byRule;
-  const { chosen } = byRule;
-  let misconceptionId = !correct ? (chosen?.misconceptionId ?? null) : null;
-  let gradedBy: 'rule' | 'agent' = 'rule';
-  let agentFeedback: string | null = null;
-
-  // Free text the exact-match rule can't accept goes to the Diagnostician.
-  if (item.format === 'short_answer' && !correct && agentsEnabled()) {
-    const concept = (await db.query.concepts.findFirst({ where: eq(schema.concepts.id, item.conceptId) }))!;
-    try {
-      const g = await gradeOpenResponse({ userId, item, concept, response: input.response });
-      correct = gradeToCorrect(g);
-      misconceptionId = correct ? null : g.misconceptionId;
-      agentFeedback = g.feedback;
-      gradedBy = 'agent';
-    } catch (e) {
-      console.warn('[grading] agent grading unavailable, keeping rule result', (e as Error).message);
-    }
-  }
 
   const result = applyAttempt(
     before,
@@ -436,6 +595,7 @@ export async function countTutorTurn(sessionId: string, itemId: string): Promise
 export async function getHint(userId: string, sessionId: string, itemId: string) {
   const session = await getSession(userId, sessionId);
   if (session.currentItemId !== itemId) throw new HttpError(409, 'That question is no longer active');
+  if (session.currentProbe) throw new HttpError(409, 'Hints open once placement is done.');
   const item = await db.query.items.findFirst({ where: eq(schema.items.id, itemId) });
   if (!item) throw new HttpError(404, 'Item not found');
   // null here means the ladder is used up (the Tutor may have revealed the rest).

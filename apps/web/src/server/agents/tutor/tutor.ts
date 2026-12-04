@@ -44,6 +44,7 @@ export async function runTutor(
   });
   const answered = Boolean(attempt);
   if (!answered && session.currentItemId !== t.itemId) throw new HttpError(409, 'That question is no longer active');
+  if (!answered && session.currentProbe) throw new HttpError(409, 'The tutor opens once placement is done.');
 
   const history = await db
     .select({ role: schema.tutorMessages.role, content: schema.tutorMessages.content })

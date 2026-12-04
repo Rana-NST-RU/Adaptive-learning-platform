@@ -10,7 +10,7 @@ import { Inline } from '@/lib/md';
 import { TutorPanel } from './TutorPanel';
 import { ReflectionCard } from './ReflectionCard';
 
-type Phase = 'loading' | 'lesson' | 'question' | 'feedback' | 'break' | 'ended' | 'error' | 'waiting';
+type Phase = 'loading' | 'lesson' | 'question' | 'feedback' | 'break' | 'ended' | 'error' | 'waiting' | 'placed';
 
 const MODE_LABEL: Record<string, string> = {
   focus: 'Focus',
@@ -35,6 +35,7 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
   const [reflection, setReflection] = useState<{ status: 'pending' | 'ready' | 'none'; reflection: SessionReflection | null } | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [tutorOpen, setTutorOpen] = useState(false);
+  const [placed, setPlaced] = useState<{ asked: number; mastered: number | null } | null>(null);
   const shownAt = useRef(Date.now());
   const seenLessons = useRef(new Set<string>());
 
@@ -112,9 +113,27 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
         confidence,
         latencyMs: Date.now() - shownAt.current,
       });
+      if (fb.placement) {
+        // Placement moves straight on; the learner sees where they start at the end.
+        if (!fb.placement.done) return void load();
+        setPlaced({ asked: fb.placement.asked, mastered: fb.placement.mastered });
+        return setPhase('placed');
+      }
       setFeedback(fb);
       setShowExplanation(step.ux.explanationDepth !== 'brief' || !fb.correct);
       setPhase('feedback');
+    } catch (e) {
+      setError((e as Error).message);
+      setPhase('error');
+    }
+  }
+
+  async function stopPlacement() {
+    setPhase('loading');
+    try {
+      const r = await api<{ mastered: number | null }>(`/api/sessions/${sessionId}/placement`, { action: 'stop' });
+      setPlaced({ asked: step?.placement?.asked ?? 0, mastered: r.mastered });
+      setPhase('placed');
     } catch (e) {
       setError((e as Error).message);
       setPhase('error');
@@ -158,7 +177,11 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
         <header className="flex items-center justify-between gap-3">
           <Link href="/learn" className="btn btn-ghost text-sm">← Dashboard</Link>
           <div className="flex items-center gap-2 text-sm">
-            {ux && (
+            {step?.placement && phase === 'question' ? (
+              <span className="chip" data-on="true">
+                Placement {step.placement.asked + 1} / {step.placement.max}
+              </span>
+            ) : ux && (
               <button
                 className="chip"
                 data-on="true"
@@ -210,6 +233,39 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
               {step.why.map((w, i) => <li key={i}>{w}</li>)}
               {ux?.reasons.map((w, i) => <li key={`u${i}`} className="muted">{w}</li>)}
             </ul>
+          </section>
+        )}
+
+        {phase === 'question' && step?.placement && (
+          <div className="card space-y-2 p-4 text-sm" style={{ borderColor: 'var(--accent)' }}>
+            <p>
+              <span className="font-semibold">🧭 Finding your starting point.</span> A few questions from across the course, so practice can skip what you already know.
+              No hints here, and it’s fine not to know: a wrong answer just tells us where to begin.
+            </p>
+            {step.placement.asked >= 1 && (
+              <button className="btn btn-ghost text-sm" onClick={stopPlacement}>
+                Stop here and start practising
+              </button>
+            )}
+          </div>
+        )}
+
+        {phase === 'placed' && placed && (
+          <section className="card space-y-4 p-6 text-center">
+            <p className="text-4xl">🧭</p>
+            <h2 className="text-xl font-bold">Your starting point is set</h2>
+            <p className="muted">
+              {placed.asked
+                ? placed.mastered
+                  ? `From ${placed.asked} answers, ${placed.mastered} concept${placed.mastered === 1 ? ' looks' : 's look'} known already, so practice starts beyond ${placed.mastered === 1 ? 'it' : 'them'}.`
+                  : `From ${placed.asked} answers, practice starts at the beginning of the course and moves at your pace.`
+                : 'Practice starts at the beginning of the course and moves at your pace.'}{' '}
+              It’s a first estimate: your practice answers refine it from here.
+            </p>
+            <div className="flex justify-center gap-3">
+              <button className="btn btn-primary" onClick={load} autoFocus>Start practising</button>
+              <Link className="btn btn-ghost" href="/learn/insights">See your knowledge map</Link>
+            </div>
           </section>
         )}
 
@@ -366,7 +422,7 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
           </section>
         )}
 
-        {step?.agents && step.item && (phase === 'question' || phase === 'feedback') && (
+        {step?.agents && step.item && !step.placement && (phase === 'question' || phase === 'feedback') && (
           tutorOpen ? (
             <TutorPanel
               sessionId={sessionId}
