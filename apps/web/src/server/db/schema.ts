@@ -19,7 +19,20 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { MemoryCard, UxPolicy } from '@alp/engine';
+import type { MemoryCard, PlacementBelief, UxPolicy } from '@alp/engine';
+
+/**
+ * Placement for one enrolment (engine/placement.ts). `active` while probes are
+ * being asked (the belief is updated after each answer); `done` once the
+ * placed states are written; `skipped` when there was no placement.
+ */
+export interface PlacementRecord {
+  status: 'active' | 'done' | 'skipped';
+  belief: PlacementBelief | null;
+  reason?: 'new_to_topic' | 'small_course' | 'no_items' | 'stopped_by_learner';
+  startedAt?: string;
+  finishedAt?: string;
+}
 
 const vector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>({
   dataType(config) {
@@ -127,6 +140,8 @@ export const enrollments = pgTable(
   {
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     courseId: uuid('course_id').notNull().references(() => courses.id, { onDelete: 'cascade' }),
+    /** Null for enrolments made before placement existed. */
+    placement: jsonb('placement').$type<PlacementRecord | null>(),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.courseId] })],
@@ -253,6 +268,8 @@ export const sessions = pgTable(
      */
     currentHints: integer('current_hints').notNull().default(0),
     currentTutorTurns: integer('current_tutor_turns').notNull().default(0),
+    /** The current item is a placement probe: no hints or tutor until it is answered. */
+    currentProbe: boolean('current_probe').notNull().default(false),
   },
   (t) => [index('sessions_user').on(t.userId, t.startedAt)],
 );

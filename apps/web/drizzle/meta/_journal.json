@@ -29,6 +29,13 @@
       "when": 1796202706960,
       "tag": "0003_session_help_counters",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796411017758,
+      "tag": "0004_placement",
+      "breakpoints": true
     }
   ]
 }
