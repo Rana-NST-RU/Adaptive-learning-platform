@@ -119,7 +119,12 @@ sequenceDiagram
 - **Stopping:** at least 6 and at most 10 questions; after 6, placement stops once no question is worth asking.
 - **Output:** `placedStates` gives the starting learner states: posterior mean ability, expected mastery as P(known), and answer counts on probed concepts.
 - **Measured on simulated newcomers:** mean error falls from 0.32 (today's default start) to about 0.17 after 10 questions. The coupling is what does it: independent per-concept estimates reach only 0.23. Ten answers cannot pin down every concept, so practice refines the start.
-- **Not wired in yet:** the onboarding flow (store the belief between questions, then write `placedStates`) is the next step. The Diagnostician's role here is limited to grading free-text probes.
+- **In production** (`apps/web/src/server/learner/placement.ts`):
+  - **Enrolment** records placement on the enrolment (`enrollments.placement`). It is `active` with the graph prior, or `skipped` for learners who rate themselves completely new (the default start already fits them, and ten unanswerable questions make a poor first session) and for courses under 3 concepts.
+  - **While active,** `nextStep` serves the engine's probe as a `placement` step: no hints, tutor, timer or confidence prompt (`sessions.current_probe` enforces this on the server).
+  - **Each probe answer** is graded as usual (the Grader for free text), recorded as an attempt, and folded into the stored belief with a compare-and-set on the answer count. It does not touch the learner model, and items keep their difficulty because the learner's ability is still unknown.
+  - **When `nextProbe` returns none, or the learner stops early,** placement is claimed once. `placedStates` are then written for every concept not yet practised, with the misconception tags the wrong probe answers carried, and practice takes over.
+  - The Diagnostician's only part is grading free-text probes.
 
 ### 4.2 The practice loop (hot path: no LLM on the critical path)
 

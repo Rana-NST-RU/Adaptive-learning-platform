@@ -41,6 +41,7 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
   | Director, after the slug repair and mode guidance | 2/2 before the daily cap | dir-02 now passes on its first draft; the 10-fixture run is pending the quota reset |
   | Director on 120b (Step 26) | 5/5 before the daily cap ✅ | every first draft passed the plan rules (was 22%): the slug repair and mode guidance hold; dir-06 to dir-10 pending |
   | Coach on 120b (Step 26) | unsupported claims 75% ❌ | see "How the Coach suite runs" |
+  | Coach on 120b (Step 28, behaviour rule; then no interpretations) | unsupported 37.5% → 25% ❌ | everything else 100%; the remaining errors are miscombined details |
   | Tutor | all gates pass | judge–human agreement: leak 92%, correctness 100%; 0 leaks; the guard cut 2 of 20 replies, both to a bored expert |
 
   The existing gates hold on Groq, so no provider-specific thresholds are needed yet; revisit if a provider can't meet a floor for a structural reason. Mind the daily cap: one full `eval:llm` at default sizes uses more than 200K tokens on a Developer-plan model.
@@ -211,7 +212,7 @@ What it shows:
 - **The ±0.15 target is not met for the hard archetypes.** Novice, intermediate and advanced newcomers mostly get there within 10 questions. Uneven and frontier newcomers mostly don't (8–31%), because their knowledge doesn't follow the graph's shape. Short-answer items help only a little (0.174 → 0.163), so the limit is ten answers for 12–30 concepts more than guessing.
 - **Grid search:** a grid over the prior (root mean, general and concept spreads, depth step) moved the error by only ±0.01. The chosen values describe these simulated learners and are the first thing to refit on real placement answers.
 
-Placement only sets the starting point: practice corrects it from there. Placement isn't in the onboarding flow yet (ARCHITECTURE §4.1).
+Placement only sets the starting point: practice corrects it from there. In production it runs at the start of a learner's first session in a course (ARCHITECTURE §4.1). `test/integration/placement.test.ts` covers that path: probes, stored belief, placed states, stopping early, and hints and the tutor closed on a probe.
 
 ### How the grading suite runs (`npm run eval:grader`)
 
@@ -306,7 +307,12 @@ Judges use a fixed rubric with anchors, run at low temperature-equivalent settin
   - **The Coach failed the unsupported-claims gate: 6 of 8 cards (75%), worse than 20b.** Everything else held: first drafts passed the fact checks 100%, fallback 0%, specific / focus / tone 100%.
   - Most claims are behaviour the evidence doesn't record: "kept a steady pace", "stayed focused", "strong independence", "your ability to recognise uncertainty". Two describe the content of answers ("applying BFS on four of them").
   - Giving the Coach the topics of correct answers would address only the content claims. The prompt now names the only behaviours the evidence records (very fast answers, hints, tutor messages, confidence against results, the order of right and wrong) and rules out general claims about pace, focus, persistence, independence or reasoning.
-  - Not yet measured: both Groq models hit their daily caps first. Re-run `npm run eval:coach` on 120b.
+  - **Re-run after the behaviour rule (Step 28):**
+    - The judge agreed with the humans on all 9 calibration cards.
+    - Unsupported claims fell from 75% to **37.5%** (3 of 8). Every remaining claim read meaning into a recorded behaviour: "six answers under four seconds showed strong familiarity" (3 of 9 were right), "the extra help helped", "gaining confidence", "recovered after the first two errors".
+    - The rule now adds: state what happened, not what it shows or caused.
+    - Re-run (judge calibration skipped): **25%** (2 of 8). Specific / focus / tone 100%, first drafts 100%, fallback 0%.
+  - **What remains** is miscombined details, not interpretation: "three correct, all in under four seconds" and "two DP problems without hints". Each field is right on its own, but the combination isn't. The fact checks verify counts one field at a time. The next fix belongs in code: give the Coach the per-answer rows (concept, right or wrong, fast, hinted), or check combined claims against them, rather than add more prompt rules. The gate (≤ 15%) still fails on 120b.
 
 ## 6. Curriculum Architect
 
