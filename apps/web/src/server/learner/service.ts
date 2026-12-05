@@ -85,7 +85,7 @@ export interface FeedbackView {
   mastery: { conceptId: string; name: string; before: number; after: number };
   events: string[];
   /** Set for a placement probe: the UI moves straight on, and shows a summary when `done`. */
-  placement?: { asked: number; max: number; done: boolean; mastered: number | null };
+  placement?: { asked: number; max: number; done: boolean; mastered: number | null; concepts: number };
 }
 
 /** UI policy while placing: no hints, timer, confidence prompt or celebration. */
@@ -328,10 +328,10 @@ async function placementStep(
 export async function stopPlacement(userId: string, sessionId: string) {
   const session = await getSession(userId, sessionId);
   const belief = await activePlacement(userId, session.courseId);
-  if (!belief) return { mastered: null };
+  if (!belief) return { mastered: null, concepts: null };
   const mastered = await finishPlacement(userId, session.courseId, belief, { stoppedByLearner: true });
   await db.update(schema.sessions).set(NO_CURRENT_ITEM).where(eq(schema.sessions.id, sessionId));
-  return { mastered };
+  return { mastered, concepts: belief.ids.length };
 }
 
 // ── Answer ─────────────────────────────────────────────────────────────────
@@ -430,7 +430,7 @@ async function submitProbeAnswer(
     misconception: null,
     mastery: { conceptId: concept.id, name: concept.name, before: was.mastery, after: now.mastery },
     events: [],
-    placement: { asked: after.answers.length, max: PLACEMENT.maxQuestions, done, mastered },
+    placement: { asked: after.answers.length, max: PLACEMENT.maxQuestions, done, mastered, concepts: after.ids.length },
   };
 }
 

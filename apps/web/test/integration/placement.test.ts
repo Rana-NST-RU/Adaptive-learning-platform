@@ -61,6 +61,7 @@ describe('placement', () => {
     expect(items.length).toBeLessThanOrEqual(PLACEMENT.maxQuestions);
     expect(new Set(items).size).toBe(items.length);
     expect(fb.placement!.mastered).toBeGreaterThan(0);
+    expect(fb.placement!.concepts).toBe(before.length);
 
     // Items are not calibrated on placement answers.
     const firstAfter = await itemRow(first.id);
@@ -121,10 +122,11 @@ describe('placement', () => {
     await nextStep(userId, sessionId);
     const r = await stopPlacement(userId, sessionId);
     expect(r.mastered).not.toBeNull();
+    expect(r.concepts).toBe((await states(userId)).length);
     expect((await enrolment(userId)).placement).toMatchObject({ status: 'done', reason: 'stopped_by_learner' });
     expect((await sessionRow(sessionId)).currentItemId).toBeNull();
     expect((await nextStep(userId, sessionId)).kind).not.toBe('placement');
-    expect(await stopPlacement(userId, sessionId)).toEqual({ mastered: null });
+    expect(await stopPlacement(userId, sessionId)).toEqual({ mastered: null, concepts: null });
   });
 
   it('skips placement for a learner who says they are new, and keeps the record on re-enrolling', async () => {
