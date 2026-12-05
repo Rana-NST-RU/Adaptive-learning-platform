@@ -91,7 +91,7 @@ for (const c of cases) {
     const { decision, draft } = await verifyItem(run, c.draft, { name: c.concept.name, misconceptions: c.concept.misconceptions }, []);
     const explanationRepaired = draft.explanation !== c.draft.explanation;
     const tagsRepaired = draft.options.filter((o, i) => o.misconceptionId !== c.draft.options[i]!.misconceptionId).length;
-    results.push({ id: c.id, label: c.label, accepted: decision.accept, explanationRepaired, tagsRepaired, notes: decision.notes.split('\n')[0]! });
+    results.push({ id: c.id, label: c.label, accepted: decision.accept, explanationRepaired, tagsRepaired, notes: decision.notes.replace(/\n/g, ' | ') }); // full notes: the audit's issues and blind-solve ambiguity explain a miss
     const outcome = decision.accept ? (explanationRepaired || tagsRepaired ? 'accepted after repair' : 'accepted') : 'rejected';
     console.log(`${c.id}: ${outcome} ($${spend.usd.toFixed(3)})`);
   } catch (e) {
