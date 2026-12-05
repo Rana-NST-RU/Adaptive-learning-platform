@@ -10,6 +10,9 @@
 // caught when the Verifier rewrites it) and false rejects on known-good (≤ 10%).
 //
 //   EVAL_MAX_USD=2 EVAL_LIMIT=8 npm run eval:verifier
+//   EVAL_ONLY=two-defensible-answers,false-explanation   run some classes only
+//     (good, wrong-key, two-defensible-answers, false-explanation), e.g. to
+//     resume after a quota stop
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { verifyItem } from '../../../apps/web/src/server/agents/items/verifier';
@@ -21,6 +24,8 @@ import { finish, type Metric } from '../lib/report';
 requireCredential('verifier');
 
 const LIMIT = Number(process.env.EVAL_LIMIT ?? 8); // items per class (good, and each defect)
+const only = process.env.EVAL_ONLY?.split(',').map((s) => s.trim());
+const slug = (label: string) => label.replace(/ /g, '-');
 
 function toDraft(it: SeedItem): DraftItem {
   return {
@@ -64,7 +69,7 @@ const pool = DSA_CONCEPTS.flatMap((c) => c.items.map((it, i) => ({ c, it, key: `
 const stride = (n: number, offset: number) => Array.from({ length: Math.min(n, pool.length) }, (_, i) => pool[(i * Math.floor(pool.length / n) + offset) % pool.length]!);
 
 type Case = { id: string; label: 'good' | string; draft: DraftItem; concept: (typeof DSA_CONCEPTS)[number] };
-const cases: Case[] = [
+const cases: Case[] = ([
   ...stride(LIMIT, 0).map((p) => ({ id: p.key, label: 'good', draft: toDraft(p.it), concept: p.c })),
   ...Object.entries(DEFECTS).flatMap(([name, mut], k) =>
     stride(LIMIT, k + 1).flatMap((p) => {
@@ -72,7 +77,7 @@ const cases: Case[] = [
       return d ? [{ id: `${p.key}:${name}`, label: name, draft: d, concept: p.c }] : [];
     }),
   ),
-];
+] as Case[]).filter((c) => !only || only.includes(slug(c.label)));
 
 const spend = new Spend();
 const startedAt = new Date().toISOString();
@@ -117,7 +122,7 @@ const metrics: Metric[] = [
 finish({
   suite: 'verifier',
   startedAt,
-  config: { perClass: LIMIT, defects: Object.keys(DEFECTS), model: evalRun('verifier', spend).model, maxUsd: spend.max },
+  config: { perClass: LIMIT, only: only ?? 'all', defects: Object.keys(DEFECTS), model: evalRun('verifier', spend).model, maxUsd: spend.max },
   metrics,
   tables: [
     {
