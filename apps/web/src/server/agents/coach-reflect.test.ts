@@ -9,7 +9,7 @@ vi.mock('./llm', () => ({
   }),
 }));
 
-const { checkReflection, coachPrompt, coachReflect, fallbackReflection } = await import('./coach-reflect');
+const { checkReflection, coachPrompt, coachReflect, evidenceMismatches, fallbackReflection } = await import('./coach-reflect');
 type Evidence = Parameters<typeof checkReflection>[1];
 type Card = Parameters<typeof checkReflection>[0];
 
@@ -19,6 +19,24 @@ const evidence = (over: Partial<Evidence> = {}): Evidence => ({
   correct: 6,
   minutes: 12,
   sequence: '✓✗✓✓✗✓✓✗✓',
+  // T = two pointers, R = recursion. The one fast answer (#2) is wrong; hints on #2, #5, #8, #9.
+  answers: [
+    ['T', true, 0, false, 4],
+    ['T', false, 1, true, 3],
+    ['T', true, 0, false, 4],
+    ['T', true, 0, false, 2],
+    ['R', false, 1, false, 3],
+    ['T', true, 0, false, 4],
+    ['R', true, 0, false, 3],
+    ['R', false, 1, false, 3],
+    ['R', true, 1, false, 4],
+  ].map(([c, correct, hints, fast, confidence]) => ({
+    concept: c === 'T' ? 'Two pointers' : 'Recursion',
+    correct: correct as boolean,
+    hints: hints as number,
+    fast: fast as boolean,
+    confidence: confidence as number,
+  })),
   concepts: [
     { name: 'Two pointers', n: 5, correct: 4, hints: 1, before: 0.4, after: 0.62, mistakes: [] },
     { name: 'Recursion', n: 4, correct: 2, hints: 3, before: 0.5, after: 0.41, mistakes: ['Omits or misplaces the base case'] },
@@ -53,6 +71,19 @@ describe('checkReflection', () => {
     expect(errs.join('\n')).toMatch(/20 minutes/);
   });
 
+  it('accepts combined counts that the answer list supports, and flags those it does not', () => {
+    // Right answers without a hint: #1, #3, #4, #6, #7 → 5 of 6 right answers; the one fast answer was wrong.
+    expect(checkReflection(card({ wentWell: '5 of your 6 right answers came without a hint.' }), evidence())).toEqual([]);
+    expect(checkReflection(card({ wentWell: 'Your 1 fast answer: 0 of 1 right.' }), evidence())).toEqual([]);
+    expect(checkReflection(card({ wentWell: 'You got 6 of 7 recursion answers right after hints.' }), evidence())[0]).toMatch(/"6 of 7"/);
+  });
+
+  it('checks "in a row" against the actual runs', () => {
+    expect(checkReflection(card({ headline: 'Two right in a row on two pointers' }), evidence())).toEqual([]);
+    expect(checkReflection(card({ headline: 'Three right in a row to finish' }), evidence())[0]).toMatch(/longest run of right answers was 2/);
+    expect(checkReflection(card({ toWorkOn: 'You missed two in a row on recursion.' }), evidence())[0]).toMatch(/longest run of wrong answers was 1/);
+  });
+
   it('ignores forward-looking numbers in nextStep', () => {
     expect(checkReflection(card({ nextStep: 'Do 3 of the recursion warm-ups, about 10 minutes.' }), evidence())).toEqual([]);
   });
@@ -73,6 +104,15 @@ describe('checkReflection', () => {
   it('rejects a memory note that repeats an existing one', () => {
     expect(checkReflection(card({ memoryNote: 'Strong on two pointers but shaky on recursion base cases.' }), evidence())[0]).toMatch(/repeats an existing note/);
     expect(checkReflection(card({ memoryNote: 'Asks for hints quickly on unfamiliar code questions.' }), evidence())).toEqual([]);
+  });
+});
+
+describe('evidenceMismatches', () => {
+  it('accepts an answer list that matches the totals and names what disagrees', () => {
+    expect(evidenceMismatches(evidence())).toEqual([]);
+    const e = evidence();
+    e.answers[1] = { ...e.answers[1]!, fast: false, hints: 0 };
+    expect(evidenceMismatches(e)).toEqual(['fast answers: answers give 0, totals say 1', 'Two pointers hints: answers give 0, totals say 1']);
   });
 });
 

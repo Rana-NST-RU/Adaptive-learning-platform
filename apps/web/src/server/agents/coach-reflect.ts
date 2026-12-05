@@ -5,7 +5,9 @@
 // labelled fixtures.
 //
 // The card is checked deterministically against the evidence (checkReflection):
-// no internal jargon, every count or percentage it quotes must be a real one,
+// no internal jargon, every count or percentage it quotes must be a real one
+// (including combined counts read off the per-answer list), "N in a row" must
+// match an actual run,
 // a calibration note exactly when confidence was off, and no memory note that
 // repeats an existing one. A failing card gets one repair turn; if that fails
 // too, the learner gets a plain card built from the evidence (fallbackReflection)
@@ -38,7 +40,8 @@ export const COACH_SYSTEM = `You are the Coach on an adaptive learning platform.
 
 The card:
 - Is specific to this session's evidence. Name concepts and behaviours; never be generic ("great job!").
-- Says only what the evidence shows. The evidence lists concepts, counts, hints, speed and mistakes, not the questions themselves, so don't describe particular questions, steps or techniques. When a concept's estimated knowledge fell, don't call it progress: name the effort and the mix-up to fix instead.
+- Says only what the evidence shows. The evidence lists each answer (concept, right or wrong, hints, speed, confidence) and per-concept totals, not the questions themselves, so don't describe particular questions, steps or techniques. When a concept's estimated knowledge fell, don't call it progress: name the effort and the mix-up to fix instead.
+- Reads every combined detail off the answer list. "Right and fast", "right without a hint", "after a hint", "in a row" and the like are true only if the numbered answers show it: count them there, and don't combine totals from different lines.
 - Names only behaviours the evidence records: very fast answers, hints used, tutor messages, confidence ratings against results, and the order of right and wrong answers (e.g. "three right in a row to finish"). Don't describe pace, focus, persistence, independence or reasoning in general terms ("steady pace", "stayed focused", "solid reasoning", "on your own"): nothing in the evidence shows them. State what happened, not what it shows or caused: very fast answers are not "familiarity", a right answer after a hint is not proof "the hint helped", and a later right answer is not "recovering" or "gaining confidence".
 - Is honest but kind. Effort and strategy matter more than raw score. A hard session with real progress is a good session.
 - Gives one concrete thing to work on, not a list.
@@ -46,6 +49,17 @@ The card:
 - Speaks to the learner as "you". Avoid jargon like "BKT", "mastery probability" or "Elo".
 
 The memory note is read by the tutor, question author and planner, not the learner. Write one only for a pattern likely to matter next time (e.g. "rushes and guesses after two errors", "strong on graph traversal, shaky on recursion base cases"). Otherwise return null. Do not repeat notes that are already in memory.`;
+
+/** One answer, in session order. */
+export interface CoachAnswer {
+  concept: string;
+  correct: boolean;
+  hints: number;
+  /** Answered in under 4 seconds. */
+  fast: boolean;
+  /** Self-rated confidence 1–5, or null when not rated. */
+  confidence: number | null;
+}
 
 export type CalibrationLabel = 'well_calibrated' | 'overconfident' | 'underconfident' | 'insufficient_data' | 'unknown';
 
@@ -57,6 +71,8 @@ export interface CoachEvidence {
   minutes: number;
   /** ✓ / ✗ per answer, in order. */
   sequence: string;
+  /** Every answer, in order: the Coach combines details (right and fast, right without a hint) only from these. */
+  answers: CoachAnswer[];
   concepts: Array<{
     name: string;
     n: number;
@@ -82,9 +98,16 @@ export function coachPrompt(e: CoachEvidence): string {
   const conceptLines = e.concepts
     .map((c) => `- ${c.name}: ${c.correct}/${c.n} correct, hints ${c.hints}, estimated knowledge ${pct(c.before)} → ${pct(c.after)}${c.mistakes.length ? `; mistakes: ${c.mistakes.join('; ')}` : ''}`)
     .join('\n');
+  const answerLines = e.answers
+    .map(
+      (a, i) =>
+        `${i + 1}. ${a.concept}: ${a.correct ? 'right' : 'wrong'}, ${a.hints ? `${a.hints} hint${a.hints > 1 ? 's' : ''}` : 'no hints'}, ${a.fast ? 'very fast (<4s)' : 'not fast'}, ${a.confidence == null ? 'confidence not rated' : `confidence ${a.confidence}/5`}`,
+    )
+    .join('\n');
   return [
     e.goal ? `Learner goal: ${e.goal}` : '',
     `Session: ${e.answered} answered, ${e.correct} correct, ${e.minutes} min. Sequence: ${e.sequence}`,
+    `Answers in order:\n${answerLines}`,
     `Per concept:\n${conceptLines}`,
     `Confidence: ${e.confidence.rated} rated; ${e.confidence.certainWrong} "certain" but wrong; ${e.confidence.unsureRight} unsure but right; calibration ${e.confidence.label}`,
     `Very fast answers (<4s): ${e.fastAnswers} · tutor messages: ${e.tutorMessages}`,
@@ -129,6 +152,32 @@ function facts(e: CoachEvidence) {
     add(c.n - c.correct, c.n);
     add(c.n, e.answered);
   }
+  // Combined counts read off the answer list, only in the shapes a card uses:
+  // right or wrong within a group ("2 of the 3 fast answers were right",
+  // "4 of 5 right without a hint"), how the right or wrong answers split
+  // ("3 of your 4 right answers were fast"), and a group's share of the
+  // session ("6 of 9 without hints"). Every pair of groups would be looser:
+  // "8 of 9 right" would pass whenever 8 of 9 answers were not fast.
+  type Group = (a: CoachAnswer) => boolean;
+  const traits: Group[] = [(a) => a.fast, (a) => a.hints > 0, (a) => a.hints === 0];
+  const groups: Group[] = [
+    ...traits,
+    ...e.concepts.flatMap((c): Group[] => [
+      (a) => a.concept === c.name && a.hints === 0,
+      (a) => a.concept === c.name && a.hints > 0,
+      (a) => a.concept === c.name && a.fast,
+    ]),
+  ];
+  const count = (f: Group) => e.answers.filter(f).length;
+  for (const g of groups) {
+    add(count((a) => g(a) && a.correct), count(g));
+    add(count((a) => g(a) && !a.correct), count(g));
+  }
+  for (const t of traits) {
+    add(count((a) => t(a) && a.correct), e.correct);
+    add(count((a) => t(a) && !a.correct), e.answered - e.correct);
+    add(count(t), e.answered);
+  }
   const percents = [
     e.answered ? e.correct / e.answered : null,
     ...e.concepts.flatMap((c) => [c.n ? c.correct / c.n : null, c.before, c.after]),
@@ -136,6 +185,48 @@ function facts(e: CoachEvidence) {
     .filter((x): x is number => x != null)
     .map((x) => x * 100);
   return { pairs, percents };
+}
+
+const NUMBER_WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const STREAK = /\b(\d+|two|three|four|five|six|seven|eight|nine|ten)\b((?:\s+[\w-]+){0,3}?)\s+(?:in a row|straight|consecutive(?:ly)?|back[- ]to[- ]back)\b/gi;
+
+/** Longest run of right (or wrong) answers in the session. */
+function longestRun(e: CoachEvidence, correct: boolean): number {
+  let best = 0;
+  let run = 0;
+  for (const a of e.answers) {
+    run = a.correct === correct ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  return best;
+}
+
+/**
+ * Where the answer list disagrees with the totals beside it (empty = consistent).
+ * The evidence builder derives both from the same rows; fixtures are written by
+ * hand, so the eval checks them with this before running.
+ */
+export function evidenceMismatches(e: CoachEvidence): string[] {
+  const errs: string[] = [];
+  const a = e.answers;
+  const expect = (what: string, got: unknown, want: unknown) => got !== want && errs.push(`${what}: answers give ${got}, totals say ${want}`);
+  expect('answered', a.length, e.answered);
+  expect('correct', a.filter((x) => x.correct).length, e.correct);
+  expect('sequence', a.map((x) => (x.correct ? '✓' : '✗')).join(''), e.sequence);
+  expect('fast answers', a.filter((x) => x.fast).length, e.fastAnswers);
+  const rated = a.filter((x) => x.confidence != null);
+  expect('rated', rated.length, e.confidence.rated);
+  expect('certain but wrong', rated.filter((x) => x.confidence! >= 4 && !x.correct).length, e.confidence.certainWrong);
+  expect('unsure but right', rated.filter((x) => x.confidence! <= 2 && x.correct).length, e.confidence.unsureRight);
+  for (const c of e.concepts) {
+    const mine = a.filter((x) => x.concept === c.name);
+    expect(`${c.name} answered`, mine.length, c.n);
+    expect(`${c.name} correct`, mine.filter((x) => x.correct).length, c.correct);
+    expect(`${c.name} hints`, mine.reduce((n, x) => n + x.hints, 0), c.hints);
+  }
+  const unknown = a.filter((x) => !e.concepts.some((c) => c.name === x.concept));
+  if (unknown.length) errs.push(`answers name concepts not in the totals: ${[...new Set(unknown.map((x) => x.concept))].join(', ')}`);
+  return errs;
 }
 
 /** Problems with a card, judged only against the evidence. Empty = fine. */
@@ -160,6 +251,13 @@ export function checkReflection(r: Reflection, e: CoachEvidence): string[] {
     for (const m of text.matchAll(/\b(\d{1,3})\s?%/g)) {
       const v = Number(m[1]);
       if (!percents.some((p) => Math.abs(p - v) <= 1)) errs.push(`${field} quotes ${v}%, which matches nothing in the session evidence`);
+    }
+    for (const m of text.matchAll(STREAK)) {
+      const n = Number(m[1]) || NUMBER_WORDS[m[1]!.toLowerCase()]!;
+      const around = `${text.slice(Math.max(0, m.index - 30), m.index)} ${m[2] ?? ''}`;
+      const wrong = /\b(wrong|missed|miss|incorrect|errors?|mistakes?|slips?)\b/i.test(around);
+      const longest = longestRun(e, !wrong);
+      if (n > longest) errs.push(`${field} says "${m[0].trim()}", but the longest run of ${wrong ? 'wrong' : 'right'} answers was ${longest}`);
     }
     if (field !== 'headline' && field !== 'wentWell') continue;
     for (const m of text.matchAll(/\b(\d+)\s*(?:minutes?|mins?)\b/gi)) {

@@ -16,6 +16,8 @@ import { withAgentRun } from './runtime';
 
 /** Sessions shorter than this get no reflection (too little evidence). */
 export const MIN_ANSWERS_FOR_REFLECTION = 3;
+/** Answers quicker than this count as very fast. */
+const FAST_MS = 4_000;
 
 export { COACH_SYSTEM, Reflection } from './coach-reflect';
 
@@ -75,6 +77,7 @@ export async function reflectOnSession({ sessionId }: { sessionId: string }) {
     correct: summary.correct ?? rows.filter((r) => r.correct).length,
     minutes: summary.minutes ?? 0,
     sequence,
+    answers: rows.map((r) => ({ concept: r.name, correct: r.correct, hints: r.hintsUsed, fast: r.latencyMs < FAST_MS, confidence: r.confidence })),
     concepts: [...perConcept.values()].map((c) => ({ name: c.name, n: c.n, correct: c.correct, hints: c.hints, before: c.first, after: c.last, mistakes: c.mistakes })),
     confidence: {
       rated: rated.length,
@@ -82,7 +85,7 @@ export async function reflectOnSession({ sessionId }: { sessionId: string }) {
       unsureRight: rated.filter((r) => r.confidence! <= 2 && r.correct).length,
       label: cal?.label ?? 'unknown',
     },
-    fastAnswers: rows.filter((r) => r.latencyMs < 4_000).length,
+    fastAnswers: rows.filter((r) => r.latencyMs < FAST_MS).length,
     tutorMessages: tutor?.n ?? 0,
     planHeadline: session.plan?.headline ?? null,
     memory: memory.map((m) => ({ source: m.source, note: m.note })),

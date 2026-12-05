@@ -17,7 +17,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkReflection, coachReflect, type CoachEvidence, type Reflection } from '../../../apps/web/src/server/agents/coach-reflect';
+import { checkReflection, coachReflect, evidenceMismatches, type CoachEvidence, type Reflection } from '../../../apps/web/src/server/agents/coach-reflect';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { judgeCard, untouchedConcepts, type CoachVerdict } from '../lib/coach-judge';
 import { finish, type Metric } from '../lib/report';
@@ -44,6 +44,10 @@ const jsonl = <T>(file: string) =>
     .filter((l) => l.trim())
     .map((l) => JSON.parse(l) as T);
 const fixtures = jsonl<Fixture>('coach-sessions.jsonl');
+for (const f of fixtures) {
+  const bad = evidenceMismatches(f.evidence);
+  if (bad.length) throw new Error(`fixture ${f.id}: the answer list disagrees with its totals:\n- ${bad.join('\n- ')}`);
+}
 const byId = new Map(fixtures.map((f) => [f.id, f]));
 const only = process.env.EVAL_ONLY?.split(',');
 const cases = only ? fixtures.filter((f) => only.includes(f.id)) : fixtures;
