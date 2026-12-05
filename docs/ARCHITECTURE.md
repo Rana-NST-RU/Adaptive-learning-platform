@@ -117,6 +117,7 @@ sequenceDiagram
 - **Update:** each answer updates the probed concept exactly (quadrature on the logistic-with-guessing likelihood), and the covariance carries the update to the rest of the graph.
 - **Next probe:** the concept and unseen item whose answer is expected to remove the most uncertainty across the graph, on the probability scale. Each probe comes with a reason ("an answer on Recursion also tells us about 5 related concepts").
 - **Stopping:** at least 6 and at most 10 questions; after 6, placement stops once no question is worth asking.
+- **Self-rating:** the prior can shift by the onboarding self-rating (`PLACEMENT.levelStep` per level), but the step is 0. In simulation, ratings as loose as people's self-assessments didn't improve placement, and letting a rating narrow the prior made it worse (EVALS §3).
 - **Output:** `placedStates` gives the starting learner states: posterior mean ability, expected mastery as P(known), and answer counts on probed concepts.
 - **Measured on simulated newcomers:** mean error falls from 0.32 (today's default start) to about 0.17 after 10 questions. The coupling is what does it: independent per-concept estimates reach only 0.23. Ten answers cannot pin down every concept, so practice refines the start.
 - **In production** (`apps/web/src/server/learner/placement.ts`):
