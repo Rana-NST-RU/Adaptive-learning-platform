@@ -54,6 +54,14 @@ export const PLACEMENT = {
   conceptSd: 0.8,
   /** P(wrong) even when the learner knows the concept well. */
   slip: 0.05,
+  /**
+   * Self-rating (1 new … 5 expert) shifts the general level by levelStep
+   * logits per level away from 3. It shifts the mean only and leaves the
+   * spread alone: a five-point rating is too loose a reading to make the
+   * belief more certain (narrowing it made placement stop early and answers
+   * move it less; EVALS §3, Step 31).
+   */
+  levelStep: 0,
   minQuestions: 6,
   maxQuestions: 10,
   /** After the minimum, stop once the best question would remove less than this much variance (probability scale, summed). */
@@ -97,9 +105,16 @@ export interface PlacementEstimate {
 const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
 const opt = (o?: PlacementOptions) => ({ ...PLACEMENT, ...o });
 
-/** Graph-built prior over every concept's ability. */
-export function placementPrior(nodes: ConceptNode[], o?: PlacementOptions): PlacementBelief {
+/** Mean of the general level after the self-rating (rootMean without one). */
+export function generalLevelMean(o?: PlacementOptions, selfRatedLevel?: number | null): number {
   const p = opt(o);
+  if (selfRatedLevel == null) return p.rootMean;
+  return p.rootMean + p.levelStep * (Math.min(5, Math.max(1, selfRatedLevel)) - 3);
+}
+
+/** Graph-built prior over every concept's ability, shifted by the self-rating when one is given. */
+export function placementPrior(nodes: ConceptNode[], o?: PlacementOptions, selfRatedLevel?: number | null): PlacementBelief {
+  const p = { ...opt(o), rootMean: generalLevelMean(o, selfRatedLevel) };
   const ids = topoSort(nodes);
   const index = new Map(ids.map((id, i) => [id, i]));
   const byId = new Map(nodes.map((n) => [n.id, n]));

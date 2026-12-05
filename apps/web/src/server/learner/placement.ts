@@ -41,7 +41,10 @@ export const PLACEMENT_MIN_CONCEPTS = 3;
 export function initialPlacement(selfRatedLevel: number, nodes: ConceptNode[], now = new Date()): PlacementRecord {
   if (selfRatedLevel < PLACEMENT_MIN_LEVEL) return { status: 'skipped', belief: null, reason: 'new_to_topic' };
   if (nodes.length < PLACEMENT_MIN_CONCEPTS) return { status: 'skipped', belief: null, reason: 'small_course' };
-  return { status: 'active', belief: placementPrior(nodes), startedAt: now.toISOString() };
+  // The rating is passed through, but PLACEMENT.levelStep is 0: in simulation a
+  // rating as loose as people's self-assessments didn't improve placement
+  // (eval:placement, self-rating table). Refit it on real placement answers.
+  return { status: 'active', belief: placementPrior(nodes, undefined, selfRatedLevel), startedAt: now.toISOString() };
 }
 
 const thisEnrolment = (userId: string, courseId: string) =>

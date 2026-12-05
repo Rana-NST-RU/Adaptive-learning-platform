@@ -18,10 +18,13 @@
 //   free-text    the engine's strategy on short-answer items (guessing ≈ 5%,
 //                graded by the Grader): report only, to show what guessing costs
 // plus "no placement": the default starting state every learner gets today.
+// A self-rating study (Step 31) reports whether shifting the prior by the
+// onboarding self-rating helps, across rating–skill correlations.
 // Run on the 12-concept seed course and on a seeded 30-concept graph.
 //
 //   npm run eval:placement      (EVAL_SIM_LEARNERS=500 EVAL_SIM_SEED=2026 to vary;
-//                                EVAL_PLACEMENT_PRIOR='{"rootMean":0}' to try another prior)
+//                                EVAL_PLACEMENT_PRIOR='{"rootMean":0}' to try another prior;
+//                                EVAL_PLACEMENT_LEVEL_STEP=0.25 for another self-rating shift)
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
@@ -216,9 +219,82 @@ const neededLabel = (xs: number[]) => {
   return Number.isFinite(m) ? String(m) : `> ${HORIZON}`;
 };
 
+// ── Self-rating (Step 31) ─────────────────────────────────────────────────
+// Newcomers rate themselves 1–5 at onboarding. A rating is a noisy reading of
+// their general level: latent = ρ·z(general level) + √(1−ρ²)·noise, cut into
+// levels at fixed population shares. Learners rating 1 skip placement in
+// production, so the comparison covers those rating 2–5. ρ ≈ 0.3–0.4 is what
+// studies of self-assessment report; ρ = 0 checks the harm when ratings carry
+// nothing.
+const RATING_SHARES = [0.2, 0.3, 0.25, 0.17, 0.08];
+const RHOS = [0, 0.2, 0.35, 0.5, 0.8];
+
+function selfRatings(learners: Newcomer[], rho: number, r: Rng): number[] {
+  const general = learners.map((l) => mean(Object.values(l.initial)));
+  const mu = mean(general);
+  const sd = Math.sqrt(mean(general.map((x) => (x - mu) ** 2)));
+  const latent = general.map((x) => rho * ((x - mu) / sd) + Math.sqrt(1 - rho * rho) * r.normal(0, 1));
+  const order = latent.map((x, i) => [x, i] as const).sort((a, b) => a[0] - b[0]);
+  const level = new Array<number>(learners.length);
+  let k = 0;
+  RATING_SHARES.forEach((share, li) => {
+    const end = li === RATING_SHARES.length - 1 ? order.length : Math.round(k + share * order.length);
+    for (; k < end; k++) level[order[k]![1]] = li + 1;
+  });
+  return level;
+}
+
+/** Placement error at the start and at the stopping rule for learners rating 2–5, with and without the rating in the prior. */
+function ratingStudy(nodes: ConceptNode[], seedOffset: number, o: PlacementOptions) {
+  const bank = makeBank(nodes, rng(SEED + seedOffset + 1));
+  const learners = Array.from({ length: LEARNERS }, (_, id) => makeNewcomer(id, nodes, SEED * 1000 + seedOffset + id));
+  const opts = { ...PRIOR, ...o };
+  return RHOS.map((rho) => {
+    const levels = selfRatings(learners, rho, rng(SEED + seedOffset + 3 + Math.round(rho * 100)));
+    const out = { rho, n: 0, base0: [] as number[], rated0: [] as number[], baseStop: [] as number[], ratedStop: [] as number[], baseAsked: [] as number[], ratedAsked: [] as number[], base10: [] as number[], rated10: [] as number[] };
+    learners.forEach((l, id) => {
+      if (levels[id]! < 2) return;
+      out.n++;
+      for (const rated of [false, true]) {
+        const r = rng(SEED * 7 + seedOffset + id);
+        let b = placementPrior(nodes, opts, rated ? levels[id] : null);
+        (rated ? out.rated0 : out.base0).push(errorOf(b, l).mae);
+        let stopped: PlacementBelief | null = null;
+        for (let k = 0; k < PLACEMENT.maxQuestions; k++) {
+          if (!stopped && nextProbe(b, bank, nodes, opts) === null) stopped = b;
+          const probe = nextProbe(b, bank, nodes, { ...opts, minQuestions: Infinity, maxQuestions: Infinity });
+          if (!probe) break;
+          b = placementUpdate(b, probe.item, answers(l, probe.item as SimItem, r), opts);
+        }
+        stopped ??= b;
+        (rated ? out.ratedStop : out.baseStop).push(errorOf(stopped, l).mae);
+        (rated ? out.ratedAsked : out.baseAsked).push(stopped.answers.length);
+        (rated ? out.rated10 : out.base10).push(errorOf(b, l).mae);
+      }
+    });
+    return {
+      rho: out.rho,
+      n: out.n,
+      base0: mean(out.base0),
+      rated0: mean(out.rated0),
+      baseStop: mean(out.baseStop),
+      ratedStop: mean(out.ratedStop),
+      baseAsked: mean(out.baseAsked),
+      ratedAsked: mean(out.ratedAsked),
+      base10: mean(out.base10),
+      rated10: mean(out.rated10),
+    };
+  });
+}
+
+/** The candidate shift the study reports (production keeps PLACEMENT.levelStep, 0 since Step 31). */
+const RATING_STEP = Number(process.env.EVAL_PLACEMENT_LEVEL_STEP ?? 0.5);
+
 const startedAt = new Date().toISOString();
 const seed = runGraph(DSA_CONCEPTS.map((c, i) => ({ id: c.slug, name: c.name, prerequisites: c.prerequisites, order: i })), 0);
 const big = runGraph(syntheticGraph(30, 6, rng(SEED + 77)), 500);
+const rating = ratingStudy(DSA_CONCEPTS.map((c, i) => ({ id: c.slug, name: c.name, prerequisites: c.prerequisites, order: i })), 0, { levelStep: RATING_STEP });
+const typical = rating.find((x) => x.rho === 0.35)!;
 const g = seed.graph;
 /** Floors below the worst of seeds 2026, 7 and 99 (set in Step 27). */
 const GATES = { err12: 0.19, err30: 0.19, within12: 0.6, auc: 0.82 };
@@ -240,6 +316,12 @@ const metrics: Metric[] = [
   { name: 'Graph coupling: error after 10, graph − independent, 30 concepts', value: at(G, 10) - at(big.independent, 10), threshold: ['<=', -0.04], format: 'num' },
   { name: 'Probe choice: error after 10, graph − best of sweep/random, 30 concepts', value: at(G, 10) - bestRival(big, 10), threshold: ['<=', 0.01], format: 'num' },
   { name: 'Error after 10 free-text questions, 12 concepts', value: at(seed['free-text'], 10), format: 'num', note: 'report: what guessing costs' },
+  {
+    name: `Self-rating in the prior (levelStep ${RATING_STEP}): error at the stopping rule, with − without, ratings correlating 0.35 with skill`,
+    value: typical.ratedStop - typical.baseStop,
+    format: 'num',
+    note: 'report: production keeps levelStep 0; see the self-rating table',
+  },
 ];
 
 const curveTable = (title: string, res: Record<Strategy, Run>) => ({
@@ -270,6 +352,18 @@ finish({
     archetypeTable('Graph strategy by archetype, 12 concepts', g),
     archetypeTable('Graph strategy by archetype, 30 concepts', G),
     {
+      title: `Self-rating shifting the prior by ${RATING_STEP} logits per level (12 concepts; learners rating 2–5, who are placed)`,
+      header: ['Rating–skill correlation ρ', 'Learners', 'Error at start (without → with)', 'Error at the stopping rule', 'Questions asked', 'Error after 10'],
+      rows: rating.map((x) => [
+        x.rho,
+        x.n,
+        `${fmt(x.base0)} → ${fmt(x.rated0)}`,
+        `${fmt(x.baseStop)} → ${fmt(x.ratedStop)}`,
+        `${fmt(x.baseAsked, 'num')} → ${fmt(x.ratedAsked, 'num')}`,
+        `${fmt(x.base10)} → ${fmt(x.rated10)}`,
+      ]),
+    },
+    {
       title: 'Stopping rule (graph strategy)',
       header: ['Graph', 'Questions asked (mean)', 'Stopped before the cap', 'Error at stop', 'Concepts within ±0.15 at stop'],
       rows: [
@@ -284,5 +378,6 @@ finish({
     'The prior (root mean, depth step, spreads) was chosen on these simulated learners, whose novice and intermediate archetypes are themselves depth-structured; the uneven archetype is not, and is reported separately. Refit the prior on real placement answers before trusting the absolute numbers.',
     'The 30-concept graph is synthetic (seeded, 6 layers, 1–2 prerequisites per concept): it checks that question counts grow slowly with course size, not any real course.',
     'The simulator is a model of learners, not learners: use it to compare strategies, then confirm on real placement data (EVALS §8).',
+    'Self-ratings are simulated as ρ·z(general level) + noise, cut at shares 20/30/25/17/8% for levels 1–5. Studies of self-assessment put ρ around 0.3–0.4; the real value is unknown until placement answers and ratings can be compared.',
   ],
 });

@@ -25,6 +25,18 @@ const items: ItemSummary[] = nodes.flatMap((n) =>
 const item = (id: string) => items.find((i) => i.id === id)!;
 
 describe('placement prior', () => {
+  it('ignores the self-rating by default, and with a level step shifts every mean without changing the spread', () => {
+    const plain = placementPrior(nodes);
+    expect(placementPrior(nodes, undefined, 5)).toEqual(plain);
+    const high = placementPrior(nodes, { levelStep: 0.5 }, 5);
+    const low = placementPrior(nodes, { levelStep: 0.5 }, 2);
+    high.mean.forEach((m, i) => expect(m - plain.mean[i]!).toBeCloseTo(1));
+    low.mean.forEach((m, i) => expect(m - plain.mean[i]!).toBeCloseTo(-0.5));
+    expect(high.cov).toEqual(plain.cov);
+    expect(placementPrior(nodes, { levelStep: 0.5 }, 3)).toEqual(plain);
+    expect(placementPrior(nodes, { levelStep: 0.5 }, 9).mean[0]).toBeCloseTo(plain.mean[0]! + 1);
+  });
+
   it('starts deeper concepts lower and couples a chain more than separate roots', () => {
     const b = placementPrior(nodes);
     const e = placementEstimates(b);
