@@ -1,0 +1,114 @@
+# PROJECT_MAP: where things are
+
+An index of the repo, so you can go straight to the right file. It doesn't explain the design: see `docs/ARCHITECTURE.md` for that, and `docs/EVALS.md` for how each part is measured.
+
+npm workspaces monorepo: `packages/engine`, `apps/web`, `evals`.
+
+## packages/engine: deterministic learner model (pure TypeScript, no I/O)
+| File | What |
+|---|---|
+| `src/index.ts` | Public exports |
+| `src/types.ts` | `ConceptState`, `ConceptNode`, `ItemSummary`, … |
+| `src/update.ts` | `applyAttempt`, `newConceptState`: one answer → new state |
+| `src/bkt.ts` | Graph-aware BKT, `guessFor` |
+| `src/elo.ts` | Learning-aware Elo/IRT (velocity, residual gate), `authoredDifficultyToLogit` |
+| `src/calibration.ts` | Per-course learning step, calibrated online |
+| `src/memory.ts` | FSRS-6 recall and stability |
+| `src/affect.ts` | Affect detection (flow, frustrated, bored, disengaged) |
+| `src/zpd.ts` | Target difficulty control |
+| `src/policy.ts` | Next action: practise, review, lesson, break; `effectiveMastery`, `MASTERY_THRESHOLD` |
+| `src/ux.ts` | Adaptive UX policy: mode, hints, timer, confidence prompt, density |
+| `src/graph.ts` | `topoSort`, frontier, prerequisites |
+| `src/placement.ts` | Graph-aware placement: `PLACEMENT`, `placementPrior`, `placementUpdate`, `nextProbe`, `placedStates` |
+| `test/*.test.ts` | Unit tests (vitest) |
+
+Build with `npm run build -w @alp/engine` before running evals, which read `dist/`.
+
+## apps/web: Next.js 16 app (UI, API, agents)
+Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `node_modules/next/dist/docs/`.
+
+### UI (`src/app`, `src/components`)
+| Route | Page / component |
+|---|---|
+| `/`, `/login`, `/register` | `app/page.tsx`, `components/AuthForm.tsx` |
+| `/onboarding` | `components/Onboarding.tsx`: goal, interests, self-rated level, course pick or build |
+| `/learn` | Dashboard; `components/DashboardActions.tsx` |
+| `/learn/session/[id]` | `components/PracticeSession.tsx`: placement, questions, hints, feedback, modes, plan banner, end card |
+| `/learn/insights` | Knowledge map: `components/KnowledgeMap.tsx` |
+| `/courses/new`, `/courses/[id]/building` | `components/CourseBuilder.tsx`, `components/BuildProgress.tsx` |
+| Tutor and Coach UI | `components/TutorPanel.tsx`, `components/ReflectionCard.tsx` |
+| Client helpers | `lib/api.ts` (fetch wrapper), `lib/md.tsx` (inline markdown), `lib/placement-copy.ts` |
+
+### API (`src/app/api/**/route.ts`)
+| Area | Routes |
+|---|---|
+| auth | `auth/register`, `auth/login`, `auth/logout` |
+| courses | `courses`, `courses/[id]`, `courses/[id]/enroll`, `courses/build` |
+| sessions | `sessions` (start), `sessions/[id]/next`, `/answer`, `/hint`, `/end`, `/placement` (stop), `/reflection`, `/tutor` (streaming) |
+| other | `learner/overview`, `profile` |
+
+Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`).
+
+### Server (`src/server`)
+| Path | What |
+|---|---|
+| `db/schema.ts` | Drizzle schema: users (with `role`), learner_profiles, courses, concepts, concept_edges, items, enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
+| `db/index.ts` | `db` client |
+| `db/seed/` | DSA seed course (`dsa.ts` data, `load.ts` loader) |
+| `learner/service.ts` | **Core learner flow:** `enroll`, `startSession`, `nextStep`, `submitAnswer`, `getHint`, `stopPlacement`, end session |
+| `learner/placement.ts` | Placement in production (initial record, probe, save answer, finish) |
+| `learner/repo.ts` | Load and save states, graph, item summaries, `priorFor` |
+| `learner/memory.ts` | Long-term learner memory notes |
+| `learner/visibility.ts` | Which courses a learner may see (seed, teacher and their own agent-built ones) |
+| `conductor/index.ts` | Non-LLM orchestrator: events → deduplicated jobs → agent handlers |
+| `agents/runtime.ts` | `withAgentRun`: tracing, budgets |
+| `agents/llm.ts` | `structured()` calls, agent resolution |
+| `agents/providers/` | Provider registry: Groq (preferred) and Anthropic |
+| `agents/register.ts` | Wires agents into the Conductor's job queue; registers nothing without an LLM key |
+| `agents/architect/` | Curriculum Architect (+ `rules.ts` graph checks) |
+| `agents/librarian.ts`, `agents/websearch.ts` | Source material, Tavily web search |
+| `agents/items/` | Item Author, Verifier, refill `pipeline.ts`, `rules.ts` |
+| `agents/tutor/` | Tutor: `respond.ts` (prompt and tools, no DB), `leak.ts` guard, `tutor.ts` (DB wrapper) |
+| `agents/grader.ts`, `diagnose.ts`, `diagnostician.ts` | Free-text grading; misconception memory notes |
+| `agents/director/` | Learning Director: `decide.ts` (core), `rules.ts` (plan rules), `director.ts` |
+| `agents/coach-reflect.ts`, `coach.ts` | Coach: core with fact checks and fallback; DB wrapper that builds the evidence |
+| `rag/` | `parse`, `chunk`, `embed` (optional Voyage), `retrieve` (coverage-ranked full text, optional hybrid) |
+| `courses/request.ts` | `requestCourse` (course build entry point) |
+
+The agent pattern: the core takes plain data, has no DB access and is the part the evals run. A thin wrapper loads from the database and stores the result.
+
+### Database and scripts
+- Migrations: `apps/web/drizzle/` (latest `0004_placement.sql`). Create one with `npm run db:generate -w @alp/web`.
+- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`.
+
+### Tests
+- Unit: `src/**/*.test.ts` (vitest, `npm test`).
+- Integration: `apps/web/test/integration/` (`npm run test:integration`).
+  - Each run gets a throwaway database (`test/throwaway-db.ts`, `global-setup.ts`).
+  - Agents run against a fake Claude over HTTP (`fake-claude.ts`, `agent-harness.ts`).
+  - Learner and course fixtures are in `helpers.ts`.
+
+## evals: measurement (see docs/EVALS.md)
+| Path | Suite |
+|---|---|
+| `src/sim/learner.ts`, `src/sim/run.ts` | `eval:sim`: simulated-learner study (policies, calibration) |
+| `src/sim/placement.ts` | `eval:placement`: placement efficiency and the self-rating study |
+| `src/guards/run.ts` | `eval:guards`: leak guard and plan-rule goldens |
+| `src/rag/run.ts` | `eval:rag`: retrieval on labelled queries (needs local Postgres) |
+| `src/llm/{verifier,director,tutor,coach,grader,diagnosis}.ts` | LLM suites (`eval:llm`), quota- and budget-capped |
+| `src/lib/` | `budget.ts` (spend, provider, `evalRun`), `report.ts` (gates and targets → `reports/`), `stats.ts`, judges |
+| `goldens/*.jsonl` | Labelled fixtures for every suite |
+| `reports/` | Latest outputs (git-ignored) |
+
+## CI and config
+- `.github/workflows/ci.yml`: typecheck, unit, integration and free evals. `evals-llm.yml`: LLM suites (needs a key secret).
+- Env: the repo-root `.env` (provider keys) and `apps/web/.env.local` (`DATABASE_URL`, `AUTH_SECRET`). Both git-ignored; `.env.example` lists the variables.
+
+## Docs
+- `docs/ARCHITECTURE.md`: design.
+- `docs/EVALS.md`: measurement and all results.
+- `docs/RESEARCH.md`: options and sources.
+- `TASKS.md`: roadmap.
+- `CONVENTIONS.md`: rules.
+- `HANDOFF.md` (git-ignored): current state.
+- `Ranajeet.md` (git-ignored): full diary.

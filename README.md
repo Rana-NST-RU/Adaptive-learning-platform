@@ -9,6 +9,9 @@ An adaptive learning platform where a **deterministic learner model** tracks wha
 - [Architecture](docs/ARCHITECTURE.md): agent team, agent flows, RAG pipeline, learner model, data model
 - [Evals](docs/EVALS.md): how we measure the engine, the agents, retrieval, and learning outcomes
 - [Research & comparative study](docs/RESEARCH.md): options considered, decisions, sources
+- [Project map](PROJECT_MAP.md): where everything is
+- [Conventions](CONVENTIONS.md): coding, testing and agent-working rules
+- [Tasks](TASKS.md): roadmap and open issues
 
 ## At a glance
 

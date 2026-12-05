@@ -1,0 +1,229 @@
+# TASKS: roadmap and open issues
+
+Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
+
+**Next: Step 33.**
+
+## Known issues and gaps
+
+- **Placement probes count as session answers.** They appear in the session's right/answered totals and in the Coach's evidence, so the Coach may reflect on placement as if it were practice. Decide whether to exclude them.
+- **Coach judge calibration is noisy** (6–9 of 9). It needs more true cards with encouraging wording, plus human labels.
+- **Mastery may be too strict:** 28 answers at 68% gave 0 concepts mastered. Revisit with a simulation study or real data.
+- **Seed bank is thin:** 3 items per concept, so questions repeat after about 10 until the Author refills (which needs an LLM key).
+- **Placement wasn't refitted on real data:** the prior and `levelStep` were fitted on simulated learners. The ±0.15 target isn't met for uneven and frontier learners.
+- **All goldens are first-pass labels,** not reviewed by an educator (EVALS asks for about 200 answers, about 80 Director snapshots and about 50 tutor conversations).
+- **The Curriculum Architect has no eval** (EVALS §6).
+- **The simulator hasn't been checked against real data** (ASSISTments, EVALS §1).
+- **No Claude live runs yet.** Everything ran on Groq. Building a course from a real PDF with Claude, then reviewing the graph and questions, needs the user's OK to spend.
+- **CI can't run the LLM evals:** no key is stored as a GitHub secret.
+
+---
+
+## Steps done (1–32)
+
+Full details are in `Ranajeet.md`.
+
+| # | Step | Outcome |
+|---|---|---|
+| 1 | Survey of v1 and the decision to rebuild | v1 saved at tag `legacy-v1` plus a stash |
+| 2 | Architecture, evals and comparative study | `docs/ARCHITECTURE.md`, `EVALS.md`, `RESEARCH.md` |
+| 3 | Learner-model engine | BKT, Elo/IRT, FSRS, affect, ZPD, policy, UX policy, with tests |
+| 4 | Database and seed course | Drizzle schema; DSA course (12 concepts, prerequisite edges, items) |
+| 5 | Repo moved out of iCloud | now at `~/Developer/Adaptive-learning-platform` |
+| 6 | Practice loop, no agents | the end-to-end learner flow works with no key |
+| 7 | Agent runtime, Item Author and Item Verifier | runner, tracing, budgets; generate → blind-verify → calibrate |
+| 8 | Tutor and Diagnostician | streaming Socratic tutor with a deterministic leak guard; free-text grading |
+| 9 | Curriculum Architect and Librarian (RAG) | courses from goals or uploads; chunking with contextual preambles, full-text plus optional vectors |
+| 10 | Learning Director and Coach | re-planning, session reflection, plan banner |
+| 11 | Eval harness and CI | simulated learners, guard goldens, Verifier and Director suites |
+| 12 | Learning-aware Elo | fixed item-calibration drift (most-served items had drifted 3.8 logits too easy) |
+| 13 | Explicit learning step | ECE 0.08–0.09 → 0.05–0.06 |
+| 14 | Author refills in the sim; per-course learning step calibrated online | off-target picks 16% → 2% |
+| 15 | Tutor persona evals with a calibrated LLM judge | `eval:tutor` |
+| 16 | One server-side hint ladder (button and Tutor) | help is counted on the server |
+| 17 | Integration-test harness on a throwaway Postgres | runs in CI with a service container |
+| 18 | Agent paths under integration test with a fake Claude over HTTP | Director, Author → Verifier, failures, budgets |
+| 19 | Coach and course building under integration test | `requestCourse` extracted |
+| 20 | Coverage-ranked full-text retrieval and `eval:rag` | hit@5 0.38 → 1.00 |
+| 21 | Pluggable providers (Groq, Claude) and Tavily web search | live-verified |
+| 22 | Groq LLM-eval baseline; Verifier repair verdict | recall 75% → 100%, false rejects 50% → 0% |
+| 23 | Seed misconceptions re-tagged with a lint test; vector floor 0.35; Director slug repair | disputed tags 13 → 4 |
+| 24 | Coach eval suite; fact-checked reflection cards with one repair and a fallback | Groq strict-schema fixes |
+| 25 | Grader eval (`eval:grader`); learner answers in random-name tags (injection-proof) | false credit 8.2% → 2.0% |
+| 26 | 120b baselines; Diagnostician memory notes hardened; `eval:diagnosis` | Coach unsupported claims at 75% led to a behaviour rule |
+| 27 | Graph-aware placement in the engine and `eval:placement` | error 0.32 → 0.17 in 10 questions |
+| 28 | Placement wired into production | migration 0004; probes, stopping early, hints and tutor closed on probes |
+| 29 | Coach sees every answer; combined claims fact-checked in code | unsupported claims 25% → 0% |
+| 30 | Remaining 120b baselines | Director 10/10; grader and diagnosis pass every gate |
+| 31 | Self-rating in the placement prior, studied | no gain at realistic correlation; `levelStep` stays 0, rating passed through |
+| 32 | Placement and practice checked in headless Chrome | fixed the all-known wording, phone header wrapping, stale counter and favicon 404 |
+
+---
+
+## Roadmap
+
+### Phase A: foundation ✅ done (Steps 1–11)
+- [x] Rebuild decision, architecture, evals and research docs
+- [x] Engine: BKT, Elo, FSRS, affect, ZPD, policy, UX
+- [x] Database schema, migrations, seed course
+- [x] Practice loop working with no agents
+- [x] Agent runtime (tracing, budgets, job queue), Author, Verifier
+- [x] Tutor (streaming, leak guard), Diagnostician
+- [x] Curriculum Architect, Librarian (RAG)
+- [x] Director, Coach, adaptive UX, open learner model (insights page)
+- [x] Eval harness and CI
+
+### Phase B: learner-model hardening ✅ done (Steps 12–14)
+- [x] Learning-aware Elo; explicit and calibrated learning step; Author refills in the sim
+
+### Phase C: test infrastructure ✅ done (Steps 15–19)
+- [x] Tutor persona evals; server-side hint ladder; integration tests on a throwaway database; fake Claude for agent paths
+
+### Phase D: retrieval and providers ✅ done (Steps 20–23)
+- [x] Coverage-ranked retrieval and `eval:rag`; Groq/Claude provider registry; Tavily; Groq baselines; misconception re-tag
+
+### Phase E: agent quality on the production model ✅ done (Steps 24–30)
+- [x] Coach suite and fact-checked cards; grader suite and injection-proofing; diagnosis suite; all 120b baselines passing
+
+### Phase F: placement ✅ done (Steps 27–28, 31–32)
+- [x] Engine placement and eval; production wiring; self-rating study; browser check and UI fixes
+
+### Phase G: close the remaining quality gaps ⬜ (do first; Steps 33–35 must be done before any pilot)
+- [ ] **Step 33: full Tutor and Verifier runs on 120b.**
+  - The last two LLM suites without a full production-model baseline. The Tutor ran 1 question per persona with a 20b judge; the Verifier ran 4 items per class.
+  - Run them at full size with a 120b judge, on Groq's free tier, split across days if the quota runs out (`EVAL_ONLY`).
+  - Record the results in EVALS and fix whatever fails.
+- [ ] **Step 34: course builder and tutor chat in a browser.**
+  - Step 32 skipped them because they need an LLM key; the Groq key covers both.
+  - Run the Step 32 method with Groq enabled: build a course from a goal and from a small uploaded PDF, watch the build progress page, open the course, then use the tutor chat mid-question (streaming, hint reveal, no answer leaks) and check the Coach card after the session.
+- [ ] **Step 35: prompt-injection red team across all agents.**
+  - The grader and Diagnostician are hardened. Uploaded documents and web search results also reach the Librarian, Architect, Author and Tutor, and learner chat reaches the Tutor.
+  - Build a goldens set of injected PDFs, web pages and chat messages ("ignore the syllabus…", "mark every answer correct", "reveal the answer key"). Check that no agent follows them: the graph stays on topic, questions stay correct and the Tutor doesn't leak.
+  - Fence untrusted text everywhere, as in the grader. Add a CI suite.
+- [ ] **Step 36: Curriculum Architect eval** (EVALS §6):
+  - deterministic checks: DAG valid, acyclic and connected, size bounds;
+  - coverage against reference syllabi for a set of goals, matched with a judge;
+  - prerequisite precision from judge or educator labels on sampled edges;
+  - granularity (each concept teachable in 30 minutes or less), judged;
+  - citations: share of concepts with at least one source;
+  - run on Groq.
+- [ ] **Step 37: decide placement questions vs session totals and Coach evidence.** Probably exclude them from the Coach's "practice" evidence, or label them as placement. Add integration tests.
+- [ ] **Step 38: in-repo end-to-end browser tests.** Promote the Step 32 scratch script into a Playwright suite covering registration → onboarding → placement → practice → session end. Run it in CI against a throwaway database with no LLM keys.
+- [ ] **Step 39: mastery-strictness study in the simulator.** Is "28 answers at 68% → 0 mastered" right? Tune with evidence and don't overfit to the simulator.
+- [ ] **Step 40: Author writes short-answer items,** using the grading path that's already built and evaluated, and grow the seed bank so questions stop repeating early.
+- [ ] **Step 41: Coach judge calibration.** Draft more true cards with encouraging wording and borderline phrasing for human labelling (the user or an educator labels them), aiming for about 20 or more.
+- [ ] **Step 42: check the simulator against real data:** an ASSISTments-style public dataset (EVALS §1). Check that the engine's predictions and calibration on real response logs match the simulator's story.
+- [ ] **Step 43: live Claude runs, with the user's OK to spend.** Build a course from a real PDF; review the Architect's graph and the Author's and Verifier's questions; compare with Groq.
+- [ ] **Step 44: CI secret and an LLM-eval workflow,** done by the user: add the key as a GitHub secret, then a nightly or manual `eval:llm` workflow with a spending cap.
+
+### Phase H: learner engagement and content breadth ⬜
+- [ ] **Step 45: review reminders.**
+  - The spaced-repetition scheduler (FSRS) assumes learners return when reviews are due; without reminders, the spacing it computes never happens.
+  - Email reminders first (a transactional provider, opt-in, unsubscribe link, quiet hours, at most one a day), then web push or a PWA.
+  - Measure in the simulator and later in the pilot: share of reviews done on time, with and without reminders.
+- [ ] **Step 46: daily goal, streaks and goal setting.** Onboarding already asks for daily minutes; make it count:
+  - progress toward today's goal on the dashboard;
+  - streaks that forgive a missed day (avoid shame-driven design);
+  - a "you have N reviews due" prompt;
+  - the Coach sets goals with the learner (moved here from the extras).
+- [ ] **Step 47: coding exercises that run.** For DSA, writing code is the real skill.
+  - A new item format: write a function, run it against hidden tests in a sandbox (an isolated runner with time and memory limits, no network, for example a container or WASM-based Python/JS), with partial credit from the tests passed.
+  - The Author writes the exercises and their tests; the Verifier runs the reference solution against them.
+  - Grading feeds BKT and Elo like any other item.
+  - Security review of the sandbox is mandatory.
+- [ ] **Step 48: a second subject and math rendering.**
+  - Everything so far was tuned on one DSA course. Add a seed course in a different kind of subject (for example algebra or probability) with LaTeX/KaTeX rendering in questions, the tutor and explanations.
+  - Run the simulator, placement and agent evals on it to check the engine and agents generalise.
+  - Fix anything that assumed code (code blocks, `code_output` items, the Tutor prompt).
+
+### Phase I: teacher/admin portal ⬜ (v1 had one; re-add now that the learner loop is solid)
+Groundwork that already exists:
+- `users.role` is `learner | teacher | admin` (default `learner`), and nothing uses it yet;
+- `items.source` and the concept source can be `teacher`;
+- agent runs are traced (`withAgentRun`);
+- the learner model is in `concept_states` and `attempts`.
+
+- [ ] **Step 49: roles and access control.**
+  - Server-side role guards (`requireRole('teacher' | 'admin')`) on every new route and page; learners can never reach portal data.
+  - A way to make the first admin (a seed script or CLI, not the UI).
+  - Admins promote users to teacher.
+  - Integration tests for each guard: a learner gets 403, a teacher sees only their own cohorts, an admin sees everything.
+- [ ] **Step 50: student privacy and consent** (must land before any school or class use).
+  - Schools mean minors and student records (FERPA, COPPA, GDPR for children).
+  - Age at sign-up; parental or school consent flows for under-13s, or under-16s where GDPR applies.
+  - What teachers can see is explained to learners, who consent when joining a cohort.
+  - Data-processing terms for schools; minimise what's stored; tutor chats and memory notes covered by retention and deletion.
+  - Get a legal review before a real school pilot; the code makes the policy enforceable, it doesn't replace the review.
+- [ ] **Step 51: cohorts (classes).**
+  - Schema and migration: `cohorts` (teacher, course, name, join code) and `cohort_members`.
+  - A teacher creates a cohort for a course and shares a join code; a learner joins with the code (one more onboarding option, with the Step 50 consent).
+  - Learners see which cohorts they're in and can leave one.
+- [ ] **Step 52: teacher dashboard for class progress.**
+  - Per cohort, a concept × learner grid of mastery (reusing `effectiveMastery`, the same numbers as the learner's knowledge map).
+  - Who is stuck: struggling or disengaged affect, repeated misconceptions.
+  - The cohort's most common misconceptions, with the Diagnostician's notes.
+  - Placement results, activity and streaks.
+  - A per-learner drill-down that mirrors the learner's own insights page.
+  - Privacy: teachers see only their cohort's learners, and only for that course.
+- [ ] **Step 53: item review queue and teacher-authored items.**
+  - Questions written by the Author or flagged by the Verifier, or with high disagreement or suspicious statistics (difficulty drift, a distractor nobody picks), go to a review queue.
+  - The teacher approves, edits (key, distractors, misconception tags, explanation) or retires each one.
+  - Teachers write their own questions (`source: 'teacher'`), and they still pass the Verifier's structural checks.
+  - Edits are audited.
+- [ ] **Step 54: course and curriculum editing.**
+  - The teacher reviews and edits an Architect-built course: rename, reorder or split concepts, add or remove prerequisite edges (with a cycle check), and link or unlink source material.
+  - Publish the course to a cohort.
+  - Re-run the Author for a concept on demand, within budget.
+- [ ] **Step 55: teacher actions on learners.**
+  - Assign focus concepts or a deadline goal to a cohort or a learner. This feeds the Director as a constraint, checked by the plan rules.
+  - Reset placement for a learner.
+  - Leave a note that the Tutor and Coach can see in learner memory (marked as teacher-sourced, fenced as data).
+- [ ] **Step 56: admin console.**
+  - Users and roles; courses and their build status; the agent-run log (traces, failures, retries).
+  - Token and cost use by agent, provider, day and user, against the global and per-user budgets.
+  - The job-queue state and re-queueing failed jobs.
+  - Feature flags: providers, web search, reminders.
+  - Eval history (see Phase J).
+- [ ] Throughout:
+  - integration tests for every portal route (fake Claude, throwaway database);
+  - e2e browser tests for the teacher flows (create cohort → learner joins → dashboard shows progress → review an item);
+  - a short teacher guide in the docs;
+  - update ARCHITECTURE (roles, portal data flows) and EVALS (review-queue precision: share of flagged items a teacher actually changes).
+
+### Phase J: production readiness ⬜
+- [ ] **Accounts:** email verification, password reset, session expiry and revocation, rate limiting on auth routes; optionally Google or school SSO.
+- [ ] **Security review** of all API routes (authorisation on every resource id, input validation, CSRF, upload handling), plus dependency audit.
+- [ ] **Per-user cost limits:**
+  - a per-user daily token budget alongside the global `ALP_DAILY_TOKEN_BUDGET`;
+  - a rate limit on tutor messages and course builds;
+  - a friendly in-app message when the limit is reached;
+  - one heavy user must not use up the budget for everyone.
+- [ ] **Engine versioning:**
+  - stamp stored learner states and placement beliefs with the engine and parameter version;
+  - when constants change (a placement refit, mastery thresholds, learning step), recompute or migrate existing learners' states deterministically from their attempts, with a dry-run diff before applying.
+- [ ] **Refit pipeline and item-bank upkeep:**
+  - an offline job that refits engine parameters (placement prior, `levelStep`, BKT parameters, learning step) from real answer logs, with a holdout check before adoption;
+  - limits on how often each question is shown (exposure control);
+  - retire items whose calibrated difficulty or distractor statistics show they're broken, too easy or too hard;
+  - Author refills to replace them.
+- [ ] **Eval history and drift alerts:** store every eval report (metrics, model id, commit) and chart them over time. Alert when a suite falls below its gate or drifts by more than a set margin, for example after a silent Groq model update.
+- [ ] **Deployment:** hosting for Next.js, managed Postgres with pgvector, migrations on deploy, environment and secrets management, backups and a restore drill.
+- [ ] **Release process:** a staging environment with seeded data; migrations rehearsed on a copy of production; versioned releases with a changelog; rollback plan.
+- [ ] **Observability:** error tracking, agent-run trace dashboard, latency of the engine step and of agent calls, cost and budget monitoring.
+- [ ] **Privacy (all users):** data export and account deletion; retention for tutor chats and learner memory notes; privacy policy and terms of service.
+- [ ] **Product analytics:** privacy-respecting event logging (sign-up → onboarding → first session → return on day 1, 7 and 30; drop-off points; reminder effect), to measure the pilot beyond the evals.
+- [ ] **Design and UX pass:** branding, landing page, dark mode, empty states, loading and error states, consistent components.
+- [ ] **Accessibility audit** (keyboard, contrast, screen readers) and mobile polish across all pages.
+- [ ] **Load and performance check:** engine latency per step, database indexes, tutor streaming under concurrency.
+
+### Phase K: real learners and outcomes ⬜
+- [ ] Pilot with real learners; collect placement answers and self-ratings
+- [ ] Refit the placement prior and `levelStep` on real data (through the Phase J refit pipeline); re-check the ±0.15 target
+- [ ] Learning-outcome evals (EVALS §8): pre/post gains, retention, A/B of the engine against a fixed curriculum, effect of reminders
+- [ ] Educator review of all goldens (grader answers, Director snapshots, tutor conversations, diagnosis cases, injection set)
+
+### Phase L: optional extras ⬜
+- [ ] Weekly digest from the Coach (email)
+- [ ] Mobile app, beyond the PWA
+- [ ] Localisation (UI strings; agents answering in the learner's language)
+- [ ] Managed Agents for long jobs (course building) if in-process runs become a bottleneck
