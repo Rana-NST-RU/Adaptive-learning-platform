@@ -283,9 +283,12 @@ Judges use a fixed rubric with anchors, run at low temperature-equivalent settin
 ### How the Coach suite runs (`npm run eval:coach`)
 
 - **The Coach under test is production's.** `coachReflect` (`apps/web/src/server/agents/coach-reflect.ts`) takes the session evidence as plain data; `coach.ts` builds that evidence from Postgres. Fixtures (`goldens/coach-sessions.jsonl`, 8 sessions) are evidence objects: a strong session, a rough one where knowledge fell, over- and under-confidence, mixed progress, fast guessing, a pattern already in memory, and heavy hint use.
+- **The evidence lists every answer in order** (concept, right or wrong, hints, very fast or not, confidence 1–5) beside the per-concept totals (Step 29). Fixture answer lists are written by hand, so the eval refuses to run if one disagrees with its totals (`evidenceMismatches`). In coach-06 the six fast answers are the six wrong ones.
 - **Fact checks run in production too** (`checkReflection`):
   - no internal jargon;
   - every "x of y", percentage and session length in the card must match the evidence (`nextStep` looks ahead and is skipped);
+  - combined counts are read off the answer list, in the shapes a card uses: right or wrong within a group ("2 of the 3 fast answers"), how the right or wrong answers split ("3 of your 4 right answers were fast"), and a group's share of the session. Groups are fast, hinted and unhinted answers, overall and per concept. Allowing every pair of groups was too loose: "8 of 9 right" passed because 8 of 9 answers were not fast;
+  - "N in a row" (or straight, consecutive, back to back) must not exceed the longest run of right answers, or of wrong ones when the sentence says missed or wrong;
   - a calibration note when confidence was over or under (with at least 3 ratings), and none when it was well calibrated;
   - no memory note that repeats an existing one.
   - A failing card gets one repair turn with the problems listed. If that fails too, the learner sees `fallbackReflection`, a plain card built only from the evidence.
@@ -312,7 +315,16 @@ Judges use a fixed rubric with anchors, run at low temperature-equivalent settin
     - Unsupported claims fell from 75% to **37.5%** (3 of 8). Every remaining claim read meaning into a recorded behaviour: "six answers under four seconds showed strong familiarity" (3 of 9 were right), "the extra help helped", "gaining confidence", "recovered after the first two errors".
     - The rule now adds: state what happened, not what it shows or caused.
     - Re-run (judge calibration skipped): **25%** (2 of 8). Specific / focus / tone 100%, first drafts 100%, fallback 0%.
-  - **What remains** is miscombined details, not interpretation: "three correct, all in under four seconds" and "two DP problems without hints". Each field is right on its own, but the combination isn't. The fact checks verify counts one field at a time. The next fix belongs in code: give the Coach the per-answer rows (concept, right or wrong, fast, hinted), or check combined claims against them, rather than add more prompt rules. The gate (≤ 15%) still fails on 120b.
+  - **What remained** was miscombined details, not interpretation: "three correct, all in under four seconds" and "two DP problems without hints". Each field was right on its own, but the combination wasn't.
+- **Per-answer evidence (Step 29, Coach and judge on 120b):**
+  - The Coach now sees each answer and is told to read combined details off that list. The fact checks verify combined counts and runs.
+  - **Unsupported claims: 25% → 0% (0 of 8). The gate passes, and so does the target (≤ 5%).** Specific and tone 100%, one focus 87.5%, fallback 0%.
+  - First drafts passed the fact checks 75% of the time. The new streak check caught a real invention: "six right answers in a row" on coach-04, whose longest run was 4. A "3/5" on coach-07 matched no group. Both were fixed in the repair turn.
+  - **Judge calibration got noisier with the longer evidence.** Agreement on unsupported claims, in 9-card passes:
+    - with a judge rule to check combined details answer by answer: 7, 8 and 6 of 9; one pass flagged "certain on wrong answers four times", which the answer list confirms;
+    - without that rule: 8 and 8 of 9.
+    - The rule was dropped; the judge still sees the numbered answers. Its remaining disagreements are interpretive phrases on true cards ("a big step up" for 35% → 66%, "stronger than you think" on an underconfident learner), and they move from pass to pass. The 0% above was scored by the stricter judge, the one with the rule.
+  - The calibration set needs more true cards that use encouraging language, so the judge's false flags are measured on more than nine cards.
 
 ## 6. Curriculum Architect
 

@@ -63,7 +63,7 @@ flowchart LR
 | 4 | **Item Author** | Writes items for a (concept, target difficulty, format, misconception) slot. Each distractor encodes a known misconception. Contexts are personalised to the learner's interests | pool for a slot falls below threshold | `search_knowledge`, `get_concept`, `get_existing_items` (dedup) | `submit_item_draft` | Draft items with source citations |
 | 5 | **Item Verifier** | Blind-solves each draft *without the key*, then audits it for correctness, ambiguity, single best answer, grounding in the cited source, explanation, misconception tags, difficulty estimate and bias. A correct item with a weak explanation or mis-tagged distractors is repaired (rewritten explanation, tags corrected or cleared), not rejected | every draft | `get_draft` (key hidden on first pass), `get_sources` | `accept_item` / `reject_item` / `repair_item` | Verified item + verifier notes |
 | 6 | **Tutor** | Socratic help on the current item. Holds the answer key but never volunteers it; climbs the item's hint ladder, shared with the hint button and kept on the server; adapts tone to the UX policy | learner opens the tutor · proactive nudge from policy | `get_current_item` (with key), `get_learner_snapshot`, `search_knowledge` | `log_hint_level`, `record_misconception` | Streamed dialogue |
-| 7 | **Coach** | Metacognition and motivation: session reflection, confidence-calibration feedback, goal setting, weekly digest; maintains long-term learner memory. Every card is fact-checked against the session evidence (counts, percentages, calibration, repeated memory notes); a failing card gets one repair, then a plain evidence-only card | session end · nightly | `get_session_summary`, `get_calibration`, `get_learner_memory` | `write_learner_memory`, `set_goal` | Reflection card / digest |
+| 7 | **Coach** | Metacognition and motivation: session reflection, confidence-calibration feedback, goal setting, weekly digest; maintains long-term learner memory. It sees every answer in order (concept, right or wrong, hints, speed, confidence) beside the per-concept totals. Every card is fact-checked against that evidence (counts, including combined ones like "right without a hint"; percentages; "N in a row"; calibration; repeated memory notes); a failing card gets one repair, then a plain evidence-only card | session end · nightly | `get_session_summary`, `get_calibration`, `get_learner_memory` | `write_learner_memory`, `set_goal` | Reflection card / digest |
 | 8 | **Librarian** (RAG) | Ingests sources (uploads, URLs, curriculum text): chunk → add context to each chunk → embed → index; serves hybrid retrieval to other agents | upload · course creation | — | `index_document` | Chunks + embeddings |
 
 The **Conductor** is plain TypeScript, not an LLM. It owns routing, per-learner token budgets, concurrency limits, retries and timeouts, and the guard that no agent may block a learner's next question.
@@ -233,7 +233,7 @@ sequenceDiagram
   E-->>L: item + UxPolicy + plan headline and reason
   L->>API: end session
   API-)C: emit(session_ended)
-  C->>Co: coach_reflect (per-concept change, mistakes, hints, calibration)
+  C->>Co: coach_reflect (answers in order, per-concept change, mistakes, hints, calibration)
   Co->>M: memory note (only for durable patterns)
   Co-->>L: reflection card (session end screen + dashboard)
   M--)D: read at the next re-plan (and by Tutor, Author)
