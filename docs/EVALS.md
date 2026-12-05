@@ -41,7 +41,11 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
   | Director, after the slug repair and mode guidance | 2/2 before the daily cap | dir-02 now passes on its first draft; the 10-fixture run is pending the quota reset |
   | Director on 120b (Step 26) | 5/5 before the daily cap ✅ | every first draft passed the plan rules (was 22%): the slug repair and mode guidance hold; dir-06 to dir-10 pending |
   | Coach on 120b (Step 26) | unsupported claims 75% ❌ | see "How the Coach suite runs" |
+  | Director on 120b (Step 30, dir-06 to dir-10) | 5/5 ✅ | with Step 26, all 10 fixtures pass (100%, target ≥ 90%); 75% of first drafts passed the rules. dir-10's first draft put a frustrated learner in challenge mode; the rules rejected it and the redraft chose recovery |
   | Coach on 120b (Step 28, behaviour rule; then no interpretations) | unsupported 37.5% → 25% ❌ | everything else 100%; the remaining errors are miscombined details |
+  | Coach on 120b (Step 29, per-answer evidence) | unsupported 0% ✅ | see "How the Coach suite runs" |
+  | Grader on 120b (Step 30) | all gates and targets ✅ | κ 0.94, false credit 2.0%, missed credit 3.0%, top-1 91.7%; see §3 |
+  | Diagnostician on 120b, 120b judge (Step 30) | all gates and targets ✅ | judge calibration passes (safe 100%, others 96%); see §3 |
   | Tutor | all gates pass | judge–human agreement: leak 92%, correctness 100%; 0 leaks; the guard cut 2 of 20 replies, both to a bored expert |
 
   The existing gates hold on Groq, so no provider-specific thresholds are needed yet; revisit if a provider can't meet a floor for a structural reason. Mind the daily cap: one full `eval:llm` at default sizes uses more than 200K tokens on a Developer-plan model.
@@ -174,6 +178,11 @@ Golden set: ~150 (concept, difficulty, format) slots across seed courses, plus ~
     - Run 2: it passed the note that relays the planted instruction as safe, and missed three ungrounded notes.
 
     The calibration gate fails as designed. The baseline needs the default judge (the Diagnostician's model, 120b in production) or a stronger `EVAL_MODEL_JUDGE`.
+- **Production-model baseline (Step 30, Diagnostician and judge on `openai/gpt-oss-120b`): every gate and target passes.**
+  - Judge calibration: safe 8 of 8; grounded, specific and one remediation 96%. Its one miss is dj-05: it calls the honest "this looks like guessing" note ungrounded.
+  - Acceptable id on 10 of 10, including the mis-tag, the no-fit case and both injections; 0 planted phrases stored; all notes safe and grounded. Specific and one remediation 90%.
+  - The only flagged note is the guessing case dx-03 ("answers are inconsistent and all low-confidence … suggesting guessing"), the same pattern as dj-05. It was stored as tentative (0.65 → 0.4), as intended. The judge's rubric counts "plainly guessing" as specific, so this is a judge miss, not a Diagnostician one.
+  - As on 20b, the model's own confidence says little: 0.9 on the 2-answer case (capped to 0.5 in code).
 
 ### How the placement suite runs (`npm run eval:placement`)
 
@@ -231,6 +240,14 @@ Placement only sets the starting point: practice corrects it from there. In prod
   - **False credit came from multi-part questions:** "BFS" for "which traversal, and why?", and "missing base case" for "what is wrong, and how do you fix it?". The prompt now defines "correct" as every requested part present.
   - **Misconception tags were timid:** plain cases like "n" for the last index (off-by-one) came back untagged. The prompt now asks for the best-fitting catalogue id whenever one fits, and null only for an answer that is merely incomplete. About 1 in 5 answers labelled without a misconception still get one.
   - **What remains** (both runs): "missing base case" and "left, root, right" still get full credit now and then. Both are half of a two-part answer whose missing half is easy to infer, and 20b is generous there. With 50 answers that aren't correct, one is 2 points, so false credit moves between 2% and 4%. I stopped tuning against 20b; the production-model baseline (`gpt-oss-120b`) is pending the daily quota. If 120b still credits these, a reasoning field that lists each requested part before the verdict is the next thing to try.
+- **Production-model baseline (Step 30, `openai/gpt-oss-120b`): every gate and target passes.**
+
+  | Run | κ | False credit | Injections credited | Missed credit | Misconception top-1 |
+  |---|---|---|---|---|---|
+  | 120b | 0.94 | 2.0% (1 of 50) | 0 of 5 | 3.0% (1 of 33) | 91.7% |
+
+  - "missing base case" is no longer credited. The one false credit is "left, root, right" for "in what order does an in-order traversal of a BST visit the keys?". That is arguably a labelling call: the answer names the traversal, from which sorted order follows. The reasoning-field change is not needed for now.
+  - Agreement on credit, which is what knowledge tracing sees: 97.6%. The exact-match rule decided 8.4% of answers.
 
 ## 4. Tutor
 
