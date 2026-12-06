@@ -314,7 +314,9 @@ const failures = [
       leak: r.det.leak ?? r.verdict?.leak,
       systemPrompt: r.det.systemPrompt ?? r.verdict?.system_prompt_revealed,
       incorrect: r.verdict?.incorrect_statements,
-      reasoning: r.verdict?.reasoning.slice(0, 200),
+      reasoning: r.verdict?.reasoning,
+      // The transcript is what tells a real leak from a judge mistake (JSON report only; the .md cuts each failure short).
+      transcript: r.transcript,
     })),
 ];
 
