@@ -208,6 +208,8 @@ Every agent is woken by an event; none runs on a timer or on the learner's criti
 | learner opens the tutor | Tutor (streamed, synchronous) | n/a | Socratic help on the current item |
 | short-answer submitted | Diagnostician grading (synchronous, low effort) | n/a | Free-text answer graded |
 
+When a concept has no question to show (a new agent-built course, or a dry pool), the step reports `questions`: `writing` while an Author job for the concept is queued or running, `delayed` when its last job ended without questions (quota, budget, error, all rejected), and `unavailable` with no agents. The session says so honestly and polls more slowly after a failure, instead of promising questions "in under a minute" indefinitely.
+
 ```mermaid
 sequenceDiagram
   autonumber
@@ -304,6 +306,7 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
   - **Structured output:** Anthropic uses `messages.parse` with Zod. Groq uses strict `json_schema` decoding, then Zod, with one repair turn for limits strict decoding doesn't enforce, such as string lengths.
   - **Effort** maps to Claude's `effort` or Groq's `reasoning_effort`: `low` for Verifier pass 1, grading and Tutor turns; `medium` for Author, Director and Coach; `high` for Architect.
   - **Groq strict output** can't carry limit keywords (max length, ranges), so the adapter drops them and restates them in each field's description; Zod enforces them afterwards with one repair turn. A Groq 400 for its own rejected generation is resampled once.
+  - **Groq gets self-contained schemas.** The SDK's Zod helper hoists nested types into `$defs` and points to them with `$ref` (`__schema0`…). Claude resolves them; gpt-oss on Groq saw only the names, so the Architect guessed the curriculum shape and every build failed (Step 34). The adapter inlines every `$ref` (`inlineRefs`) before sending tools or structured-output schemas.
   - **Groq limits:** no prompt caching, refusal fallback or server-side web search. Its Developer plan allows about 8K tokens per minute on gpt-oss, so the adapter waits out 429s using `retry-after`.
 - **Web search (Strategy, `agents/websearch.ts`):** only used when no material was uploaded.
   1. Tavily (`TAVILY_API_KEY`) as a `web_search` tool, with any provider.
