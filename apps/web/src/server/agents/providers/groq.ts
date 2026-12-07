@@ -127,6 +127,37 @@ function limitText(s: Record<string, unknown>): string {
   return parts.join('; ');
 }
 
+/**
+ * Replace every local `$ref` with the definition it points to and drop `$defs`.
+ * The Anthropic SDK's zod helper hoists nested types into `$defs` (`__schema0`…);
+ * Claude resolves them, but gpt-oss on Groq saw only the names: the Architect
+ * searched the web for "__schema0" and then guessed the shape (Step 34).
+ */
+export function inlineRefs(schema: unknown): unknown {
+  if (!schema || typeof schema !== 'object') return schema;
+  const root = schema as Record<string, unknown>;
+  const defs = { ...((root.$defs ?? root.definitions ?? {}) as Record<string, unknown>) };
+  const walk = (node: unknown, seen: string[]): unknown => {
+    if (Array.isArray(node)) return node.map((n) => walk(n, seen));
+    if (!node || typeof node !== 'object') return node;
+    const { $ref, ...rest } = node as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    if (typeof $ref === 'string') {
+      const name = $ref.replace(/^#\/(?:\$defs|definitions)\//, '');
+      if (!(name in defs)) throw new Error(`Unresolvable schema reference ${$ref}`);
+      if (seen.includes(name)) throw new Error(`Recursive schema reference ${$ref} can't be inlined for Groq`);
+      Object.assign(out, walk(defs[name], [...seen, name]));
+    }
+    for (const [k, v] of Object.entries(rest)) {
+      if (k === '$defs' || k === 'definitions') continue;
+      // Keys beside a $ref (e.g. a description) override the definition's.
+      out[k] = k === 'properties' && v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([p, s]) => [p, walk(s, seen)])) : walk(v, seen);
+    }
+    return out;
+  };
+  return walk(schema, []);
+}
+
 export function strictSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(strictSchema);
   if (!schema || typeof schema !== 'object') return schema;
@@ -152,7 +183,7 @@ function functionTools(tools: AgentTool[]) {
     const t = tool as AgentTool & { description?: string; input_schema?: unknown };
     return {
       type: 'function' as const,
-      function: { name: t.name, description: t.description ?? '', parameters: strictSchema(t.input_schema ?? { type: 'object', properties: {} }) },
+      function: { name: t.name, description: t.description ?? '', parameters: strictSchema(inlineRefs(t.input_schema ?? { type: 'object', properties: {} })) },
     };
   });
 }
@@ -193,7 +224,7 @@ export const groqProvider: LlmProvider = {
 
   async structured(run, opts) {
     const strict = STRICT_JSON.test(run.model);
-    const jsonSchema = strictSchema(z.toJSONSchema(opts.schema));
+    const jsonSchema = strictSchema(inlineRefs(z.toJSONSchema(opts.schema)));
     const messages: Message[] = [
       { role: 'system', content: strict ? opts.system : `${opts.system}\n\nReply with one JSON object matching this JSON Schema, and nothing else:\n${JSON.stringify(jsonSchema)}` },
       { role: 'user', content: opts.prompt },

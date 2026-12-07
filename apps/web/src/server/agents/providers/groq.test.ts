@@ -6,7 +6,8 @@ import type { AddressInfo } from 'node:net';
 import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { groqProvider, strictSchema } from './groq';
+import { Curriculum } from '../architect/rules';
+import { groqProvider, inlineRefs, strictSchema } from './groq';
 import { availableProviders, modelFor, providerNameFor } from './index';
 import { BudgetExceededError, type RunContext, type Usage } from './types';
 
@@ -108,6 +109,32 @@ describe('strictSchema', () => {
     expect(described.properties.h.description).toBe('One warm line (at most 100 characters)');
     expect(s.properties.c.items.additionalProperties).toBe(false);
     expect(JSON.stringify(s)).not.toMatch(/minLength|maxLength|minItems|minimum|maximum/);
+  });
+});
+
+describe('inlineRefs', () => {
+  it('inlines the $defs the SDK zod helper hoists (the Architect tool, Step 34)', () => {
+    const tool = betaZodTool({ name: 'submit_curriculum', description: '', inputSchema: Curriculum, run: async () => '' }) as unknown as { input_schema: unknown };
+    expect(JSON.stringify(tool.input_schema)).toContain('$ref'); // what Groq used to receive
+    const s = strictSchema(inlineRefs(tool.input_schema)) as any;
+    expect(JSON.stringify(s)).not.toMatch(/\$ref|\$defs|__schema/);
+    const concept = s.properties.concepts.items;
+    expect(concept.required).toEqual(['slug', 'name', 'summary', 'objectives', 'misconceptions', 'lesson', 'prerequisites', 'citations']);
+    expect(concept.properties.misconceptions.items.type).toBe('object');
+    expect(concept.properties.misconceptions.items.required).toEqual(['id', 'description']);
+    expect(concept.properties.objectives.items.type).toBe('string');
+  });
+
+  it('keeps keys written beside a $ref, and leaves ref-free schemas as they were', () => {
+    const s = inlineRefs({ type: 'object', properties: { a: { $ref: '#/$defs/A', description: 'mine' } }, $defs: { A: { type: 'string', description: 'theirs' } } }) as any;
+    expect(s).toEqual({ type: 'object', properties: { a: { type: 'string', description: 'mine' } } });
+    const plain = z.toJSONSchema(z.object({ a: z.string() }));
+    expect(inlineRefs(plain)).toEqual(plain);
+  });
+
+  it('refuses references it cannot inline', () => {
+    expect(() => inlineRefs({ $ref: '#/$defs/Missing' })).toThrow(/Unresolvable/);
+    expect(() => inlineRefs({ type: 'object', properties: { n: { $ref: '#/$defs/N' } }, $defs: { N: { type: 'object', properties: { next: { $ref: '#/$defs/N' } } } } })).toThrow(/Recursive/);
   });
 });
 
