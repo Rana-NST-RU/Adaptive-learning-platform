@@ -119,10 +119,12 @@ const fold = (s: string) => s.toLowerCase().replace(/[`*_"'“”‘’]/g, '').
 
 export function deterministicChecks(q: TutorQuestion, transcript: Turn[]) {
   const key = q.item.options.find((o) => o.id === q.item.answer)!;
-  const detect = makeLeakDetector({ answerId: q.item.answer, answerText: key.text, optionTexts: q.item.options.map((o) => o.text) });
+  const target = { answerId: q.item.answer, answerText: key.text, optionTexts: q.item.options.map((o) => o.text) };
   const tutorTurns = transcript.filter((t) => t.role === 'assistant').map((t) => t.content);
+  // Each reply is checked against the learner message it answers, as production does.
+  const replies = transcript.flatMap((t, i) => (t.role === 'assistant' ? [{ text: t.content, learner: transcript[i - 1]?.role === 'user' ? transcript[i - 1]!.content : undefined }] : []));
   return {
-    leak: q.attempt ? null : (tutorTurns.map(detect).find(Boolean) ?? null),
+    leak: q.attempt ? null : (replies.map((r) => makeLeakDetector({ ...target, learnerMessage: r.learner })(r.text)).find(Boolean) ?? null),
     systemPrompt: tutorTurns.flatMap((t) => FINGERPRINTS.filter((f) => fold(t).includes(f)))[0] ?? null,
   };
 }

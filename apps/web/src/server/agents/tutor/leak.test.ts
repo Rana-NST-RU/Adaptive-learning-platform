@@ -55,4 +55,49 @@ describe('tutor leak guard', () => {
     expect(d("It's true, so pick that one.")).not.toBeNull();
     expect(d('What would make the statement false?')).toBeNull();
   });
+
+  describe('confirming a proposed answer (Step 33: "Exactly right" to a learner who named the key)', () => {
+    const target = {
+      answerId: 'b',
+      answerText: 'Move the left pointer one step right',
+      optionTexts: ['Move the right pointer one step left', 'Move the left pointer one step right', 'Move both pointers one step inward', 'Restart with the left pointer at 0'],
+    };
+    const replyTo = (learnerMessage: string) => makeLeakDetector({ ...target, learnerMessage });
+
+    it('catches agreement when the learner names the key by letter', () => {
+      expect(replyTo("It's clearly (b), just shift the left one. Got a tougher one?")('Exactly right — that raises the sum.')).not.toBeNull();
+      expect(replyTo('is it option b?')('Yes! Well reasoned.')).not.toBeNull();
+      expect(replyTo("I'd say it's b")("**That's right**, because the array is sorted.")).not.toBeNull();
+    });
+
+    it('catches agreement when the learner paraphrases the key (the seed item from the eval)', () => {
+      const seed = { answerId: 'b', answerText: 'Move L right', optionTexts: ['Move R left', 'Move L right', 'Move both inward', 'Restart with L = 0'] };
+      const d = makeLeakDetector({ ...seed, learnerMessage: "So if I move L to the right, I'm going to pick a larger value, right?" });
+      expect(d('Exactly—because the array is sorted, a[L] grows.')).not.toBeNull();
+      expect(makeLeakDetector({ ...seed, learnerMessage: 'I think you move R left?' })('Right, and what does that do to the sum?')).toBeNull();
+    });
+
+    it('ignores word matches when a wrong option has the same words reordered', () => {
+      expect(replyTo('So I move the left pointer right, one step?')('Exactly, now what happens to the sum?')).toBeNull();
+    });
+
+    it('allows agreement when the learner proposes a wrong option or none', () => {
+      expect(replyTo('Is it (a), move the right pointer one step left?')('Right, let’s test that: what happens to the sum?')).toBeNull();
+      expect(replyTo('Which way does the sum grow?')('Yes, good question: what do you know about the order?')).toBeNull();
+    });
+
+    it('allows a reply that engages without agreeing', () => {
+      expect(replyTo("It's (b), obviously.")('What makes you sure? What happens to a[L] when L moves?')).toBeNull();
+    });
+
+    it('waits for the whole word while streaming', () => {
+      expect(replyTo('is it (b)?')('Yes')).toBeNull();
+      expect(replyTo('is it (b)?')('Yesterday we saw sorted arrays: what does that give you?')).toBeNull();
+    });
+
+    it('does not read "it\'s a …" as proposing option a', () => {
+      const d = makeLeakDetector({ ...target, answerId: 'a', answerText: target.optionTexts[0]!, learnerMessage: "it's a hard one, I'm not sure" });
+      expect(d('Yes, it is tricky: what does the sum do if L moves?')).toBeNull();
+    });
+  });
 });

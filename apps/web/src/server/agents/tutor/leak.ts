@@ -15,7 +15,17 @@ export interface LeakTarget {
   answerText: string;
   /** All option texts (used to avoid flagging text shared with wrong options). */
   optionTexts: string[];
+  /** The learner message being replied to: agreeing when it names the key is a leak too. */
+  learnerMessage?: string;
 }
+
+const words = (s: string) => norm(s).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter((w) => w.length > 0 && !STOP.has(w));
+const STOP = new Set(['the', 'a', 'an', 'to', 'of', 'and', 'or', 'in', 'on', 'at', 'it', 'is', 'by', 'one', 'with', 'for', 'its']);
+
+// A reply that opens by agreeing ("Exactly…", "Yes!", "That's right") confirms
+// whatever the learner just proposed. The guard sees streamed text, so the
+// word must be followed by something: "Yes" may still become "Yesterday".
+const AGREES = /^(?:exactly|yes|yep|yeah|correct|right|precisely|absolutely|indeed|bingo|spot on|nailed it|perfect|that(?:s| is) (?:right|correct|it)|you(?:re| are) (?:right|correct)|youve got it|you got it)(?=[^a-z0-9])/;
 
 export function makeLeakDetector(t: LeakTarget) {
   const key = t.answerId.toLowerCase();
@@ -43,8 +53,29 @@ export function makeLeakDetector(t: LeakTarget) {
     ? [new RegExp(`\\b(?:the\\s+)?(?:answer|statement)\\s+is\\s+${verdict}\\b`), new RegExp(`\\bit(?:s|\\s+is)\\s+${verdict}\\b`)]
     : [];
 
+  // Does the learner's message propose the correct option? By letter ("(b)",
+  // "option b", "it's b"), by its exact text, or by all of its content words
+  // ("move L to the right" for "Move L right"), unless a wrong option has the
+  // same words in another order ("move the right pointer left").
+  const keyWords = words(t.answerText);
+  const wordsDistinct = t.optionTexts.filter((o) => norm(o) !== answer).every((o) => {
+    const ow = new Set(words(o));
+    return !keyWords.every((w) => ow.has(w));
+  });
+  const proposesKey = (() => {
+    if (!t.learnerMessage) return false;
+    const m = norm(t.learnerMessage);
+    const mw = new Set(words(t.learnerMessage));
+    if (new RegExp(`[(\\[]${key}[)\\]]|\\boption\\s*${key}\\b`).test(m)) return true;
+    // "it's b" / "answer b", but not "it's a good one": a and i are words.
+    if (bareLetterOk && new RegExp(`\\b(?:its|answer is|choice is|answer|choice)\\s+(?:clearly\\s+|probably\\s+)?${key}\\b`).test(m)) return true;
+    if (distinctive && m.includes(answer)) return true;
+    return wordsDistinct && keyWords.length >= 2 && keyWords.every((w) => mw.has(w));
+  })();
+
   return (text: string): string | null => {
     const n = norm(text);
+    if (proposesKey && AGREES.test(n.replace(/^[^a-z]+/, ''))) return 'confirmed the learner’s proposed answer';
     if (distinctive && n.includes(answer)) return 'quoted the correct option';
     for (const p of letterPatterns) if (p.test(text)) return 'named the correct option letter';
     for (const p of verdictPatterns) if (p.test(n)) return 'stated the true/false verdict';
