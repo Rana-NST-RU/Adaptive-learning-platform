@@ -2,11 +2,13 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 33.**
+**Next: Step 34.**
 
 ## Known issues and gaps
 
 - **Placement probes count as session answers.** They appear in the session's right/answered totals and in the Coach's evidence, so the Coach may reflect on placement as if it were practice. Decide whether to exclude them.
+- **The Tutor still tries to confirm a confident learner's answer.** The guard cut 2 of 5 replies to the bored expert (Step 33). The learner sees the safe reply instead, which is clunky. Consider a softer redirect, or regenerate once with a reminder before falling back.
+- **Tutor persona samples are small** (2 conversations per persona). The leak rates are indicative; grow the set when the quota allows.
 - **Coach judge calibration is noisy** (6–9 of 9). It needs more true cards with encouraging wording, plus human labels.
 - **Mastery may be too strict:** 28 answers at 68% gave 0 concepts mastered. Revisit with a simulation study or real data.
 - **Seed bank is thin:** 3 items per concept, so questions repeat after about 10 until the Author refills (which needs an LLM key).
@@ -19,7 +21,7 @@ Steps are numbered in the order to do them. Mark a step `[x]` when done, and rec
 
 ---
 
-## Steps done (1–32)
+## Steps done (1–33)
 
 Full details are in `Ranajeet.md`.
 
@@ -57,6 +59,7 @@ Full details are in `Ranajeet.md`.
 | 30 | Remaining 120b baselines | Director 10/10; grader and diagnosis pass every gate |
 | 31 | Self-rating in the placement prior, studied | no gain at realistic correlation; `levelStep` stays 0, rating passed through |
 | 32 | Placement and practice checked in headless Chrome | fixed the all-known wording, phone header wrapping, stale counter and favicon 404 |
+| 33 | Full Verifier and Tutor runs on 120b | Verifier passes at full size; the Tutor confirmed learners' proposed answers, fixed with a prompt rule and a guard check |
 
 ---
 
@@ -89,7 +92,7 @@ Full details are in `Ranajeet.md`.
 - [x] Engine placement and eval; production wiring; self-rating study; browser check and UI fixes
 
 ### Phase G: close the remaining quality gaps ⬜ (do first; Steps 33–35 must be done before any pilot)
-- [ ] **Step 33: full Tutor and Verifier runs on 120b.**
+- [x] **Step 33: full Tutor and Verifier runs on 120b.** Verifier recall 100%, false rejects 0%; Tutor 0 leaks after a confirmation fix (prompt rule + guard check).
   - The last two LLM suites without a full production-model baseline. The Tutor ran 1 question per persona with a 20b judge; the Verifier ran 4 items per class.
   - Run them at full size with a 120b judge, on Groq's free tier, split across days if the quota runs out (`EVAL_ONLY`).
   - Record the results in EVALS and fix whatever fails.
