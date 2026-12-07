@@ -8,7 +8,7 @@ import { db, schema } from '../../src/server/db';
 import { emit } from '../../src/server/conductor';
 import { requestCourse } from '../../src/server/courses/request';
 import { readMemory } from '../../src/server/learner/memory';
-import { endSession, latestReflection, sessionReflection, startSession, submitAnswer } from '../../src/server/learner/service';
+import { endSession, latestReflection, nextStep, sessionReflection, startSession, submitAnswer } from '../../src/server/learner/service';
 import { useFakeClaude } from './agent-harness';
 import { answer, courseId, itemRow, jobsIdle, newLearner, newUser, nextItem, waitFor } from './helpers';
 
@@ -212,6 +212,15 @@ describe('Course building', () => {
     expect(fake.calls('author').some((c) => c.prompt.includes('concept "Variables"'))).toBe(true);
     const step = await startSession(owner.id, id);
     expect(step.concept?.name).toBe('Variables');
+
+    // The Author wrote nothing, so the session says the attempt failed instead of
+    // promising questions "in under a minute" forever (Step 34).
+    expect(step.item).toBeNull();
+    expect(step.questions).toBe('delayed');
+    // While an Author job is in progress, it says they're being written.
+    await db.update(schema.jobs).set({ status: 'running' }).where(eq(schema.jobs.id, authorJob!.id));
+    expect((await nextStep(owner.id, step.sessionId)).questions).toBe('writing');
+    await db.update(schema.jobs).set({ status: 'done' }).where(eq(schema.jobs.id, authorJob!.id));
   });
 
   it('marks the course failed when the Architect never produces a valid curriculum', async () => {

@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FeedbackView, StepView } from '@/server/learner/service';
+import { waitingCopy } from '@/lib/waiting-copy';
 import type { SessionReflection } from '@/server/db/schema';
 import { api } from '@/lib/api';
 import { placedMessage, type PlacedSummary } from '@/lib/placement-copy';
@@ -72,9 +73,10 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
   // Brand-new agent-built courses: questions are still being written. Retry.
   useEffect(() => {
     if (phase !== 'waiting') return;
-    const t = setTimeout(() => void load(), 6000);
+    // After a failed attempt the Author retries on a cooldown, so poll slowly.
+    const t = setTimeout(() => void load(), step?.questions === 'writing' ? 6000 : 30_000);
     return () => clearTimeout(t);
-  }, [phase, load]);
+  }, [phase, load, step?.questions]);
 
   // Visible timer only in challenge mode (UxPolicy.showTimer).
   useEffect(() => {
@@ -271,8 +273,9 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
         {phase === 'waiting' && (
           <div className="card space-y-2 p-8 text-center">
             <p className="text-3xl">✍️</p>
-            <p className="font-semibold">Your questions for {step?.concept?.name ?? 'this concept'} are being written and checked</p>
-            <p className="muted text-sm">The Item Author drafts them and the Verifier solves each one blind before you see it. This usually takes under a minute.</p>
+            {waitingCopy(step?.questions, step?.concept?.name ?? 'this concept').map((line, i) => (
+              <p key={i} className={i ? 'muted text-sm' : 'font-semibold'}>{line}</p>
+            ))}
           </div>
         )}
 

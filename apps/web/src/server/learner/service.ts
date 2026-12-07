@@ -73,6 +73,25 @@ export interface StepView {
   agents: boolean;
   /** Set while the step is a placement probe. */
   placement: { asked: number; min: number; max: number } | null;
+  /**
+   * Set when there is no question to show yet: `writing` while the Author has
+   * a job queued or running, `delayed` when its last attempt ended without
+   * questions (quota, budget, error, all rejected), `unavailable` with no agents.
+   */
+  questions?: 'writing' | 'delayed' | 'unavailable';
+}
+
+/** Whether questions for a concept with an empty pool are on their way (see StepView.questions). */
+async function questionStatus(conceptId: string): Promise<NonNullable<StepView['questions']>> {
+  if (!agentsEnabled()) return 'unavailable';
+  const [job] = await db
+    .select({ status: schema.jobs.status })
+    .from(schema.jobs)
+    .where(eq(schema.jobs.dedupeKey, `author:${conceptId}`))
+    .orderBy(desc(schema.jobs.createdAt))
+    .limit(1);
+  // No job yet: the pool_low just emitted is still being queued.
+  return !job || job.status === 'queued' || job.status === 'running' ? 'writing' : 'delayed';
 }
 
 export interface FeedbackView {
@@ -285,6 +304,7 @@ export async function nextStep(userId: string, sessionId: string): Promise<StepV
     progress,
     agents: agentsEnabled(),
     placement: null,
+    ...(!itemRow && action.kind !== 'break' && action.conceptId ? { questions: await questionStatus(action.conceptId) } : {}),
   };
 }
 
