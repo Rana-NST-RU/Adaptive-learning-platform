@@ -130,7 +130,6 @@ const concept = (slug: string, name: string, prerequisites: string[], citations:
     { id: `${slug}-mix-up`, description: `Confuses ${name.toLowerCase()} with something that only looks similar` },
     { id: `${slug}-scope`, description: `Thinks ${name.toLowerCase()} behave the same in every scope` },
   ],
-  lesson: `**${name}** in one paragraph. ${sentences(name).slice(0, 400)}`,
   prerequisites,
   citations,
 });
@@ -169,6 +168,11 @@ describe('Course building', () => {
       return { text: 'A four-concept Python course built from your notes.' };
     });
 
+    // Lesson pass: one call per concept. Recursion's fails validation (too short) twice, so it keeps its summary.
+    fake.on('lesson', (r) => {
+      const name = /Concept: ([^:]+):/.exec(r.prompt)![1]!;
+      return { json: { lesson: name === 'Recursion' ? 'Too short.' : `**${name}** in one paragraph. ${sentences(name).slice(0, 400)}` } };
+    });
     const { courseId: id } = await requestCourse(owner.id, 'Learn Python basics from my notes', [{ title: 'python-notes.md', kind: 'upload', text: NOTES }]);
     expect((await db.query.courses.findFirst({ where: eq(schema.courses.id, id) }))!.status).toBe('building');
 
@@ -199,9 +203,21 @@ describe('Course building', () => {
     expect(new Set(lessons.map((l) => slugOf.get(l.conceptId!)))).toEqual(new Set(['variables', 'loops', 'functions', 'recursion']));
     expect(fake.calls('librarian')).toHaveLength(1);
 
+    // Lessons came from the second pass; the one that failed leaves the concept on its summary.
+    expect(concepts.find((c) => c.slug === 'variables')!.lesson).toMatch(/^\*\*Variables\*\* in one paragraph/);
+    expect(concepts.find((c) => c.slug === 'recursion')!.lesson).toBeNull();
+    const lessonCalls = fake.calls('lesson');
+    expect(new Set(lessonCalls.map((c) => /Concept: ([^:]+):/.exec(c.prompt)![1]))).toEqual(new Set(['Variables', 'Loops', 'Functions', 'Recursion']));
+    // The cited upload reaches the lesson for Variables, fenced as data; prerequisites are named.
+    const variablesCall = lessonCalls.find((c) => c.prompt.includes('Concept: Variables'))!;
+    const cited = material.find((m) => m.id === citedChunk)!;
+    const fenced = /<(material-[0-9a-f]{12})>([\s\S]*)<\/\1>/.exec(variablesCall.prompt)!;
+    expect(fenced[2]).toContain(cited.content.slice(0, 80));
+    expect(lessonCalls.find((c) => c.prompt.includes('Concept: Recursion'))!.prompt).toContain('Prerequisites already met: Functions');
+
     // Architect traced: search, the rejected submit, the accepted one.
     const [run] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, owner.id), eq(schema.agentRuns.agent, 'architect')));
-    expect(run).toMatchObject({ status: 'succeeded', summary: 'Designed “Python Foundations”: 4 concepts' });
+    expect(run).toMatchObject({ status: 'succeeded', summary: 'Designed “Python Foundations”: 4 concepts, 3 of 4 lessons written' });
     expect(run!.toolCalls.map((t) => t.name)).toEqual(['search_material', 'submit_curriculum', 'submit_curriculum']);
 
     // Opened: owner enrolled, the entry concept got an Author job, and a session can start on it.

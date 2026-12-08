@@ -9,15 +9,16 @@
 
 import 'server-only';
 import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '../../db';
 import { searchKnowledge } from '../../rag/retrieve';
 import { emit } from '../../conductor';
-import { toolAgent, traced, withAgentRun, AgentError } from '../runtime';
+import { BudgetExceededError, structured, toolAgent, traced, withAgentRun, AgentError } from '../runtime';
 import { assignChunksToConcepts, indexDocument, ingestDocument } from '../librarian';
 import { webSearchFor } from '../websearch';
 import { Curriculum, validateCurriculum } from './rules';
+import { Lesson, LESSON_SYSTEM, lessonPrompt } from './lesson';
 
 export const ARCHITECT_SYSTEM = `You are the Curriculum Architect on an adaptive learning platform. You turn a learner's goal into a concept graph that the platform's learner model and other agents run on.
 
@@ -26,13 +27,12 @@ A great curriculum:
 - Links concepts with true prerequisite edges: B requires A only if B can't be understood without A. Don't chain everything linearly. Parallel branches let the platform interleave topics.
 - Starts where the learner is. Skip what their stated level makes trivial, but keep the foundations the goal depends on.
 - Gives each concept 2–4 concrete objectives and 2–4 specific, commonly observed misconceptions. The misconceptions drive diagnostic questions, so make them precise beliefs ("thinks X implies Y"), not vague gaps ("doesn't understand X").
-- Gives each concept a short first-exposure lesson (around 80–200 words): intuition first, then the key rule, with a tiny example if useful.
 - Reflects the learner's own material when provided: search it, follow its scope and terminology, and cite the chunk ids you used.
 
 How to work:
 1. If material was provided, use search_material to understand its scope. If web_search is available and no material was provided, use it sparingly to check current syllabi.
 2. Design the graph, then call submit_curriculum. If it returns errors, fix them and resubmit.
-3. Once it is accepted, reply with one sentence describing the course.`;
+3. Once it is accepted you are done; lessons are written separately.`;
 
 export interface BuildRequest {
   courseId: string;
@@ -67,7 +67,7 @@ export async function buildCourse({ courseId }: BuildRequest) {
               const errs = validateCurriculum(c, { minConcepts: 4, maxConcepts: 30, retrievedChunkIds: retrieved });
               if (errs.length) return `Not accepted. Fix these and resubmit:\n- ${errs.join('\n- ')}`;
               accepted = c;
-              return `Accepted: ${c.concepts.length} concepts. Reply with one sentence describing the course.`;
+              return `Accepted: ${c.concepts.length} concepts.`;
             }),
           }),
         ];
@@ -110,10 +110,45 @@ export async function buildCourse({ courseId }: BuildRequest) {
           effort: 'high',
           maxIterations: 14,
           maxTokens: 32_000,
+          // The closing sentence is never used; on Groq it resent every draft (413, Step 34).
+          stopWhen: () => accepted !== null,
         });
         if (!accepted) throw new AgentError('Architect finished without an accepted curriculum');
         const c: Curriculum = accepted;
-        return { output: c, summary: `Designed “${c.title}”: ${c.concepts.length} concepts` };
+
+        // Second pass: one small call per lesson, in order (Groq's per-minute limit).
+        // A failed lesson leaves the concept on its summary rather than failing the course.
+        const lessons = new Map<string, string>();
+        const nameOf = new Map(c.concepts.map((x) => [x.slug, x.name]));
+        for (const concept of c.concepts) {
+          const material = concept.citations.length
+            ? (await db.select({ title: schema.chunks.context, content: schema.chunks.content }).from(schema.chunks).where(inArray(schema.chunks.id, concept.citations))).map(
+                (m) => ({ title: m.title ?? '', content: m.content }),
+              )
+            : [];
+          try {
+            const out = await structured(run, {
+              system: LESSON_SYSTEM,
+              prompt: lessonPrompt({
+                courseTitle: c.title,
+                goal: course.goal ?? course.title,
+                level: profile?.selfRatedLevel ?? 2,
+                concept,
+                prerequisites: concept.prerequisites.map((p) => nameOf.get(p) ?? p),
+                material,
+              }),
+              schema: Lesson,
+              effort: 'low',
+              maxTokens: 3_000,
+            });
+            lessons.set(concept.slug, out.lesson);
+          } catch (e) {
+            if (e instanceof BudgetExceededError) break; // the rest would fail the same way
+            console.error(`[architect] lesson for ${concept.slug} failed`, (e as Error).message);
+          }
+        }
+        const written = lessons.size === c.concepts.length ? 'with lessons' : `${lessons.size} of ${c.concepts.length} lessons written`;
+        return { output: { ...c, lessons }, summary: `Designed “${c.title}”: ${c.concepts.length} concepts, ${written}` };
       },
     );
 
@@ -130,7 +165,7 @@ export async function buildCourse({ courseId }: BuildRequest) {
             summary: c.summary,
             objectives: c.objectives,
             misconceptions: c.misconceptions,
-            lesson: c.lesson,
+            lesson: curriculum.lessons.get(c.slug) ?? null,
             orderIndex: i,
           })),
         )
@@ -144,7 +179,7 @@ export async function buildCourse({ courseId }: BuildRequest) {
     });
 
     const lessonsText = curriculum.concepts
-      .map((c) => `# ${c.name}\n\n${c.summary}\n\n${c.lesson}\n\nObjectives: ${c.objectives.join('; ')}.\n\nCommon misconceptions: ${c.misconceptions.map((m) => m.description).join('; ')}.`)
+      .map((c) => `# ${c.name}\n\n${c.summary}\n\n${curriculum.lessons.get(c.slug) ?? ''}\n\nObjectives: ${c.objectives.join('; ')}.\n\nCommon misconceptions: ${c.misconceptions.map((m) => m.description).join('; ')}.`)
       .join('\n\n');
     const { documentId } = await ingestDocument({ courseId, ownerId: ownerId!, title: `${curriculum.title} — curriculum`, kind: 'curriculum', text: lessonsText });
     // One chunk per concept heading: link each to its concept.

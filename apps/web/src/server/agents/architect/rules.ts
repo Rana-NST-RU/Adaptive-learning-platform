@@ -16,11 +16,13 @@ export const CurriculumConcept = z.object({
     .min(2)
     .max(4)
     .describe('Specific, common wrong beliefs (used to write diagnostic distractors)'),
-  lesson: z.string().min(150).max(1500).describe('A short first-exposure lesson (markdown **bold** and `code` allowed)'),
   prerequisites: z.array(z.string()).describe('Slugs of concepts that must be learned first'),
   citations: z.array(z.string()).describe('Ids of material chunks this concept draws on'),
 });
 
+export type CurriculumConcept = z.infer<typeof CurriculumConcept>;
+
+/** The graph pass's output: concepts without lessons (lesson.ts writes those, one per call). */
 export const Curriculum = z.object({
   title: z.string().min(3).max(80),
   description: z.string().min(20).max(400),

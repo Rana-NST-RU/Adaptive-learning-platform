@@ -7,7 +7,6 @@ const concept = (slug: string, prerequisites: string[] = [], mis = [`${slug}-m1`
   summary: `A summary of ${slug} that is long enough.`,
   objectives: ['Explain the idea', 'Apply it to a problem'],
   misconceptions: mis.map((id) => ({ id, description: `A common wrong belief about ${slug}` })),
-  lesson: 'x'.repeat(200),
   prerequisites,
   citations: [] as string[],
 });
