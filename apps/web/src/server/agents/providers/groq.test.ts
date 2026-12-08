@@ -7,7 +7,7 @@ import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { Curriculum } from '../architect/rules';
-import { groqProvider, inlineRefs, strictSchema } from './groq';
+import { groqProvider, inlineRefs, resetRequestLimits, strictSchema } from './groq';
 import { availableProviders, modelFor, providerNameFor } from './index';
 import { BudgetExceededError, type RunContext, type Usage } from './types';
 
@@ -119,7 +119,7 @@ describe('inlineRefs', () => {
     const s = strictSchema(inlineRefs(tool.input_schema)) as any;
     expect(JSON.stringify(s)).not.toMatch(/\$ref|\$defs|__schema/);
     const concept = s.properties.concepts.items;
-    expect(concept.required).toEqual(['slug', 'name', 'summary', 'objectives', 'misconceptions', 'lesson', 'prerequisites', 'citations']);
+    expect(concept.required).toEqual(['slug', 'name', 'summary', 'objectives', 'misconceptions', 'prerequisites', 'citations']);
     expect(concept.properties.misconceptions.items.type).toBe('object');
     expect(concept.properties.misconceptions.items.required).toEqual(['id', 'description']);
     expect(concept.properties.objectives.items.type).toBe('string');
@@ -196,11 +196,76 @@ describe('toolAgent', () => {
     expect(bodies[2].messages.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'c2', content: 'sum=4' });
   });
 
+  it('drops large arguments of earlier calls from the history, and stops when stopWhen says so (Step 34)', async () => {
+    let accepted = false;
+    const submit = betaZodTool({
+      name: 'submit',
+      description: 'Submit a draft',
+      inputSchema: z.object({ draft: z.string() }),
+      run: async ({ draft }) => (draft.startsWith('good') ? ((accepted = true), 'Accepted.') : 'Not accepted: fix it.'),
+    });
+    const big = (p: string) => JSON.stringify({ draft: p + 'x'.repeat(5000) });
+    script = (_b, n) =>
+      n === 1
+        ? completion({ tool_calls: [{ id: 'c1', type: 'function', function: { name: 'submit', arguments: big('bad') } }] }, 'tool_calls')
+        : completion({ tool_calls: [{ id: 'c2', type: 'function', function: { name: 'submit', arguments: big('good') } }] }, 'tool_calls');
+    await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [submit], effort: 'low', maxIterations: 5, stopWhen: () => accepted });
+    // No closing round trip after the accepted submission.
+    expect(bodies).toHaveLength(2);
+    // The second request still carries the first (latest) draft in full, with its errors.
+    const first = bodies[1].messages.find((m: any) => m.role === 'assistant');
+    expect(first.tool_calls[0].function.arguments).toBe(big('bad'));
+    expect(bodies[1].messages.at(-1)).toMatchObject({ role: 'tool', content: 'Not accepted: fix it.' });
+  });
+
+  it('a third request carries only the latest large draft', async () => {
+    const submit = betaZodTool({ name: 'submit', description: 'Submit', inputSchema: z.object({ draft: z.string() }), run: async () => 'Not accepted: fix it.' });
+    const big = (p: string) => JSON.stringify({ draft: p + 'x'.repeat(5000) });
+    script = (_b, n) =>
+      n <= 2 ? completion({ tool_calls: [{ id: `c${n}`, type: 'function', function: { name: 'submit', arguments: big(`v${n}`) } }] }, 'tool_calls') : completion({ content: 'Gave up.' });
+    await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [submit], effort: 'low', maxIterations: 5 });
+    const calls = bodies[2].messages.filter((m: any) => m.role === 'assistant').map((m: any) => m.tool_calls[0].function.arguments);
+    expect(JSON.parse(calls[0]).omitted).toMatch(/earlier submit call/);
+    expect(calls[1]).toBe(big('v2'));
+  });
+
   it('waits out a 429 using retry-after, then succeeds', async () => {
     script = (_b, n) => (n === 1 ? { status: 429, headers: { 'retry-after': '1' }, json: { error: { message: 'rate limited' } } } : completion({ content: 'done' }));
     const t = Date.now();
     expect(await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 2 })).toBe('done');
     expect(Date.now() - t).toBeGreaterThanOrEqual(900);
+  });
+
+  it('keeps waiting out a per-minute 429 past five tries (parallel Verifier calls, Step 34)', async () => {
+    const tpm = { status: 429, headers: { 'retry-after': '0.05' }, json: { error: { message: 'Rate limit reached on tokens per minute (TPM): Limit 8000, Used 7200' } } };
+    script = (_b, n) => (n <= 7 ? tpm : completion({ content: 'done' }));
+    expect(await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 2 })).toBe('done');
+    expect(bodies).toHaveLength(8);
+  });
+
+  it('learns a per-request limit from a 413 and fits max_completion_tokens to it (Step 34)', async () => {
+    resetRequestLimits();
+    const tooLarge = { status: 413, json: { error: { message: 'Request too large for model `openai/gpt-oss-120b` on tokens per minute (TPM): Limit 8000, Requested 11899, please reduce your message size' } } };
+    script = (b, n) => (n === 1 || b.max_completion_tokens > 8000 ? tooLarge : completion({ content: 'done' }));
+    const opts = { system: 's', prompt: 'p', tools: [], effort: 'low' as const, maxIterations: 2, maxTokens: 32_000 };
+    expect(await groqProvider.toolAgent(run().ctx, opts)).toBe('done');
+    expect(bodies[0].max_completion_tokens).toBe(32_000);
+    expect(bodies[1].max_completion_tokens).toBeLessThan(8000 - 256);
+    expect(bodies[1].max_completion_tokens).toBeGreaterThanOrEqual(1024);
+    // Learned: the next request is fitted up front, with no 413 first.
+    expect(await groqProvider.toolAgent(run().ctx, opts)).toBe('done');
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2].max_completion_tokens).toBeLessThan(8000);
+    resetRequestLimits();
+  });
+
+  it('gives up on a 413 it cannot fit, with Groq\'s message', async () => {
+    resetRequestLimits();
+    script = () => ({ status: 413, json: { error: { message: 'Request too large: Limit 8000, Requested 9000' } } });
+    const err = await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 2, maxTokens: 1024 }).catch((e) => e);
+    expect(err.message).toMatch(/Groq 413: Request too large/);
+    expect(bodies).toHaveLength(1);
+    resetRequestLimits();
   });
 
   it('fails fast with a budget error when the daily quota is exhausted', async () => {

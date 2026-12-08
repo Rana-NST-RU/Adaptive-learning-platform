@@ -48,13 +48,50 @@ interface Completion {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MAX_ATTEMPTS = 5;
 const MAX_WAIT_MS = 60_000;
+/**
+ * Per-minute limits (8K tokens/min for 120b on the free tier) always clear, so
+ * a 429 for them is retried for up to this long rather than a fixed number of
+ * times: a Verifier makes two parallel calls per item, items verify in
+ * parallel, and five tries in lockstep all collided (Step 34).
+ */
+const PER_MINUTE_RETRY_MS = 120_000;
+/** Spread retries so parallel calls that were limited together don't return together. */
+const jittered = (ms: number) => ms + Math.random() * Math.min(2000, ms / 2);
 /** Groq's 400 when its own strict-mode output failed schema validation. */
 const GENERATION_REJECTED = /^Groq 400: .*(json_validate_failed|does not match the expected schema|failed to generate json)/i;
+
+/**
+ * Per-request token limits learned from Groq's 413s, by model. On the free
+ * tier a request counts its input plus (part of) max_completion_tokens against
+ * the 8K tokens-per-minute limit, so a generous max_completion_tokens alone
+ * makes a tiny request "too large" (Step 34). How much of it counts has varied
+ * from day to day, so the limit is learned, not hard-coded.
+ */
+const requestLimits = new Map<string, number>();
+/** For tests: forget learned limits. */
+export function resetRequestLimits() {
+  requestLimits.clear();
+}
+/** Rough input size in tokens (about 3.5 characters per token, erring high). */
+const inputEstimate = (body: Record<string, unknown>) => Math.ceil((JSON.stringify(body.messages ?? '').length + JSON.stringify(body.tools ?? '').length) / 3.5);
+/** Lower max_completion_tokens so the request fits a learned limit; false when it can't be lowered further. */
+function fitToLimit(body: Record<string, unknown>): boolean {
+  const limit = requestLimits.get(String(body.model));
+  const current = Number(body.max_completion_tokens);
+  if (!limit || !Number.isFinite(current)) return false;
+  const fitted = Math.max(1024, limit - inputEstimate(body) - 256);
+  if (fitted >= current) return false;
+  body.max_completion_tokens = fitted;
+  return true;
+}
 
 /** POST with retries: 429 honours retry-after (Groq's per-minute token limits are tight), 5xx/498 back off. */
 async function post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new AgentError('GROQ_API_KEY is not set');
+  const started = Date.now();
+  body = { ...body };
+  fitToLimit(body);
   for (let attempt = 1; ; attempt++) {
     let res: Response;
     try {
@@ -80,9 +117,19 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal): Promis
       if (/per day|\(TPD\)|\(RPD\)/i.test(message) || retryAfter * 1000 > MAX_WAIT_MS) {
         throw new BudgetExceededError(`Groq daily limit reached for ${String(body.model)}: ${message}`);
       }
-      if (attempt >= MAX_ATTEMPTS) throw new AgentError(`Groq 429: ${message}`);
-      await sleep(Math.min(MAX_WAIT_MS, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** (attempt - 1)));
+      const wait = jittered(Math.min(MAX_WAIT_MS, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** Math.min(attempt - 1, 5)));
+      if (Date.now() - started + wait > PER_MINUTE_RETRY_MS) throw new AgentError(`Groq 429: ${message}`);
+      await sleep(wait);
       continue;
+    }
+    if (res.status === 413) {
+      // "Request too large … Limit 8000, Requested 11899": learn the limit and
+      // retry once with a smaller completion allowance, if that can help.
+      const message = await errorMessage(res);
+      const limit = Number(/Limit (\d+)/.exec(message)?.[1]);
+      if (Number.isFinite(limit) && limit > 0) requestLimits.set(String(body.model), limit);
+      if (attempt < MAX_ATTEMPTS && fitToLimit(body)) continue;
+      throw new AgentError(`Groq 413: ${message}`);
     }
     if (!retryable || attempt >= MAX_ATTEMPTS) throw new AgentError(`Groq ${res.status}: ${await errorMessage(res)}`);
     await res.body?.cancel();
@@ -188,6 +235,27 @@ function functionTools(tools: AgentTool[]) {
   });
 }
 
+/** Tool-call arguments longer than this are dropped from earlier turns. */
+const KEEP_ARGS_CHARS = 2000;
+
+/**
+ * Replace large arguments of tool calls already in the history with a short
+ * note. Each turn resends the whole history, and Groq's free tier caps a
+ * request at 8K tokens per minute: an Architect that resubmitted a ~5K-token
+ * curriculum could never be answered (413, Step 34). The model keeps its
+ * latest call, which is the one the tool's errors refer to.
+ */
+function compactEarlierCalls(messages: Message[]) {
+  for (const m of messages) {
+    if (m.role !== 'assistant' || !m.tool_calls) continue;
+    m.tool_calls = m.tool_calls.map((c) =>
+      c.function.arguments.length > KEEP_ARGS_CHARS
+        ? { ...c, function: { ...c.function, arguments: JSON.stringify({ omitted: `An earlier ${c.function.name} call (${c.function.arguments.length} characters), left out to keep the request small. Its result follows.` }) } }
+        : c,
+    );
+  }
+}
+
 const issues = (e: z.ZodError) => e.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ');
 
 /** Run one tool call the way the Anthropic tool runner does: validate, run, return text (errors go back to the model). */
@@ -282,10 +350,12 @@ export const groqProvider: LlmProvider = {
       const msg = choice.message;
       if (msg.content) finalText = msg.content;
       if (!msg.tool_calls?.length) break;
+      compactEarlierCalls(messages);
       messages.push({ role: 'assistant', content: msg.content ?? null, tool_calls: msg.tool_calls });
       for (const call of msg.tool_calls) {
         messages.push({ role: 'tool', tool_call_id: call.id, name: call.function.name, content: await runTool(opts.tools, call) });
       }
+      if (opts.stopWhen?.()) break;
     }
     return finalText;
   },

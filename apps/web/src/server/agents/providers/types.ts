@@ -60,6 +60,13 @@ export interface ToolAgentOpts {
   tools: AgentTool[];
   /** Use the provider's own server-side web search (only when the provider has one). */
   nativeWebSearch?: { maxUses: number };
+  /**
+   * Checked after each round of tool calls: true ends the loop without asking
+   * the model for a closing reply (e.g. once a submission is accepted). Groq
+   * honours it, where every extra round trip resends the whole history against
+   * an 8K tokens-per-minute cap; Claude's tool runner ends on its own.
+   */
+  stopWhen?: () => boolean;
   effort: Effort;
   maxIterations: number;
   maxTokens?: number;
