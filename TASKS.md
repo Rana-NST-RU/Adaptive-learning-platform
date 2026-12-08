@@ -9,6 +9,11 @@ Steps are numbered in the order to do them. Mark a step `[x]` when done, and rec
 - **Placement probes count as session answers.** They appear in the session's right/answered totals and in the Coach's evidence, so the Coach may reflect on placement as if it were practice. Decide whether to exclude them.
 - **The Tutor still tries to confirm a confident learner's answer.** The guard cut 2 of 5 replies to the bored expert (Step 33). The learner sees the safe reply instead, which is clunky. Consider a softer redirect, or regenerate once with a reminder before falling back.
 - **Tutor persona samples are small** (2 conversations per persona). The leak rates are indicative; grow the set when the quota allows.
+- **Course building on a free Groq key (Step 34):** the Architect is now split into a graph pass and per-concept lesson calls (the user's choice). This passes the tests but **hasn't been run live on Groq yet**; that's the first thing in the next session.
+- **The Tutor still confirms a proposed answer in softer words (Step 34, live).** "You've identified the option that matches the key idea… go ahead and submit that choice" and "trust the reasoning… submit the choice you've selected". The opener guard misses these. Take it into Step 35.
+- **"Try again" after a failed build loses the learner's goal and uploaded files** (it goes back to an empty `/courses/new`).
+- **Agent-written items stored before Step 34 keep answer "a"** (not shuffled). No production data yet, so nothing to migrate.
+- **Jobs run one at a time:** a course build waited over 3 minutes behind another learner's Author job (Step 34).
 - **Coach judge calibration is noisy** (6–9 of 9). It needs more true cards with encouraging wording, plus human labels.
 - **Mastery may be too strict:** 28 answers at 68% gave 0 concepts mastered. Revisit with a simulation study or real data.
 - **Seed bank is thin:** 3 items per concept, so questions repeat after about 10 until the Author refills (which needs an LLM key).

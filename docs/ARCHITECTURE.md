@@ -208,6 +208,8 @@ Every agent is woken by an event; none runs on a timer or on the learner's criti
 | learner opens the tutor | Tutor (streamed, synchronous) | n/a | Socratic help on the current item |
 | short-answer submitted | Diagnostician grading (synchronous, low effort) | n/a | Free-text answer graded |
 
+Agent-written items are stored with their options shuffled (`shuffledOptions`, seeded by the stem; true/false and "all/none of the above" keep their places): models put the key first, and every Groq-written question had answer "a". The draft rules reject explanations or feedback that refer to options by letter or position.
+
 When a concept has no question to show (a new agent-built course, or a dry pool), the step reports `questions`: `writing` while an Author job for the concept is queued or running, `delayed` when its last job ended without questions (quota, budget, error, all rejected), and `unavailable` with no agents. The session says so honestly and polls more slowly after a failure, instead of promising questions "in under a minute" indefinitely.
 
 ```mermaid
@@ -307,6 +309,15 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
   - **Effort** maps to Claude's `effort` or Groq's `reasoning_effort`: `low` for Verifier pass 1, grading and Tutor turns; `medium` for Author, Director and Coach; `high` for Architect.
   - **Groq strict output** can't carry limit keywords (max length, ranges), so the adapter drops them and restates them in each field's description; Zod enforces them afterwards with one repair turn. A Groq 400 for its own rejected generation is resampled once.
   - **Groq gets self-contained schemas.** The SDK's Zod helper hoists nested types into `$defs` and points to them with `$ref` (`__schema0`…). Claude resolves them; gpt-oss on Groq saw only the names, so the Architect guessed the curriculum shape and every build failed (Step 34). The adapter inlines every `$ref` (`inlineRefs`) before sending tools or structured-output schemas.
+  - **Groq's free tier caps a request at 8K tokens per minute**, and the adapter works within it (Step 34):
+    - a per-minute 429 is retried with jitter for up to 2 minutes, not 5 tries in lockstep (parallel Verifier calls kept colliding);
+    - a 413 "Request too large … Limit N" teaches the adapter the limit for that model, and `max_completion_tokens` is then fitted to it (Groq counted a large completion allowance against the limit even for a tiny prompt);
+    - in tool loops, large arguments of earlier tool calls are replaced with a short note, since each turn resends the history;
+    - `stopWhen` ends a loop without a closing round trip (the Architect stops once a curriculum is accepted).
+  - **The Curriculum Architect works in two passes** (Step 34), because one response carrying reasoning plus a 10–16-concept curriculum with lessons didn't fit 8K tokens ("output truncated").
+    - **Graph pass:** a tool loop designs and validates the concepts, prerequisites, misconceptions and citations, without lessons. It stops once the curriculum is accepted.
+    - **Lesson pass:** one small structured call per concept (`architect/lesson.ts`), in order. Each sees the concept, its prerequisites and the material it cites, fenced as data.
+    - A lesson that fails leaves the concept on its summary (the UI already falls back to it) instead of failing the course. A budget or quota stop ends the pass. The run summary says how many lessons were written.
   - **Groq limits:** no prompt caching, refusal fallback or server-side web search. Its Developer plan allows about 8K tokens per minute on gpt-oss, so the adapter waits out 429s using `retry-after`.
 - **Web search (Strategy, `agents/websearch.ts`):** only used when no material was uploaded.
   1. Tavily (`TAVILY_API_KEY`) as a `web_search` tool, with any provider.
