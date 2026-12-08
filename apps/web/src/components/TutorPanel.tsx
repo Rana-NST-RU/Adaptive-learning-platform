@@ -45,7 +45,11 @@ export function TutorPanel({
     };
   }, [sessionId, itemId, nudge]);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), [messages]);
+  // A block body: scrollIntoView returns a promise in current Chrome, and an
+  // effect that returns one crashes React ("destroy is not a function", Step 34).
+  useEffect(() => {
+    void endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [messages]);
 
   async function send(text: string) {
     if (!text.trim() || busy) return;
