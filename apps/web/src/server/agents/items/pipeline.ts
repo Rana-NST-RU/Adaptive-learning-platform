@@ -13,7 +13,7 @@ import { searchKnowledge } from '../../rag/retrieve';
 import { withAgentRun } from '../runtime';
 import { runItemAuthor } from './author';
 import { verifyItem } from './verifier';
-import { levelFromLogit } from './rules';
+import { levelFromLogit, shuffledOptions } from './rules';
 
 /** Don't keep growing a concept's bank beyond this without a targeted reason. */
 export const MAX_ACTIVE_PER_CONCEPT = 15;
@@ -95,14 +95,15 @@ export async function generateItems(req: GenerateRequest): Promise<GenerateResul
         },
       );
       const d = verified.draft;
-      const answerIndex = d.options.findIndex((o) => o.correct);
+      const options = shuffledOptions(d.options, d.stem);
+      const answerIndex = options.findIndex((o) => o.correct);
       await db.insert(schema.items).values({
         conceptId: concept.id,
         format: d.options.length === 2 ? 'true_false' : d.code ? 'code_output' : 'mcq',
         stem: d.stem,
         code: d.code,
         codeLanguage: d.codeLanguage,
-        options: d.options.map((o, i) => ({
+        options: options.map((o, i) => ({
           id: letters[i]!,
           text: o.text,
           misconceptionId: o.correct ? null : o.misconceptionId,

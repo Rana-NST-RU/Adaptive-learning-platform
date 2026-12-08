@@ -155,8 +155,11 @@ describe('Director → Item Author → Verifier → bank', () => {
     for (const [d, status] of [[GOOD_1, 'active'], [GOOD_2, 'active'], [FLAWED, 'rejected']] as const) {
       const row = byStem.get(d.stem)!;
       const level = Math.round((d.level + 3) / 2);
-      expect(row).toMatchObject({ status, answer: 'a', authoredLevel: level, difficulty: authoredDifficultyToLogit(level), createdBy: 'agent:author' });
-      expect(row.options.map((o) => o.misconceptionId)).toEqual([null, NO_BASE, CALLS_LINEAR, null]);
+      expect(row).toMatchObject({ status, authoredLevel: level, difficulty: authoredDifficultyToLogit(level), createdBy: 'agent:author' });
+      // Stored shuffled (shuffledOptions): the key is whichever id holds the correct text.
+      expect(row.options.find((o) => o.id === row.answer)!.text).toBe(d.options.find((o) => o.correct)!.text);
+      expect(row.options.map((o) => o.id)).toEqual(['a', 'b', 'c', 'd']);
+      expect(row.options.map((o) => o.misconceptionId).sort()).toEqual([null, NO_BASE, CALLS_LINEAR, null].sort());
     }
     expect(byStem.get(FLAWED.stem)!.verifierNotes).toMatch(/REJECTED: blind solver chose option 2, key is 0/);
     expect(byStem.get(GOOD_1.stem)!.verifierNotes).toMatch(/^ACCEPTED/);

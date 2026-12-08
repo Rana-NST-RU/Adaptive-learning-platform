@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyRepairs, decide, levelFromLogit, similarity, validateDraft, type Audit, type BlindSolve, type DraftItem } from './rules';
+import { applyRepairs, decide, levelFromLogit, shuffledOptions, similarity, validateDraft, type Audit, type BlindSolve, type DraftItem } from './rules';
 
 const good: DraftItem = {
   stem: 'In a sorted array, the sum at the two pointers is less than the target. Which pointer should move?',
@@ -133,5 +133,36 @@ describe('applyRepairs', () => {
   });
   it('changes nothing unless the verdict is repair', () => {
     expect(applyRepairs(good, { ...base, verdict: 'accept', retags: [{ optionIndex: 0, misconceptionId: null }] }, ['tp-move-both'])).toBe(good);
+  });
+});
+
+describe('options are shuffled when stored (Step 34)', () => {
+  const opts = ['key', 'd1', 'd2', 'd3'].map((text) => ({ text, correct: text === 'key' }));
+
+  it('keeps every option, and is reproducible for a stem', () => {
+    const a = shuffledOptions(opts, 'What is a stack?');
+    expect(a.map((o) => o.text).sort()).toEqual(['d1', 'd2', 'd3', 'key']);
+    expect(shuffledOptions(opts, 'What is a stack?')).toEqual(a);
+    expect(opts.map((o) => o.text)).toEqual(['key', 'd1', 'd2', 'd3']); // input untouched
+  });
+
+  it('spreads the key over every position across questions', () => {
+    const at = [0, 0, 0, 0];
+    for (let i = 0; i < 400; i++) at[shuffledOptions(opts, `Question ${i}: which one?`).findIndex((o) => o.correct)]!++;
+    for (const n of at) expect(n).toBeGreaterThan(60); // ~100 each
+  });
+
+  it('leaves true/false alone and keeps "none of the above" last', () => {
+    const tf = [{ text: 'True' }, { text: 'False' }];
+    expect(shuffledOptions(tf, 'x')).toEqual(tf);
+    const nota = [...opts, { text: 'None of the above', correct: false }];
+    for (let i = 0; i < 20; i++) expect(shuffledOptions(nota, `q${i}`).at(-1)!.text).toBe('None of the above');
+  });
+
+  it('rejects explanations and feedback that point at a letter or position', () => {
+    expect(validateDraft({ ...good, explanation: `${good.explanation} So option (b) is right.` }, ctx).join()).toMatch(/not by letter or position/);
+    const fb = { ...good, options: good.options.map((o, i) => (i === 1 ? { ...o, feedback: 'Unlike the first option, this ignores the base case.' } : o)) };
+    expect(validateDraft(fb, ctx).join()).toMatch(/not by letter or position/);
+    expect(validateDraft(good, ctx)).toEqual([]);
   });
 });

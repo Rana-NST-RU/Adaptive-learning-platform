@@ -69,6 +69,11 @@ export function validateDraft(d: DraftItem, ctx: ValidationContext): string[] {
   const texts = d.options.map((o) => o.text.trim().toLowerCase());
   if (new Set(texts).size !== texts.length) errs.push('Option texts must be distinct.');
   if (d.options.some((o) => /^[A-Da-d][).:]\s/.test(o.text))) errs.push('Do not prefix options with letters; the UI adds them.');
+  // Options are shuffled when stored (shuffledOptions), so a letter or a position goes stale.
+  const POSITIONAL = /\b(?:option|choice|answer)\s*\(?[a-e]\)?(?![a-z])|\([a-e]\)|\b(?:first|second|third|fourth|last) (?:option|choice|answer)\b/i;
+  if ([d.explanation, ...d.options.map((o) => o.feedback)].some((t) => POSITIONAL.test(t))) {
+    errs.push('Refer to options by their content, not by letter or position: options are shuffled before learners see them.');
+  }
   if (d.options.some((o) => /all of the above|none of the above/i.test(o.text))) errs.push('Avoid "all/none of the above".');
 
   const known = new Set(ctx.misconceptionIds);
@@ -177,4 +182,31 @@ export function applyRepairs(draft: DraftItem, audit: Audit, catalogue: string[]
     return { ...o, misconceptionId: fix.misconceptionId && known.has(fix.misconceptionId) ? fix.misconceptionId : null };
   });
   return { ...draft, explanation: audit.repairedExplanation?.trim() || draft.explanation, options };
+}
+
+/**
+ * Display order for an agent-written item. Models tend to put the key first
+ * (every Groq-written Git question had answer "a", Step 34), and a fixed spot
+ * teaches "pick the first one". The order is a Fisher–Yates shuffle seeded by
+ * the stem, so it is reproducible. True/false stays as written, and "all / none
+ * of the above" options stay last.
+ */
+export function shuffledOptions<T extends { text: string }>(options: T[], seed: string): T[] {
+  if (options.length <= 2) return options;
+  const pinned = (o: T) => /\b(?:all|none|both|neither) of (?:the )?(?:above|these)\b/i.test(o.text);
+  const free = options.filter((o) => !pinned(o));
+  // FNV-1a hash of the seed, then mulberry32.
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  const rand = () => {
+    h = (h + 0x6d2b79f5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = free.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [free[i], free[j]] = [free[j]!, free[i]!];
+  }
+  return [...free, ...options.filter(pinned)];
 }
