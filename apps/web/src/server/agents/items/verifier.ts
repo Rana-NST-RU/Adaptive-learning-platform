@@ -43,6 +43,8 @@ export async function blindSolve(run: RunContext, draft: DraftItem): Promise<Bli
     prompt: `${renderQuestion(draft)}\n\nAnswer with the 0-based index of the best option.`,
     schema: BlindSolve,
     effort: 'medium',
+    // Groq counts the output allowance against its per-minute limit (Step 34); a solve is ~500 tokens.
+    maxTokens: 2_000,
   });
 }
 
@@ -67,7 +69,7 @@ export async function audit(
       ? `Sources:\n${sources.map((s) => `[${s.id}] ${s.title}\n${s.content}`).join('\n\n')}`
       : 'Sources: none were cited. Judge against uncontroversial textbook knowledge.',
   ].join('\n\n');
-  return structured(run, { system: AUDIT_SYSTEM, prompt, schema: Audit, effort: 'medium' });
+  return structured(run, { system: AUDIT_SYSTEM, prompt, schema: Audit, effort: 'medium', maxTokens: 4_000 });
 }
 
 export async function verifyItem(

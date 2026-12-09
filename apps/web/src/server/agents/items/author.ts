@@ -116,6 +116,9 @@ export async function runItemAuthor(run: RunContext, input: AuthorInput): Promis
     tools: [searchTool, listTool, submitTool],
     effort: 'medium',
     maxIterations: 6 + input.count * 3,
+    // Room for one turn's reasoning and a draft. Groq counts this allowance
+    // against its per-minute limit, so the 16K default throttled everything (Step 34).
+    maxTokens: 8_000,
   });
 
   return accepted;

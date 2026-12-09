@@ -77,53 +77,53 @@ export async function generateItems(req: GenerateRequest): Promise<GenerateResul
 
   let accepted = 0;
   const letters = 'abcde';
-  await Promise.all(
-    drafts.map(async (draft) => {
-      const sources = draft.citations.length
-        ? (await searchKnowledge({ courseId: concept.courseId, conceptId: concept.id, query: draft.stem, k: 8 })).filter((s) =>
-            draft.citations.includes(s.id),
-          )
-        : [];
-      const verified = await withAgentRun(
-        { agent: 'verifier', trigger: req.trigger, userId: req.userId, input: { conceptId: concept.id, stem: draft.stem } },
-        async (run) => {
-          const v = await verifyItem(run, draft, concept, sources);
-          return {
-            output: v,
-            summary: v.decision.accept ? `Verified a new ${concept.name} question` : `Rejected a flawed ${concept.name} question`,
-          };
-        },
-      );
-      const d = verified.draft;
-      const options = shuffledOptions(d.options, d.stem);
-      const answerIndex = options.findIndex((o) => o.correct);
-      await db.insert(schema.items).values({
-        conceptId: concept.id,
-        format: d.options.length === 2 ? 'true_false' : d.code ? 'code_output' : 'mcq',
-        stem: d.stem,
-        code: d.code,
-        codeLanguage: d.codeLanguage,
-        options: options.map((o, i) => ({
-          id: letters[i]!,
-          text: o.text,
-          misconceptionId: o.correct ? null : o.misconceptionId,
-          feedback: o.feedback,
-        })),
-        answer: letters[answerIndex]!,
-        explanation: d.explanation,
-        hints: d.hints,
-        authoredLevel: verified.decision.level,
-        difficulty: authoredDifficultyToLogit(verified.decision.level),
-        bloom: d.bloom,
-        citations: d.citations,
-        source: 'agent',
-        status: verified.decision.accept ? 'active' : 'rejected',
-        verifierNotes: verified.decision.notes,
-        createdBy: `agent:author`,
-      });
-      if (verified.decision.accept) accepted++;
-    }),
-  );
+  // One draft at a time: each verification makes two parallel calls, and three
+  // drafts at once (six calls) starved Groq's 8K tokens-per-minute limit (Step 34).
+  for (const draft of drafts) {
+    const sources = draft.citations.length
+      ? (await searchKnowledge({ courseId: concept.courseId, conceptId: concept.id, query: draft.stem, k: 8 })).filter((s) =>
+          draft.citations.includes(s.id),
+        )
+      : [];
+    const verified = await withAgentRun(
+      { agent: 'verifier', trigger: req.trigger, userId: req.userId, input: { conceptId: concept.id, stem: draft.stem } },
+      async (run) => {
+        const v = await verifyItem(run, draft, concept, sources);
+        return {
+          output: v,
+          summary: v.decision.accept ? `Verified a new ${concept.name} question` : `Rejected a flawed ${concept.name} question`,
+        };
+      },
+    );
+    const d = verified.draft;
+    const options = shuffledOptions(d.options, d.stem);
+    const answerIndex = options.findIndex((o) => o.correct);
+    await db.insert(schema.items).values({
+      conceptId: concept.id,
+      format: d.options.length === 2 ? 'true_false' : d.code ? 'code_output' : 'mcq',
+      stem: d.stem,
+      code: d.code,
+      codeLanguage: d.codeLanguage,
+      options: options.map((o, i) => ({
+        id: letters[i]!,
+        text: o.text,
+        misconceptionId: o.correct ? null : o.misconceptionId,
+        feedback: o.feedback,
+      })),
+      answer: letters[answerIndex]!,
+      explanation: d.explanation,
+      hints: d.hints,
+      authoredLevel: verified.decision.level,
+      difficulty: authoredDifficultyToLogit(verified.decision.level),
+      bloom: d.bloom,
+      citations: d.citations,
+      source: 'agent',
+      status: verified.decision.accept ? 'active' : 'rejected',
+      verifierNotes: verified.decision.notes,
+      createdBy: `agent:author`,
+    });
+    if (verified.decision.accept) accepted++;
+  }
 
   return { generated: drafts.length, accepted, rejected: drafts.length - accepted };
 }
