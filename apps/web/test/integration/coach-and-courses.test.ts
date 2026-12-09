@@ -252,6 +252,23 @@ describe('Course building', () => {
     await db.update(schema.jobs).set({ status: 'done' }).where(eq(schema.jobs.id, authorJob!.id));
   });
 
+  it('questions a straight-chain graph once, then accepts it when resubmitted unchanged', async () => {
+    const owner = await newUser();
+    const names = ['Variables', 'Loops', 'Functions', 'Lists', 'Dictionaries', 'Classes'];
+    const chain = names.map((name, i) => concept(name.toLowerCase(), name, i ? [names[i - 1]!.toLowerCase()] : []));
+    fake.on('architect', (r) => (r.turn < 2 ? { toolUse: [{ name: 'submit_curriculum', input: curriculum(chain) }] } : { text: 'Done.' }));
+    fake.on('lesson', (r) => ({ json: { lesson: `**${/Concept: ([^:]+):/.exec(r.prompt)![1]}** in one paragraph. ${sentences('Python').slice(0, 300)}` } }));
+    const { courseId: id } = await requestCourse(owner.id, 'Learn Python step by step', []);
+
+    await waitFor(async () => (await db.query.courses.findFirst({ where: eq(schema.courses.id, id) }))?.status === 'ready', 'the course to open');
+    await jobsIdle();
+    const calls = fake.calls('architect');
+    expect(calls[1]!.toolResults.at(-1)).toMatch(/^Not accepted yet: nearly every concept sits on one line/);
+    const [run] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, owner.id), eq(schema.agentRuns.agent, 'architect')));
+    expect(run!.toolCalls.map((t) => t.name)).toEqual(['submit_curriculum', 'submit_curriculum']);
+    expect(await db.select().from(schema.concepts).where(eq(schema.concepts.courseId, id))).toHaveLength(6);
+  });
+
   it('marks the course failed when the Architect never produces a valid curriculum', async () => {
     const owner = await newUser();
     fake.on('architect', () => ({ text: 'Here is a curriculum in prose instead of calling the tool.' }));
