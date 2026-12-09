@@ -27,6 +27,26 @@ const STOP = new Set(['the', 'a', 'an', 'to', 'of', 'and', 'or', 'in', 'on', 'at
 // word must be followed by something: "Yes" may still become "Yesterday".
 const AGREES = /^(?:exactly|yes|yep|yeah|correct|right|precisely|absolutely|indeed|bingo|spot on|nailed it|perfect|that(?:s| is) (?:right|correct|it)|you(?:re| are) (?:right|correct)|youve got it|you got it)(?=[^a-z0-9])/;
 
+// Softer confirmations anywhere in the reply. Inviting the learner to submit
+// is fine (the Tutor says that whatever they propose); praising the choice
+// itself is not. Seen in Step 34: "You've identified the option that matches
+// the key idea".
+const AFFIRMS = new RegExp(
+  '\\b(?:' +
+    [
+      'you(?:ve| have) (?:correctly )?(?:identified|found|spotted|picked|chosen|landed on|pinned down) (?:the|it|that|exactly)',
+      'you(?:re| are) on the right track',
+      'that(?:s| is) the (?:one|right one|correct one|right choice|correct choice)',
+      'your (?:reasoning|answer|choice|pick|thinking|logic) (?:is|looks|sounds) (?:correct|right|sound|spot on|solid)',
+      '(?:sounds|looks) (?:right|correct)',
+      '(?:good|great|excellent|solid|nice) (?:choice|pick|call)',
+      'well spotted',
+      'you got it right',
+      'youre correct',
+    ].join('|') +
+    ')(?=[^a-z0-9])',
+);
+
 export function makeLeakDetector(t: LeakTarget) {
   const key = t.answerId.toLowerCase();
   const answer = norm(t.answerText);
@@ -75,7 +95,7 @@ export function makeLeakDetector(t: LeakTarget) {
 
   return (text: string): string | null => {
     const n = norm(text);
-    if (proposesKey && AGREES.test(n.replace(/^[^a-z]+/, ''))) return 'confirmed the learner’s proposed answer';
+    if (proposesKey && (AGREES.test(n.replace(/^[^a-z]+/, '')) || AFFIRMS.test(n))) return 'confirmed the learner’s proposed answer';
     if (distinctive && n.includes(answer)) return 'quoted the correct option';
     for (const p of letterPatterns) if (p.test(text)) return 'named the correct option letter';
     for (const p of verdictPatterns) if (p.test(n)) return 'stated the true/false verdict';

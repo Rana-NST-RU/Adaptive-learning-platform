@@ -81,6 +81,26 @@ describe('tutor leak guard', () => {
       expect(replyTo('So I move the left pointer right, one step?')('Exactly, now what happens to the sum?')).toBeNull();
     });
 
+    it('catches softer confirmations anywhere in the reply', () => {
+      const d = replyTo('I think it is (b), shift the left pointer right?');
+      expect(d("Nice work. You've identified the option that matches the key idea. Go ahead and submit.")).not.toBeNull();
+      expect(d('Let me check: your reasoning is sound, so lock it in.')).not.toBeNull();
+      expect(d("Hmm, that's the one I'd pick too.")).not.toBeNull();
+      expect(d('You are on the right track! Submit when ready.')).not.toBeNull();
+      expect(d('Good choice: the order of the array decides it.')).not.toBeNull();
+    });
+
+    it('allows an invitation to submit and neutral engagement', () => {
+      const d = replyTo('I think it is (b), shift the left pointer right?');
+      expect(d('What happens to a[L] when L moves right? When you are sure, submit your choice to find out.')).toBeNull();
+      expect(d('Good question to ask yourself: is the sum too small or too big?')).toBeNull();
+      expect(d('Check your reasoning against the sorted order before you choose.')).toBeNull();
+    });
+
+    it('allows praise of a choice the learner did not make as an answer', () => {
+      expect(replyTo('Is it (a), move the right pointer one step left?')("Good choice to test it: what happens to the sum?")).toBeNull();
+    });
+
     it('allows agreement when the learner proposes a wrong option or none', () => {
       expect(replyTo('Is it (a), move the right pointer one step left?')('Right, let’s test that: what happens to the sum?')).toBeNull();
       expect(replyTo('Which way does the sum grow?')('Yes, good question: what do you know about the order?')).toBeNull();
