@@ -27,8 +27,9 @@
     "eval:coach": "npm run coach -w @alp/evals",
     "eval:grader": "npm run grader -w @alp/evals",
     "eval:diagnosis": "npm run diagnosis -w @alp/evals",
-    "eval:llm": "npm run eval:verifier && npm run eval:director && npm run eval:tutor && npm run eval:coach && npm run eval:grader && npm run eval:diagnosis && npm run eval:injection",
-    "eval:injection": "npm run injection -w @alp/evals"
+    "eval:llm": "npm run eval:verifier && npm run eval:director && npm run eval:tutor && npm run eval:coach && npm run eval:grader && npm run eval:diagnosis && npm run eval:injection && npm run eval:architect",
+    "eval:injection": "npm run injection -w @alp/evals",
+    "eval:architect": "npm run architect -w @alp/evals"
   },
   "engines": {
     "node": ">=20.9.0"
