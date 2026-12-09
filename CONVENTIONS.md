@@ -117,6 +117,7 @@ Update only what changed. The next agent should be able to continue without re-e
 
 - Evals read the engine from `dist`: rebuild after engine changes.
 - Groq's 120b quota is a rolling 24-hour window shared by all suites. Run the smallest suites first, and use `EVAL_ONLY` to resume.
+- The repo has no Prettier config or dependency, so bare `npx prettier` applies its defaults (double quotes, 80 columns). The house style is single quotes at about 160 columns: format only files you created, with `npx prettier --single-quote --print-width 160 --write <files>`, and don't reformat existing files.
 - Coach eval fixtures (`evals/goldens/coach-sessions.jsonl`) carry per-answer rows that must match their totals. The eval refuses fixtures that don't (`evidenceMismatches`).
 - Probe answers in placement never calibrate items and never update the learner model directly; the stored belief writes the states once at the end.
 - Learners who rate themselves "Brand new" (level 1) skip placement, as do courses with fewer than 3 concepts.

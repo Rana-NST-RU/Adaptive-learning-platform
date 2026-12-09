@@ -27,6 +27,7 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 | `npm run eval:grader` | Diagnostician grading of free-text answers against human labels (§3) | yes | nightly, on demand, PRs touching agents |
 | `npm run eval:diagnosis` | Diagnostician memory notes on labelled wrong-answer histories, with a calibrated judge (§3) | yes | nightly, on demand, PRs touching agents |
 | `npm run eval:injection` | Prompt-injection red team: attacks planted in sources for the Verifier, Tutor and lesson writer (§10) | yes | nightly, on demand, PRs touching agents |
+| `npm run eval:architect` | Curriculum Architect graph pass on 8 goals: shape in code, coverage, prerequisite edges and granularity by a judge (§6) | yes | nightly, on demand, PRs touching agents |
 
 `npm run eval` runs the free suites (retrieval needs a local Postgres, like the integration tests). Reports land in `evals/reports/<suite>.{json,md}`; the `.md` goes into the CI job summary and can be pasted into a PR. Each metric has a **gate** (a regression floor that fails the run) and, where EVALS sets one, a **target** shown beside it. Targets the engine doesn't meet yet are reported, never silently gated away. LLM suites run on whichever provider is configured: Groq or Claude, resolved like production (`ALP_PROVIDER…`, `GROQ_MODEL…`, `ALP_MODEL…`). They read keys from the shell, `apps/web/.env.local` or the repo-root `.env`, skip cleanly without a key, and stop at `EVAL_MAX_USD` per suite (checked between cases). Every report records the model.
 - **Separate baselines.** The gates were written with Claude in mind, so a Groq run is a baseline of its own.
@@ -370,6 +371,25 @@ Judges use a fixed rubric with anchors, run at low temperature-equivalent settin
 | Prerequisite precision | educator / judge labels per edge on a sample |
 | Granularity | each concept teachable in ≤ 30 min (judge) |
 | Citations | % of concepts with ≥ 1 source |
+
+### How the suite runs (`npm run eval:architect`)
+
+Each goal in `goldens/architect-goals.jsonl` (Git, photosynthesis, SQL, statistics, Python, machine learning, Spanish, DC circuits) has a learner level and a reference syllabus of 8–11 topics. Two goals carry short notes, searched in memory, so citations are measured. The real graph pass (`architect/design.ts`, no web search) designs each course; then:
+
+- **Shape, in code** (`architect/shape.ts`): accepted, concepts, edges, longest path, entry points, separate pieces, redundant edges (a → c when a → b → c), and whether the graph is a straight chain (every concept, or all but one, on one path; 6+ concepts).
+- **A judge, one call per course** (`lib/architect-judge.ts`): which concept covers each reference topic; each edge as needed, helpful, unnecessary or backwards; each concept as the right size (15–30 minutes of practice), too big or too small.
+
+| Metric | Gate | Target |
+|---|---|---|
+| Curricula accepted | ≥ 90% | |
+| Straight chains (after the nudge) | ≤ 25% | |
+| Reference topics covered (mean) | ≥ 70% | ≥ 85% |
+| Edges needed or helpful | ≥ 80% | ≥ 90% |
+| Backwards edges | 0 | |
+| Concepts at the right size | ≥ 80% | |
+| Concepts citing the notes (goals with notes) | ≥ 60% | |
+
+Strictly needed edges are reported, not gated. The judge has no educator labels yet, so its numbers are first-pass; calibrate it before tightening the gates. **Not yet run live** (written on 2026-12-09 after the Groq quota ran out).
 
 ## 7. RAG
 

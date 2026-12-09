@@ -210,6 +210,8 @@ Every agent is woken by an event; none runs on a timer or on the learner's criti
 
 Jobs run in two lanes, one job at a time in each: **interactive** (`coach_reflect`, `director_replan`, which a learner is waiting on) and **background** (question writing, course builds, memory notes). In one shared queue, a session's Coach card waited over 30 minutes behind question writing slowed by Groq's per-minute limit (Step 34). The Verifier checks an Author's drafts one at a time, and each agent asks for a realistic output allowance, because Groq counts the allowance against the per-minute limit.
 
+A claimed job holds a 20-minute lease (its `run_after` moves ahead). A job still `running` after its lease ran out was abandoned by a restart or crash: the next drain claims it again and notes it in `error`, and one already on its last attempt is marked failed. Before the lease such jobs stayed `running` for ever, and the slot's unique index blocked every new job for it (Step 36).
+
 Agent-written items are stored with their options shuffled (`shuffledOptions`, seeded by the stem; true/false and "all/none of the above" keep their places): models put the key first, and every Groq-written question had answer "a". The draft rules reject explanations or feedback that refer to options by letter or position.
 
 When a concept has no question to show (a new agent-built course, or a dry pool), the step reports `questions`: `writing` while an Author job for the concept is queued or running, `delayed` when its last job ended without questions (quota, budget, error, all rejected), and `unavailable` with no agents. The session says so honestly and polls more slowly after a failure, instead of promising questions "in under a minute" indefinitely.
@@ -318,7 +320,7 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
     - in tool loops, large arguments of earlier tool calls are replaced with a short note, since each turn resends the history;
     - `stopWhen` ends a loop without a closing round trip (the Architect stops once a curriculum is accepted).
   - **The Curriculum Architect works in two passes** (Step 34), because one response carrying reasoning plus a 10–16-concept curriculum with lessons didn't fit 8K tokens ("output truncated").
-    - **Graph pass:** a tool loop designs and validates the concepts, prerequisites, misconceptions and citations, without lessons. It stops once the curriculum is accepted.
+    - **Graph pass:** a tool loop designs and validates the concepts, prerequisites, misconceptions and citations, without lessons. It stops once the curriculum is accepted. It lives in `architect/design.ts` with no database access (the caller passes material search and the web plan), so `eval:architect` runs the same code. The first valid graph that is (nearly) one straight line gets one nudge to re-check its edges (`architect/shape.ts`); a resubmitted chain is accepted, since some topics are linear.
     - **Lesson pass:** one small structured call per concept (`architect/lesson.ts`), in order. Each sees the concept, its prerequisites and the material it cites, fenced as data.
     - A lesson that fails leaves the concept on its summary (the UI already falls back to it) instead of failing the course. A budget or quota stop ends the pass. The run summary says how many lessons were written.
   - **Groq limits:** no prompt caching, refusal fallback or server-side web search. Its Developer plan allows about 8K tokens per minute on gpt-oss, so the adapter waits out 429s using `retry-after`.

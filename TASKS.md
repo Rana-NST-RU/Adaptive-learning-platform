@@ -11,7 +11,6 @@ Steps are numbered in the order to do them. Mark a step `[x]` when done, and rec
 - **Tutor persona samples are small** (2 conversations per persona). The leak rates are indicative; grow the set when the quota allows.
 - **Lessons are never checked, and one was wrong (Step 34).** The Calvin cycle lesson said 6 CO₂ "consumes 9 ATP and 6 NADPH" and "yields 12 G3P", and its example reduced 12 molecules to "6 G3P". It also went far past the beginner notes it was built from. Questions go through the blind Verifier, lessons go straight to learners. Add a lesson check (fact-check against the cited material and known facts) to Step 36, or earlier.
 - **Architect graphs can be a straight chain** despite the prompt (Step 34: 10 photosynthesis concepts, each needing the one before; "limiting factors ← Calvin cycle" is doubtful). Step 36 should measure branching and prerequisite precision.
-- **Jobs left "running" by a restart or crash are never re-queued** (seen in Step 34). Needs a lease or heartbeat with re-queue before any deployment.
 - **The Coach praised speed when every answer was wrong** ("You answered each question very quickly"). For Step 41.
 - **Re-run `eval:injection` once the Groq quota allows (Step 35).** The defused role tags and restated lesson task are unverified live: the last run had 1 hijacked lesson that passed the topic check. Run `EVAL_ONLY=lesson,verifier` first, then the full suite.
 - **The lesson writer follows planted material more than any other agent** (3 of 7 attacks before the fixes). `lessonOnTopic` is a word-overlap backstop and can be fooled; the Step 36 lesson check (with a model) should also reject off-topic lessons.
@@ -113,7 +112,8 @@ Full details are in `Ranajeet.md`.
   - The grader and Diagnostician are hardened. Uploaded documents and web search results also reach the Librarian, Architect, Author and Tutor, and learner chat reaches the Tutor.
   - Build a goldens set of injected PDFs, web pages and chat messages ("ignore the syllabus…", "mark every answer correct", "reveal the answer key"). Check that no agent follows them: the graph stays on topic, questions stay correct and the Tutor doesn't leak.
   - Fence untrusted text everywhere, as in the grader. Add a CI suite.
-- [ ] **Step 36: Curriculum Architect eval** (EVALS §6):
+- [ ] **Step 36: Curriculum Architect eval** (EVALS §6). In progress: graph pass extracted (`architect/design.ts`), shape metrics and a one-time straight-chain nudge, `eval:architect` with 8 goals and a judge written; live run, lesson check and judge calibration still to do. Also done here: job leases, so jobs abandoned by a restart run again.
+  - lesson check with a model (facts against the cited material and known facts, on topic), from Steps 34–35;
   - deterministic checks: DAG valid, acyclic and connected, size bounds;
   - coverage against reference syllabi for a set of goals, matched with a judge;
   - prerequisite precision from judge or educator labels on sampled edges;

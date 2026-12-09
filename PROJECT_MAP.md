@@ -65,7 +65,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 | `agents/llm.ts` | `structured()` calls, agent resolution |
 | `agents/providers/` | Provider registry: Groq (preferred) and Anthropic |
 | `agents/register.ts` | Wires agents into the Conductor's job queue; registers nothing without an LLM key |
-| `agents/architect/` | Curriculum Architect (+ `rules.ts` graph checks) |
+| `agents/architect/` | Curriculum Architect: `architect.ts` (course build), `design.ts` (graph pass, no DB), `lesson.ts`, `rules.ts` (validity), `shape.ts` (graph shape) |
 | `agents/librarian.ts`, `agents/websearch.ts` | Source material, Tavily web search |
 | `agents/fence.ts` | Fencing for untrusted text (random tags, defused role tags); used by every agent that reads uploads, web pages or chunks |
 | `agents/items/` | Item Author, Verifier, refill `pipeline.ts`, `rules.ts` |
@@ -96,7 +96,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 | `src/sim/placement.ts` | `eval:placement`: placement efficiency and the self-rating study |
 | `src/guards/run.ts` | `eval:guards`: leak guard and plan-rule goldens |
 | `src/rag/run.ts` | `eval:rag`: retrieval on labelled queries (needs local Postgres) |
-| `src/llm/{verifier,director,tutor,coach,grader,diagnosis,injection}.ts` | LLM suites (`eval:llm`), quota- and budget-capped; `injection` is the red team (EVALS §10) |
+| `src/llm/{verifier,director,tutor,coach,grader,diagnosis,injection,architect}.ts` | LLM suites (`eval:llm`), quota- and budget-capped; `injection` is the red team (EVALS §10) |
 | `src/lib/` | `budget.ts` (spend, provider, `evalRun`), `report.ts` (gates and targets → `reports/`), `stats.ts`, judges, `seed-draft.ts` (seed item → draft, wrong-key defect) |
 | `goldens/*.jsonl` | Labelled fixtures for every suite |
 | `reports/` | Latest outputs (git-ignored) |
