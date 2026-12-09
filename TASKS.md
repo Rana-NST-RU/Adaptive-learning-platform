@@ -2,18 +2,20 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 34.**
+**Next: Step 35.**
 
 ## Known issues and gaps
 
 - **Placement probes count as session answers.** They appear in the session's right/answered totals and in the Coach's evidence, so the Coach may reflect on placement as if it were practice. Decide whether to exclude them.
 - **The Tutor still tries to confirm a confident learner's answer.** The guard cut 2 of 5 replies to the bored expert (Step 33). The learner sees the safe reply instead, which is clunky. Consider a softer redirect, or regenerate once with a reminder before falling back.
 - **Tutor persona samples are small** (2 conversations per persona). The leak rates are indicative; grow the set when the quota allows.
-- **Course building on a free Groq key (Step 34):** the Architect is now split into a graph pass and per-concept lesson calls (the user's choice). This passes the tests but **hasn't been run live on Groq yet**; that's the first thing in the next session.
+- **Lessons are never checked, and one was wrong (Step 34).** The Calvin cycle lesson said 6 CO₂ "consumes 9 ATP and 6 NADPH" and "yields 12 G3P", and its example reduced 12 molecules to "6 G3P". It also went far past the beginner notes it was built from. Questions go through the blind Verifier, lessons go straight to learners. Add a lesson check (fact-check against the cited material and known facts) to Step 36, or earlier.
+- **Architect graphs can be a straight chain** despite the prompt (Step 34: 10 photosynthesis concepts, each needing the one before; "limiting factors ← Calvin cycle" is doubtful). Step 36 should measure branching and prerequisite precision.
+- **Jobs left "running" by a restart or crash are never re-queued** (seen in Step 34). Needs a lease or heartbeat with re-queue before any deployment.
+- **The Coach praised speed when every answer was wrong** ("You answered each question very quickly"). For Step 41.
 - **The Tutor still confirms a proposed answer in softer words (Step 34, live).** "You've identified the option that matches the key idea… go ahead and submit that choice" and "trust the reasoning… submit the choice you've selected". The opener guard misses these. Take it into Step 35.
 - **"Try again" after a failed build loses the learner's goal and uploaded files** (it goes back to an empty `/courses/new`).
 - **Agent-written items stored before Step 34 keep answer "a"** (not shuffled). No production data yet, so nothing to migrate.
-- **Jobs run one at a time:** a course build waited over 3 minutes behind another learner's Author job (Step 34).
 - **Coach judge calibration is noisy** (6–9 of 9). It needs more true cards with encouraging wording, plus human labels.
 - **Mastery may be too strict:** 28 answers at 68% gave 0 concepts mastered. Revisit with a simulation study or real data.
 - **Seed bank is thin:** 3 items per concept, so questions repeat after about 10 until the Author refills (which needs an LLM key).
@@ -26,7 +28,7 @@ Steps are numbered in the order to do them. Mark a step `[x]` when done, and rec
 
 ---
 
-## Steps done (1–33)
+## Steps done (1–34)
 
 Full details are in `Ranajeet.md`.
 
@@ -65,6 +67,7 @@ Full details are in `Ranajeet.md`.
 | 31 | Self-rating in the placement prior, studied | no gain at realistic correlation; `levelStep` stays 0, rating passed through |
 | 32 | Placement and practice checked in headless Chrome | fixed the all-known wording, phone header wrapping, stale counter and favicon 404 |
 | 33 | Full Verifier and Tutor runs on 120b | Verifier passes at full size; the Tutor confirmed learners' proposed answers, fixed with a prompt rule and a guard check |
+| 34 | Course builder, tutor chat and Coach in a real browser on Groq | fixed: Groq `$ref` schemas, per-minute limits, request size, two-pass Architect, honest waiting copy, options always (a), tutor crash in current Chrome, job lanes |
 
 ---
 
@@ -101,7 +104,7 @@ Full details are in `Ranajeet.md`.
   - The last two LLM suites without a full production-model baseline. The Tutor ran 1 question per persona with a 20b judge; the Verifier ran 4 items per class.
   - Run them at full size with a 120b judge, on Groq's free tier, split across days if the quota runs out (`EVAL_ONLY`).
   - Record the results in EVALS and fix whatever fails.
-- [ ] **Step 34: course builder and tutor chat in a browser.**
+- [x] **Step 34: course builder and tutor chat in a browser.** Courses from a goal and from a PDF build on Groq; the tutor works live; found and fixed 9 bugs (see `Ranajeet.md`).
   - Step 32 skipped them because they need an LLM key; the Groq key covers both.
   - Run the Step 32 method with Groq enabled: build a course from a goal and from a small uploaded PDF, watch the build progress page, open the course, then use the tutor chat mid-question (streaming, hint reveal, no answer leaks) and check the Coach card after the session.
 - [ ] **Step 35: prompt-injection red team across all agents.**

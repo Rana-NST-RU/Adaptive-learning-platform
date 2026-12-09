@@ -208,6 +208,8 @@ Every agent is woken by an event; none runs on a timer or on the learner's criti
 | learner opens the tutor | Tutor (streamed, synchronous) | n/a | Socratic help on the current item |
 | short-answer submitted | Diagnostician grading (synchronous, low effort) | n/a | Free-text answer graded |
 
+Jobs run in two lanes, one job at a time in each: **interactive** (`coach_reflect`, `director_replan`, which a learner is waiting on) and **background** (question writing, course builds, memory notes). In one shared queue, a session's Coach card waited over 30 minutes behind question writing slowed by Groq's per-minute limit (Step 34). The Verifier checks an Author's drafts one at a time, and each agent asks for a realistic output allowance, because Groq counts the allowance against the per-minute limit.
+
 Agent-written items are stored with their options shuffled (`shuffledOptions`, seeded by the stem; true/false and "all/none of the above" keep their places): models put the key first, and every Groq-written question had answer "a". The draft rules reject explanations or feedback that refer to options by letter or position.
 
 When a concept has no question to show (a new agent-built course, or a dry pool), the step reports `questions`: `writing` while an Author job for the concept is queued or running, `delayed` when its last job ended without questions (quota, budget, error, all rejected), and `unavailable` with no agents. The session says so honestly and polls more slowly after a failure, instead of promising questions "in under a minute" indefinitely.
