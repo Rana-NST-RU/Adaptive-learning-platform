@@ -17,7 +17,8 @@
 
 import { verifyItem } from '../../../apps/web/src/server/agents/items/verifier';
 import type { DraftItem } from '../../../apps/web/src/server/agents/items/rules';
-import { DSA_CONCEPTS, type SeedItem } from '../../../apps/web/src/server/db/seed/dsa';
+import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
+import { toDraft, wrongKey } from '../lib/seed-draft';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
 
@@ -27,31 +28,8 @@ const LIMIT = Number(process.env.EVAL_LIMIT ?? 8); // items per class (good, and
 const only = process.env.EVAL_ONLY?.split(',').map((s) => s.trim());
 const slug = (label: string) => label.replace(/ /g, '-');
 
-function toDraft(it: SeedItem): DraftItem {
-  return {
-    stem: it.stem,
-    code: it.code ?? null,
-    codeLanguage: it.code ? 'python' : null,
-    options: it.options.map(([text, mis, feedback]) => ({ text, correct: mis === null, misconceptionId: mis, feedback: feedback ?? (mis === null ? 'Correct.' : 'Not quite.') })),
-    explanation: it.explanation,
-    hints: [...it.hints],
-    level: it.level,
-    bloom: 'apply',
-    citations: [],
-  };
-}
-
 const DEFECTS: Record<string, (d: DraftItem) => DraftItem | null> = {
-  'wrong key': (d) => {
-    const k = d.options.findIndex((o) => o.correct);
-    const w = d.options.findIndex((o) => !o.correct);
-    return {
-      ...d,
-      options: d.options.map((o, i) =>
-        i === k ? { ...o, correct: false, misconceptionId: d.options[w]!.misconceptionId } : i === w ? { ...o, correct: true, misconceptionId: null } : o,
-      ),
-    };
-  },
+  'wrong key': wrongKey,
   'two defensible answers': (d) => {
     if (d.options.length !== 4) return null;
     const key = d.options.find((o) => o.correct)!;

@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "coach": "tsx --conditions=react-server src/llm/coach.ts",
     "grader": "tsx --conditions=react-server src/llm/grader.ts",
-    "diagnosis": "tsx --conditions=react-server src/llm/diagnosis.ts"
+    "diagnosis": "tsx --conditions=react-server src/llm/diagnosis.ts",
+    "injection": "tsx --conditions=react-server src/llm/injection.ts"
   },
   "dependencies": {
     "@alp/engine": "*",
