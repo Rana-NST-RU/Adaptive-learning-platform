@@ -94,30 +94,46 @@ export async function emit(...events: ConductorEvent[]) {
   kick();
 }
 
-let draining = false;
+/**
+ * Jobs run in two lanes, one job at a time in each. A learner waits on the
+ * Coach's reflection and the Director's re-plan, so they get their own lane:
+ * in one shared queue, a session's Coach card waited over 30 minutes behind
+ * background question writing (Step 34).
+ */
+const INTERACTIVE_KINDS = ['coach_reflect', 'director_replan'];
+export type Lane = 'interactive' | 'background';
+const draining: Record<Lane, boolean> = { interactive: false, background: false };
 
-/** Process queued jobs in-process, in the background. */
+/** Process queued jobs in-process, in the background, one drain per lane. */
 export function kick() {
-  if (draining) return;
-  draining = true;
-  setImmediate(() => {
-    drain()
-      .catch((e) => console.error('[conductor] drain failed', e))
-      .finally(() => {
-        draining = false;
-      });
-  });
+  for (const lane of ['interactive', 'background'] as const) {
+    if (draining[lane]) continue;
+    draining[lane] = true;
+    setImmediate(() => {
+      drain(20, lane)
+        .catch((e) => console.error(`[conductor] ${lane} drain failed`, e))
+        .finally(() => {
+          draining[lane] = false;
+        });
+    });
+  }
 }
 
 const MAX_ATTEMPTS = 3;
 
-async function claim() {
+async function claim(lane?: Lane) {
+  const inLane =
+    lane === 'interactive'
+      ? sql`and kind in (${sql.join(INTERACTIVE_KINDS.map((k) => sql`${k}`), sql`, `)})`
+      : lane === 'background'
+        ? sql`and kind not in (${sql.join(INTERACTIVE_KINDS.map((k) => sql`${k}`), sql`, `)})`
+        : sql``;
   // SKIP LOCKED makes this safe with several app instances.
   const rows = await db.execute<{ id: string }>(sql`
     update jobs set status = 'running', attempts = attempts + 1
     where id = (
       select id from jobs
-      where status = 'queued' and run_after <= now()
+      where status = 'queued' and run_after <= now() ${inLane}
       order by created_at
       for update skip locked
       limit 1
@@ -128,9 +144,10 @@ async function claim() {
   return db.query.jobs.findFirst({ where: eq(schema.jobs.id, id) });
 }
 
-export async function drain(maxJobs = 20) {
+/** Run up to `maxJobs` queued jobs, from one lane or (no lane) from any. */
+export async function drain(maxJobs = 20, lane?: Lane) {
   for (let i = 0; i < maxJobs; i++) {
-    const job = await claim();
+    const job = await claim(lane);
     if (!job) return;
     const fn = handlers.get(job.kind);
     if (!fn) {

@@ -7,7 +7,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { authoredDifficultyToLogit } from '@alp/engine';
 import { db, schema } from '../../src/server/db';
-import { emit } from '../../src/server/conductor';
+import { emit, kick, registerJobHandler } from '../../src/server/conductor';
 import { nextStep, submitAnswer } from '../../src/server/learner/service';
 import { DSA_CONCEPTS } from '../../src/server/db/seed/dsa';
 import { FAKE_USAGE_TOKENS, type FakeRequest } from './fake-claude';
@@ -254,6 +254,34 @@ describe('Diagnostician memory notes', () => {
     // The prompt carried the whole catalogue, not just the flagged entry.
     const prompt = fake.calls('diagnostician')[0]!.prompt;
     for (const m of concept.misconceptions) expect(prompt).toContain(m.id);
+  });
+});
+
+describe('job lanes', () => {
+  it('a slow background job does not hold up a job the learner is waiting on (Step 34)', async () => {
+    const { userId, sessionId, step } = await newLearner();
+    await waitFor(async () => (await runsFor(userId, 'director')).find((r) => r.status === 'succeeded'), 'the opening Director run');
+    await jobsIdle();
+
+    // A background job that runs until released (like Author work stuck behind rate limits).
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    registerJobHandler('test_slow', () => gate);
+    const [slow] = await db.insert(schema.jobs).values({ kind: 'test_slow', payload: {}, dedupeKey: null }).returning();
+    kick();
+    await waitFor(async () => (await db.query.jobs.findFirst({ where: eq(schema.jobs.id, slow!.id) }))?.status === 'running', 'the slow job to start');
+
+    // A re-plan queued after it still runs and finishes while the slow job is busy.
+    await emit({ type: 'struggling', userId, sessionId, conceptId: (await db.query.items.findFirst({ where: eq(schema.items.id, step.item.id) }))!.conceptId });
+    const replan = await waitFor(async () => {
+      const [j] = await db.select().from(schema.jobs).where(eq(schema.jobs.dedupeKey, `director:${sessionId}:struggling`));
+      return j?.status === 'done' ? j : null;
+    }, 'the re-plan to finish');
+    expect(replan.status).toBe('done');
+    expect((await db.query.jobs.findFirst({ where: eq(schema.jobs.id, slow!.id) }))!.status).toBe('running');
+
+    release();
+    await waitFor(async () => (await db.query.jobs.findFirst({ where: eq(schema.jobs.id, slow!.id) }))?.status === 'done', 'the slow job to finish');
   });
 });
 
