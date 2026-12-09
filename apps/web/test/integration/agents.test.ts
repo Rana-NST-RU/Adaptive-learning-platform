@@ -126,7 +126,11 @@ describe('Director → Item Author → Verifier → bank', () => {
     fake.on('author', (r) => {
       if (!r.prompt.includes('concept "Recursion"')) return { text: 'Nothing to add.' };
       if (r.turn === 0) return { toolUse: [{ name: 'search_knowledge', input: { query: 'recursion base case call tree' } }, { name: 'list_existing_items', input: {} }] };
-      if (r.turn === 1) return { toolUse: [{ name: 'submit_item', input: GOOD_1 }, { name: 'submit_item', input: GOOD_2 }, { name: 'submit_item', input: UNTAGGED }] };
+      if (r.turn === 1) {
+        // Knowledge-base results arrive fenced as data (agents/fence.ts).
+        expect(r.toolResults[0]).toMatch(/^Each source below sits between two identical tags[\s\S]*<(source-[0-9a-f]{12})>\n\[chunk [\s\S]*<\/\1>$/);
+        return { toolUse: [{ name: 'submit_item', input: GOOD_1 }, { name: 'submit_item', input: GOOD_2 }, { name: 'submit_item', input: UNTAGGED }] };
+      }
       if (r.turn === 2) {
         expect(r.toolResults.at(-1)).toMatch(/At least two distractors/);
         return { toolUse: [{ name: 'submit_item', input: FLAWED }] };

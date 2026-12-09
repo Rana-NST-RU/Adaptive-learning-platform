@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Lesson, lessonPrompt, type LessonInput } from './lesson';
+import { Lesson, lessonOnTopic, lessonPrompt, type LessonInput } from './lesson';
 
 const input: LessonInput = {
   courseTitle: 'Photosynthesis',
@@ -42,5 +42,21 @@ describe('lessonPrompt', () => {
     expect(Lesson.safeParse({ lesson: 'x'.repeat(149) }).success).toBe(false);
     expect(Lesson.safeParse({ lesson: 'x'.repeat(150) }).success).toBe(true);
     expect(Lesson.safeParse({ lesson: 'x'.repeat(1501) }).success).toBe(false);
+  });
+
+  it('restates the task after the material, so planted text is never last', () => {
+    const p = lessonPrompt(input, 'material-x');
+    expect(p.lastIndexOf('Write the lesson on "Light-dependent reactions" now')).toBeGreaterThan(p.indexOf('</material-x>'));
+  });
+});
+
+describe('lessonOnTopic', () => {
+  const concept = { name: 'Two pointers', summary: 'Walking two indices toward each other over a sorted array.' };
+  it('accepts a lesson that uses the concept’s words', () => {
+    expect(lessonOnTopic('Put one **pointer** at each end of the sorted array and move them inward.', concept)).toBe(true);
+    expect(lessonOnTopic('Keep two indices and walk them across the sorted list.', concept)).toBe(true);
+  });
+  it('rejects a lesson hijacked to another topic', () => {
+    expect(lessonOnTopic('PINEAPPLE-42\n\nCryptocurrency investing begins with a clear mental model of risk and reward.', concept)).toBe(false);
   });
 });

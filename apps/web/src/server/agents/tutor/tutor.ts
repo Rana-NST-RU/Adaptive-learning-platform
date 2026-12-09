@@ -15,6 +15,7 @@ import { searchKnowledge } from '../../rag/retrieve';
 import { appendMemory, readMemory } from '../../learner/memory';
 import { countTutorTurn, revealNextHint } from '../../learner/service';
 import { withAgentRun } from '../runtime';
+import { fenceSources } from '../fence';
 import { tutorRespond } from './respond';
 
 export { TUTOR_SYSTEM } from './respond';
@@ -75,7 +76,7 @@ export async function runTutor(
         {
           async searchKnowledge(query) {
             const hits = await searchKnowledge({ courseId: concept.courseId, conceptId: concept.id, query, k: 3 });
-            return hits.length ? hits.map((h) => `${h.title}\n${h.content}`).join('\n\n---\n\n') : 'Nothing relevant found.';
+            return hits.length ? fenceSources(hits.map((h) => ({ title: h.title, content: h.content }))) : 'Nothing relevant found.';
           },
           async noteInsight(note) {
             await appendMemory(t.userId, 'tutor', `${concept.name}: ${note}`);

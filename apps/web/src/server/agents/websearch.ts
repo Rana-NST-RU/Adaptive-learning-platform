@@ -11,6 +11,7 @@ import 'server-only';
 import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { hasNativeWebSearch, traced, type AgentTool, type RunContext } from './llm';
+import { fenceSources } from './fence';
 
 /** TAVILY_API_KEY is the documented name; TAVILY_WEB_SEARCH is accepted as an alias. */
 export function tavilyKey(): string | null {
@@ -59,7 +60,7 @@ export function webSearchFor(run: RunContext, maxUses = 4): WebSearchPlan {
         used++;
         const results = await tavilySearch(query, 5);
         return results.length
-          ? results.map((r, i) => `[web ${i + 1}] ${r.title} (${r.url})\n${r.content}`).join('\n\n---\n\n')
+          ? fenceSources(results.map((r, i) => ({ label: `[web ${i + 1}]`, title: `${r.title} (${r.url})`, content: r.content })))
           : 'No web results.';
       }),
     });
