@@ -289,6 +289,35 @@ describe('job lanes', () => {
   });
 });
 
+describe('abandoned jobs', () => {
+  it('a job left running by a restart is claimed again once its lease expires; one out of attempts fails', async () => {
+    const ran: string[] = [];
+    registerJobHandler('test_restart', async (p) => {
+      ran.push(String(p.name));
+    });
+    const past = new Date(Date.now() - 60_000);
+    const future = new Date(Date.now() + 10 * 60_000);
+    const [abandoned, exhausted, live] = await db
+      .insert(schema.jobs)
+      .values([
+        { kind: 'test_restart', payload: { name: 'abandoned' }, dedupeKey: 'test:abandoned', status: 'running', attempts: 1, runAfter: past },
+        { kind: 'test_restart', payload: { name: 'exhausted' }, dedupeKey: null, status: 'running', attempts: 3, runAfter: past },
+        { kind: 'test_restart', payload: { name: 'live' }, dedupeKey: null, status: 'running', attempts: 1, runAfter: future },
+      ])
+      .returning();
+    const job = (id: string) => db.query.jobs.findFirst({ where: eq(schema.jobs.id, id) });
+
+    kick();
+    await waitFor(async () => (await job(abandoned!.id))?.status === 'done' && (await job(exhausted!.id))?.status === 'failed', 'the abandoned jobs to settle');
+    expect(ran).toEqual(['abandoned']);
+    expect(await job(abandoned!.id)).toMatchObject({ attempts: 2, error: null });
+    expect(await job(exhausted!.id)).toMatchObject({ attempts: 4, error: expect.stringMatching(/^abandoned mid-run/) });
+    // A job whose lease hasn't run out is left alone (it may be running in another process).
+    expect(await job(live!.id)).toMatchObject({ status: 'running', attempts: 1 });
+    await db.delete(schema.jobs).where(eq(schema.jobs.id, live!.id));
+  });
+});
+
 describe('failures and budgets', () => {
   it('a failed agent call is traced, and the job is re-queued with backoff instead of lost', async () => {
     fake.on('director', () => ({ status: 400, message: 'fake Claude: simulated bad request' }));

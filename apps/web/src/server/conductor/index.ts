@@ -73,7 +73,11 @@ export async function emit(...events: ConductorEvent[]) {
   // Only queue work some agent can actually do (none are registered when no
   // Claude credential is configured), so the queue doesn't fill with no-ops.
   const rows = events.flatMap(route).filter((r) => handlers.has(r.kind));
-  if (rows.length === 0) return;
+  if (rows.length === 0) {
+    // Still drain: after a restart, queued and abandoned jobs wait for the next kick.
+    if (handlers.size > 0) kick();
+    return;
+  }
   for (const r of rows) {
     // Cooldown: don't redo the same slot soon after it last ran. Without this,
     // a thin item pool triggers an Author run on nearly every question.
@@ -121,6 +125,16 @@ export function kick() {
 
 const MAX_ATTEMPTS = 3;
 
+/**
+ * A claimed job holds a lease: its run_after moves this far ahead. A job still
+ * "running" after its lease ran out was abandoned (the process restarted or
+ * crashed mid-job) and is claimed again; before leases it stayed "running"
+ * for ever and its slot's unique index blocked every new job for that slot.
+ * Longer than any job runs (a course build with Groq rate-limit waits takes
+ * minutes), so a live job is never claimed twice.
+ */
+const LEASE_MINUTES = 20;
+
 async function claim(lane?: Lane) {
   const inLane =
     lane === 'interactive'
@@ -128,12 +142,15 @@ async function claim(lane?: Lane) {
       : lane === 'background'
         ? sql`and kind not in (${sql.join(INTERACTIVE_KINDS.map((k) => sql`${k}`), sql`, `)})`
         : sql``;
-  // SKIP LOCKED makes this safe with several app instances.
+  // SKIP LOCKED makes this safe with several app instances. In SET, "status"
+  // is the old value, so a reclaimed job is marked in its error.
   const rows = await db.execute<{ id: string }>(sql`
-    update jobs set status = 'running', attempts = attempts + 1
+    update jobs set status = 'running', attempts = attempts + 1,
+      run_after = now() + make_interval(mins => ${LEASE_MINUTES}),
+      error = case when status = 'running' then 'abandoned mid-run (lease expired; process restarted?)' else error end
     where id = (
       select id from jobs
-      where status = 'queued' and run_after <= now() ${inLane}
+      where status in ('queued', 'running') and run_after <= now() ${inLane}
       order by created_at
       for update skip locked
       limit 1
@@ -149,6 +166,11 @@ export async function drain(maxJobs = 20, lane?: Lane) {
   for (let i = 0; i < maxJobs; i++) {
     const job = await claim(lane);
     if (!job) return;
+    // Abandoned on its last attempt: don't run it a fourth time.
+    if (job.attempts > MAX_ATTEMPTS) {
+      await db.update(schema.jobs).set({ status: 'failed' }).where(eq(schema.jobs.id, job.id));
+      continue;
+    }
     const fn = handlers.get(job.kind);
     if (!fn) {
       await db.update(schema.jobs).set({ status: 'done', error: 'no handler (agents disabled?)' }).where(eq(schema.jobs.id, job.id));
