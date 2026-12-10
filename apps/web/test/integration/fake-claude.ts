@@ -20,6 +20,7 @@ export const AGENTS = {
   coach: 'You are the Coach',
   architect: 'You are the Curriculum Architect',
   lesson: 'You write the first-exposure lesson',
+  lesson_review: 'You check a first-exposure lesson',
   librarian: 'You prepare documents for retrieval',
   diagnostician: 'You are the Diagnostician',
   grader: 'You grade short free-text answers',

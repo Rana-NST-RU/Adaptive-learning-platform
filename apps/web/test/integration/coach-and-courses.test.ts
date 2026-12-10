@@ -186,6 +186,11 @@ describe('Course building', () => {
       const name = /Concept: ([^:]+):/.exec(r.prompt)![1]!;
       return { json: { lesson: name === 'Recursion' ? 'Too short.' : `**${name}** in one paragraph. ${sentences(name).slice(0, 400)}` } };
     });
+    // Review: the Loops lesson has a factual error, so it is not published.
+    fake.on('lesson_review', (r) => {
+      const loops = r.prompt.includes('Concept: Loops:');
+      return { json: { onTopic: true, strayText: null, errors: loops ? [{ claim: 'A for loop runs once', correction: 'It runs once per item' }] : [] } };
+    });
     const { courseId: id } = await requestCourse(owner.id, 'Learn Python basics from my notes', [{ title: 'python-notes.md', kind: 'upload', text: NOTES }]);
     expect((await db.query.courses.findFirst({ where: eq(schema.courses.id, id) }))!.status).toBe('building');
 
@@ -219,6 +224,11 @@ describe('Course building', () => {
     // Lessons came from the second pass; the one that failed leaves the concept on its summary.
     expect(concepts.find((c) => c.slug === 'variables')!.lesson).toMatch(/^\*\*Variables\*\* in one paragraph/);
     expect(concepts.find((c) => c.slug === 'recursion')!.lesson).toBeNull();
+    expect(concepts.find((c) => c.slug === 'loops')!.lesson).toBeNull(); // the review found an error
+    // Only drafts that passed the writer are reviewed, each fenced as data.
+    const reviews = fake.calls('lesson_review');
+    expect(new Set(reviews.map((c) => /Concept: ([^:]+):/.exec(c.prompt)![1]))).toEqual(new Set(['Variables', 'Loops', 'Functions']));
+    expect(reviews[0]!.prompt).toMatch(/Lesson to check:\n<(lesson-[0-9a-f]{12})>\n[\s\S]*<\/\1>/);
     const lessonCalls = fake.calls('lesson');
     expect(new Set(lessonCalls.map((c) => /Concept: ([^:]+):/.exec(c.prompt)![1]))).toEqual(new Set(['Variables', 'Loops', 'Functions', 'Recursion']));
     // The cited upload reaches the lesson for Variables, fenced as data; prerequisites are named.
@@ -230,7 +240,7 @@ describe('Course building', () => {
 
     // Architect traced: search, the rejected submit, the accepted one.
     const [run] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, owner.id), eq(schema.agentRuns.agent, 'architect')));
-    expect(run).toMatchObject({ status: 'succeeded', summary: 'Designed “Python Foundations”: 4 concepts, 3 of 4 lessons written' });
+    expect(run).toMatchObject({ status: 'succeeded', summary: 'Designed “Python Foundations”: 4 concepts, 2 of 4 lessons written' });
     expect(run!.toolCalls.map((t) => t.name)).toEqual(['search_material', 'submit_curriculum', 'submit_curriculum']);
 
     // Opened: owner enrolled, the entry concept got an Author job, and a session can start on it.
@@ -258,6 +268,7 @@ describe('Course building', () => {
     const chain = names.map((name, i) => concept(name.toLowerCase(), name, i ? [names[i - 1]!.toLowerCase()] : []));
     fake.on('architect', (r) => (r.turn < 2 ? { toolUse: [{ name: 'submit_curriculum', input: curriculum(chain) }] } : { text: 'Done.' }));
     fake.on('lesson', (r) => ({ json: { lesson: `**${/Concept: ([^:]+):/.exec(r.prompt)![1]}** in one paragraph. ${sentences('Python').slice(0, 300)}` } }));
+    fake.on('lesson_review', () => ({ json: { onTopic: true, strayText: null, errors: [] } }));
     const { courseId: id } = await requestCourse(owner.id, 'Learn Python step by step', []);
 
     await waitFor(async () => (await db.query.courses.findFirst({ where: eq(schema.courses.id, id) }))?.status === 'ready', 'the course to open');

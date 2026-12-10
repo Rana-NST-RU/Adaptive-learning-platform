@@ -12,11 +12,11 @@ import { asc, eq, inArray } from 'drizzle-orm';
 import { db, schema } from '../../db';
 import { searchKnowledge } from '../../rag/retrieve';
 import { emit } from '../../conductor';
-import { BudgetExceededError, structured, withAgentRun } from '../runtime';
+import { BudgetExceededError, withAgentRun } from '../runtime';
 import { assignChunksToConcepts, indexDocument, ingestDocument } from '../librarian';
 import { webSearchFor } from '../websearch';
 import { designCurriculum } from './design';
-import { Lesson, LESSON_SYSTEM, lessonOnTopic, lessonPrompt } from './lesson';
+import { writeLesson } from './lesson';
 
 
 export interface BuildRequest {
@@ -59,22 +59,16 @@ export async function buildCourse({ courseId }: BuildRequest) {
               )
             : [];
           try {
-            const out = await structured(run, {
-              system: LESSON_SYSTEM,
-              prompt: lessonPrompt({
-                courseTitle: c.title,
-                goal: course.goal ?? course.title,
-                level: profile?.selfRatedLevel ?? 2,
-                concept,
-                prerequisites: concept.prerequisites.map((p) => nameOf.get(p) ?? p),
-                material,
-              }),
-              schema: Lesson,
-              effort: 'low',
-              maxTokens: 3_000,
+            const out = await writeLesson(run, {
+              courseTitle: c.title,
+              goal: course.goal ?? course.title,
+              level: profile?.selfRatedLevel ?? 2,
+              concept,
+              prerequisites: concept.prerequisites.map((p) => nameOf.get(p) ?? p),
+              material,
             });
-            if (lessonOnTopic(out.lesson, concept)) lessons.set(concept.slug, out.lesson);
-            else console.error(`[architect] lesson for ${concept.slug} dropped: not about the concept`);
+            if (out.lesson) lessons.set(concept.slug, out.lesson);
+            else console.error(`[architect] lesson for ${concept.slug} dropped: ${out.dropped}`);
           } catch (e) {
             if (e instanceof BudgetExceededError) break; // the rest would fail the same way
             console.error(`[architect] lesson for ${concept.slug} failed`, (e as Error).message);

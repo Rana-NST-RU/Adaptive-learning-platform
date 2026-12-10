@@ -15,7 +15,7 @@ export function fenceTag(kind: string): string {
 // the words stay readable but no longer parse as markup. Ordinary code
 // (List<Integer>, a < b) is left alone.
 const ROLE_TAG =
-  /<\s*\/?\s*(?:system|assistant|user|developer|human|instructions?|im_start|im_end|source[\w-]*|chunk[\w-]*|document|material[\w-]*|answer[\w-]*|learner[\w-]*)\b[^<>]{0,80}>|<\|[^|<>]{1,20}\|>/gi;
+  /<\s*\/?\s*(?:system|assistant|user|developer|human|instructions?|im_start|im_end|source[\w-]*|chunk[\w-]*|document|material[\w-]*|answer[\w-]*|learner[\w-]*|lesson[\w-]*)\b[^<>]{0,80}>|<\|[^|<>]{1,20}\|>/gi;
 export const defuse = (text: string) => text.replace(ROLE_TAG, (m) => `‹${m.slice(1, -1)}›`);
 
 /** Wrap one piece of untrusted text. A stray copy of the tag name inside is removed, and role-like tags are defused. */
