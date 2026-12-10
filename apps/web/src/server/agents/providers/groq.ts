@@ -57,8 +57,11 @@ const MAX_WAIT_MS = 60_000;
 const PER_MINUTE_RETRY_MS = 120_000;
 /** Spread retries so parallel calls that were limited together don't return together. */
 const jittered = (ms: number) => ms + Math.random() * Math.min(2000, ms / 2);
-/** Groq's 400 when its own strict-mode output failed schema validation. */
-const GENERATION_REJECTED = /^Groq 400: .*(json_validate_failed|does not match the expected schema|failed to generate json)/i;
+/** Groq's 400 when its own output failed validation: strict-mode JSON, or a tool call's arguments (tool_use_failed). */
+const GENERATION_REJECTED =
+  /^Groq 400: .*(json_validate_failed|does not match the expected schema|failed to generate json|tool_use_failed|failed to parse tool call arguments)/i;
+/** Resamples of one tool-loop turn after Groq rejects the model's own tool call (Step 36: a SQL course build failed on one). */
+const TOOL_RESAMPLES = 2;
 
 /**
  * Per-request token limits learned from Groq's 413s, by model. On the free
@@ -149,6 +152,20 @@ async function errorMessage(res: Response): Promise<string> {
 function baseBody(run: RunContext, effort: Effort, maxTokens: number) {
   const re = reasoningEffort(run.model, effort);
   return { model: run.model, max_completion_tokens: Math.min(maxTokens, MAX_OUTPUT), ...(re ? { reasoning_effort: re } : {}) };
+}
+
+/**
+ * After a truncated turn, retry it with less reasoning: gpt-oss spends its
+ * completion allowance on reasoning first, and on the free tier that allowance
+ * is cut to fit 8K tokens per request. At "high", 2 of 4 Architect graph
+ * passes ran out before the tool call (Step 36). False when already "low".
+ */
+const LOWER: Record<string, string> = { xhigh: 'high', high: 'medium', medium: 'low' };
+function lowerEffort(body: Record<string, unknown>): boolean {
+  const next = LOWER[String(body.reasoning_effort)];
+  if (!next) return false;
+  body.reasoning_effort = next;
+  return true;
 }
 
 function record(run: RunContext, usage: Completion['usage']) {
@@ -301,11 +318,12 @@ export const groqProvider: LlmProvider = {
       ? { type: 'json_schema', json_schema: { name: 'output', strict: true, schema: jsonSchema } }
       : { type: 'json_object' };
 
+    const body: Record<string, unknown> = baseBody(run, opts.effort, opts.maxTokens ?? 16_000);
     // One repair turn: strict decoding guarantees the shape, but not the limits Zod enforces (lengths, ranges).
     for (let attempt = 0; attempt < 2; attempt++) {
       let raw: Response;
       try {
-        raw = await post({ ...baseBody(run, opts.effort, opts.maxTokens ?? 16_000), messages, response_format: format });
+        raw = await post({ ...body, messages, response_format: format });
       } catch (e) {
         // Groq validates strict output server-side and sometimes rejects its own
         // generation (400 json_validate_failed). A resample usually succeeds,
@@ -316,7 +334,13 @@ export const groqProvider: LlmProvider = {
       const res = (await raw.json()) as Completion;
       record(run, res.usage);
       const choice = res.choices[0];
-      if (choice?.finish_reason === 'length') throw new AgentError(`${run.agent}: output truncated (max_tokens)`);
+      if (choice?.finish_reason === 'length') {
+        if (lowerEffort(body)) {
+          attempt--; // a truncated turn doesn't use up the repair turn
+          continue;
+        }
+        throw new AgentError(`${run.agent}: output truncated (max_tokens)`);
+      }
       const content = choice?.message.content ?? '';
       let parsed: unknown;
       try {
@@ -341,12 +365,32 @@ export const groqProvider: LlmProvider = {
     ];
     const tools = functionTools(opts.tools);
     let finalText = '';
+    const body: Record<string, unknown> = baseBody(run, opts.effort, opts.maxTokens ?? 16_000);
+    let resamples = 0;
     for (let i = 0; i < opts.maxIterations; i++) {
-      const res = (await (await post({ ...baseBody(run, opts.effort, opts.maxTokens ?? 16_000), messages, ...(tools.length ? { tools, tool_choice: 'auto' } : {}) })).json()) as Completion;
+      let raw: Response;
+      try {
+        raw = await post({ ...body, messages, ...(tools.length ? { tools, tool_choice: 'auto' } : {}) });
+      } catch (e) {
+        if (resamples < TOOL_RESAMPLES && e instanceof AgentError && GENERATION_REJECTED.test(e.message)) {
+          resamples++;
+          i--;
+          continue;
+        }
+        throw e;
+      }
+      const res = (await raw.json()) as Completion;
       record(run, res.usage);
       const choice = res.choices[0];
       if (!choice) throw new AgentError(`${run.agent}: empty response`);
-      if (choice.finish_reason === 'length') throw new AgentError(`${run.agent}: output truncated (max_tokens)`);
+      if (choice.finish_reason === 'length') {
+        // Resend the same turn with less reasoning; the effort stays lowered for the rest of the loop.
+        if (lowerEffort(body)) {
+          i--;
+          continue;
+        }
+        throw new AgentError(`${run.agent}: output truncated (max_tokens)`);
+      }
       const msg = choice.message;
       if (msg.content) finalText = msg.content;
       if (!msg.tool_calls?.length) break;

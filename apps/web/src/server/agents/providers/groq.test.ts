@@ -218,6 +218,31 @@ describe('toolAgent', () => {
     expect(bodies[1].messages.at(-1)).toMatchObject({ role: 'tool', content: 'Not accepted: fix it.' });
   });
 
+  it('retries a truncated turn with less reasoning, and gives up at low (Step 36)', async () => {
+    const submit = betaZodTool({ name: 'submit', description: 'Submit', inputSchema: z.object({ draft: z.string() }), run: async () => 'Accepted.' });
+    script = (_b, n) =>
+      n <= 2 ? completion({ content: null }, 'length') : n === 3 ? completion({ tool_calls: [{ id: 'c1', type: 'function', function: { name: 'submit', arguments: '{"draft":"x"}' } }] }, 'tool_calls') : completion({ content: 'Done.' });
+    await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [submit], effort: 'high', maxIterations: 2 });
+    expect(bodies.map((b) => b.reasoning_effort)).toEqual(['high', 'medium', 'low', 'low']);
+
+    bodies.length = 0;
+    script = () => completion({ content: null }, 'length');
+    await expect(groqProvider.structured(run().ctx, { system: 's', prompt: 'p', schema: z.object({ a: z.string() }), effort: 'medium' })).rejects.toThrow(/output truncated/);
+    expect(bodies.map((b) => b.reasoning_effort)).toEqual(['medium', 'low']);
+  });
+
+  it("resamples a turn when Groq rejects the model's own tool call, up to twice (Step 36)", async () => {
+    const rejected = { status: 400, json: { error: { message: 'Failed to parse tool call arguments as JSON', code: 'tool_use_failed' } } };
+    script = (_b, n) => (n <= 2 ? rejected : completion({ content: 'Done.' }));
+    expect(await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 1 })).toBe('Done.');
+    expect(bodies).toHaveLength(3);
+
+    bodies.length = 0;
+    script = () => rejected;
+    await expect(groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 1 })).rejects.toThrow(/tool call arguments/);
+    expect(bodies).toHaveLength(3);
+  });
+
   it('a third request carries only the latest large draft', async () => {
     const submit = betaZodTool({ name: 'submit', description: 'Submit', inputSchema: z.object({ draft: z.string() }), run: async () => 'Not accepted: fix it.' });
     const big = (p: string) => JSON.stringify({ draft: p + 'x'.repeat(5000) });
