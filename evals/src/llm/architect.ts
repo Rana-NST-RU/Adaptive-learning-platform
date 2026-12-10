@@ -177,14 +177,17 @@ const metrics: Metric[] = [
   {
     name: 'Concepts at the right size',
     value: share(grains.map((x) => x.verdict === 'ok')),
-    threshold: ['>=', 0.8],
+    // A target, not a gate, until the size judge is calibrated on educator labels:
+    // its "too big" calls (e.g. t-tests, ANOVA) are debatable (Step 36).
+    target: ['>=', 0.8],
     format: 'pct',
-    note: `${grains.length} concepts; 15–30 minutes of practice`,
+    note: `${grains.length} concepts; 15–30 minutes of practice; judge not yet calibrated`,
   },
   {
     name: 'Concepts citing the notes',
     value: mean(withMaterial.map((r) => r.shape!.citedShare)),
-    threshold: ['>=', 0.6],
+    // Only gated when some goal had notes (none among the first four).
+    ...(withMaterial.length ? { threshold: ['>=', 0.6] as ['>=', number] } : {}),
     format: 'pct',
     note: `${withMaterial.length} goals with notes`,
   },

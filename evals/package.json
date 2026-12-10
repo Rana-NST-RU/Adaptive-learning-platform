@@ -17,7 +17,8 @@
     "grader": "tsx --conditions=react-server src/llm/grader.ts",
     "diagnosis": "tsx --conditions=react-server src/llm/diagnosis.ts",
     "injection": "tsx --conditions=react-server src/llm/injection.ts",
-    "architect": "tsx --conditions=react-server src/llm/architect.ts"
+    "architect": "tsx --conditions=react-server src/llm/architect.ts",
+    "lessons": "tsx --conditions=react-server src/llm/lessons.ts"
   },
   "dependencies": {
     "@alp/engine": "*",

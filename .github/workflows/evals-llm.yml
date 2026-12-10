@@ -1,5 +1,5 @@
 # LLM agent evals (Item Verifier, Learning Director, Tutor personas, Coach,
-# Diagnostician grading and memory notes, prompt-injection red team, Curriculum Architect). These call a model and cost money: each suite stops
+# Diagnostician grading and memory notes, prompt-injection red team, Curriculum Architect, lesson review). These call a model and cost money: each suite stops
 # at EVAL_MAX_USD. They run nightly, on demand,
 # and on pull requests that change agent code or the evals themselves.
 # Needs a repository secret GROQ_API_KEY or ANTHROPIC_API_KEY (Groq is preferred
@@ -65,6 +65,9 @@ jobs:
       - name: Eval — Curriculum Architect
         if: ${{ !cancelled() }}
         run: npm run eval:architect
+      - name: Eval — lesson review
+        if: ${{ !cancelled() }}
+        run: npm run eval:lessons
       - name: Eval reports to job summary
         if: ${{ !cancelled() }}
         run: cat evals/reports/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
