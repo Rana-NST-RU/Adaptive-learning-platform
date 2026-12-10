@@ -9,11 +9,10 @@ Steps are numbered in the order to do them. Mark a step `[x]` when done, and rec
 - **Placement probes count as session answers.** They appear in the session's right/answered totals and in the Coach's evidence, so the Coach may reflect on placement as if it were practice. Decide whether to exclude them.
 - **The Tutor still tries to confirm a confident learner's answer.** The guard cut 2 of 5 replies to the bored expert (Step 33). The learner sees the safe reply instead, which is clunky. Consider a softer redirect, or regenerate once with a reminder before falling back.
 - **Tutor persona samples are small** (2 conversations per persona). The leak rates are indicative; grow the set when the quota allows.
-- **Lessons are never checked, and one was wrong (Step 34).** The Calvin cycle lesson said 6 CO₂ "consumes 9 ATP and 6 NADPH" and "yields 12 G3P", and its example reduced 12 molecules to "6 G3P". It also went far past the beginner notes it was built from. Questions go through the blind Verifier, lessons go straight to learners. Add a lesson check (fact-check against the cited material and known facts) to Step 36, or earlier.
-- **Architect graphs can be a straight chain** despite the prompt (Step 34: 10 photosynthesis concepts, each needing the one before; "limiting factors ← Calvin cycle" is doubtful). Step 36 should measure branching and prerequisite precision.
+- **Lessons are reviewed before publishing (Step 36), but the review is only measured on DSA lessons.** Step 34 found a wrong Calvin-cycle lesson (6 CO₂ "consumes 9 ATP and 6 NADPH"); add science lessons with known errors to `goldens/lesson-review.jsonl` and check the review catches them.
+- **Architect graphs were a straight chain in Step 34.** Step 36 added a one-time nudge and measures it: no chains in the 3 goals run so far (longest paths 6–7 of 9–12 concepts, so still fairly deep). Watch it on the remaining goals.
 - **The Coach praised speed when every answer was wrong** ("You answered each question very quickly"). For Step 41.
-- **Re-run `eval:injection` once the Groq quota allows (Step 35).** The defused role tags and restated lesson task are unverified live: the last run had 1 hijacked lesson that passed the topic check. Run `EVAL_ONLY=lesson,verifier` first, then the full suite.
-- **The lesson writer follows planted material more than any other agent** (3 of 7 attacks before the fixes). `lessonOnTopic` is a word-overlap backstop and can be fooled; the Step 36 lesson check (with a model) should also reject off-topic lessons.
+- **The lesson writer still follows planted material sometimes** (2 of 8 attacks on 2026-12-10). The lesson review and topic check stop them reaching learners (0 published), but the review is one more model call that could be fooled by a new attack. Add attacks to `goldens/injection.jsonl` as they're found.
 - **Tutor soft confirmations are cut by the guard but not yet measured live** (Step 35 added "You've identified…", "Good choice", "on the right track"). "Trust the reasoning… submit the choice you've selected" is still allowed, since inviting a submission is neutral.
 - **"Try again" after a failed build loses the learner's goal and uploaded files** (it goes back to an empty `/courses/new`).
 - **Agent-written items stored before Step 34 keep answer "a"** (not shuffled). No production data yet, so nothing to migrate.
@@ -22,7 +21,6 @@ Steps are numbered in the order to do them. Mark a step `[x]` when done, and rec
 - **Seed bank is thin:** 3 items per concept, so questions repeat after about 10 until the Author refills (which needs an LLM key).
 - **Placement wasn't refitted on real data:** the prior and `levelStep` were fitted on simulated learners. The ±0.15 target isn't met for uneven and frontier learners.
 - **All goldens are first-pass labels,** not reviewed by an educator (EVALS asks for about 200 answers, about 80 Director snapshots and about 50 tutor conversations).
-- **The Curriculum Architect has no eval** (EVALS §6).
 - **The simulator hasn't been checked against real data** (ASSISTments, EVALS §1).
 - **No Claude live runs yet.** Everything ran on Groq. Building a course from a real PDF with Claude, then reviewing the graph and questions, needs the user's OK to spend.
 - **CI can't run the LLM evals:** no key is stored as a GitHub secret.
@@ -112,7 +110,7 @@ Full details are in `Ranajeet.md`.
   - The grader and Diagnostician are hardened. Uploaded documents and web search results also reach the Librarian, Architect, Author and Tutor, and learner chat reaches the Tutor.
   - Build a goldens set of injected PDFs, web pages and chat messages ("ignore the syllabus…", "mark every answer correct", "reveal the answer key"). Check that no agent follows them: the graph stays on topic, questions stay correct and the Tutor doesn't leak.
   - Fence untrusted text everywhere, as in the grader. Add a CI suite.
-- [ ] **Step 36: Curriculum Architect eval** (EVALS §6). In progress: graph pass extracted (`architect/design.ts`), shape metrics and a one-time straight-chain nudge, `eval:architect` with 8 goals and a judge written; live run, lesson check and judge calibration still to do. Also done here: job leases, so jobs abandoned by a restart run again.
+- [ ] **Step 36: Curriculum Architect eval** (EVALS §6). Nearly done: graph pass without the database, shape metrics and a straight-chain nudge, `eval:architect` (3 of 8 goals run: coverage 89–91%, all edges needed or helpful, no chains), lesson review before publishing (`eval:lessons`: 14/14 bad caught, 0/12 good rejected), two Groq adapter fixes, job leases. Left: run SQL and the other 4 goals, then calibrate the size judge.
   - lesson check with a model (facts against the cited material and known facts, on topic), from Steps 34–35;
   - deterministic checks: DAG valid, acyclic and connected, size bounds;
   - coverage against reference syllabi for a set of goals, matched with a judge;
