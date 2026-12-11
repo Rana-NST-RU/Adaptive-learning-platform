@@ -234,8 +234,9 @@ describe('toolAgent', () => {
   it("resamples a turn when Groq rejects the model's own tool call, up to twice (Step 36)", async () => {
     const rejected = { status: 400, json: { error: { message: 'Failed to parse tool call arguments as JSON', code: 'tool_use_failed' } } };
     script = (_b, n) => (n <= 2 ? rejected : completion({ content: 'Done.' }));
-    expect(await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 1 })).toBe('Done.');
-    expect(bodies).toHaveLength(3);
+    expect(await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'high', maxIterations: 1 })).toBe('Done.');
+    // Each resample also reasons less: a rejected call is often a large one cut short.
+    expect(bodies.map((b) => b.reasoning_effort)).toEqual(['high', 'medium', 'low']);
 
     bodies.length = 0;
     script = () => rejected;

@@ -373,6 +373,9 @@ export const groqProvider: LlmProvider = {
         raw = await post({ ...body, messages, ...(tools.length ? { tools, tool_choice: 'auto' } : {}) });
       } catch (e) {
         if (resamples < TOOL_RESAMPLES && e instanceof AgentError && GENERATION_REJECTED.test(e.message)) {
+          // Often a large tool call cut short by the allowance (Step 36: a 12-concept
+          // curriculum failed 3 times at high effort), so resample with less reasoning too.
+          lowerEffort(body);
           resamples++;
           i--;
           continue;
