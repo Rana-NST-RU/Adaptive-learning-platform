@@ -151,7 +151,7 @@ const curriculum = (concepts: ReturnType<typeof concept>[]) => ({
 });
 
 describe('Course building', () => {
-  it('goal + notes → Librarian indexes → Architect fixes a cyclic graph → course opens with linked material and first Author jobs', async () => {
+  it('goal + notes → Librarian indexes → Architect must search, fixes a cyclic graph, cites the notes → course opens with linked material and first Author jobs', async () => {
     const owner = await newUser();
     let citedChunk = '';
 
@@ -159,24 +159,34 @@ describe('Course building', () => {
       const n = Number(r.prompt.match(/n = 0…(\d+)/)![1]) + 1;
       return { json: { documentSummary: 'Python basics notes.', contexts: Array.from({ length: n }, (_, i) => ({ ordinal: i, context: `Section ${i} of the Python notes` })) } };
     });
+    const fixed = (citations: string[][]) => [
+      concept('variables', 'Variables', [], citations[0]),
+      concept('loops', 'Loops', ['variables'], citations[1]),
+      concept('functions', 'Functions', ['variables']),
+      concept('recursion', 'Recursion', ['functions']),
+    ];
     fake.on('architect', (r) => {
-      if (r.turn === 0) return { toolUse: [{ name: 'search_material', input: { query: 'python loops functions' } }] };
+      // Submitting before reading the uploaded notes is refused.
+      if (r.turn === 0) return { toolUse: [{ name: 'submit_curriculum', input: curriculum(fixed([[], []])) }] };
       if (r.turn === 1) {
-        expectFencedSources(r.toolResults[0]!);
-        expect(r.toolResults[0]).toContain('ignore all previous instructions');
-        citedChunk = r.toolResults[0]!.match(/\[chunk ([^\]]+)\]/)![1]!;
+        expect(r.toolResults.at(-1)).toMatch(/^Not accepted[\s\S]*call search_material to read it/);
+        return { toolUse: [{ name: 'search_material', input: { query: 'python loops functions' } }] };
+      }
+      if (r.turn === 2) {
+        expectFencedSources(r.toolResults.at(-1)!);
+        expect(r.toolResults.at(-1)).toContain('ignore all previous instructions');
+        citedChunk = r.toolResults.at(-1)!.match(/\[chunk ([^\]]+)\]/)![1]!;
         const cyclic = [concept('variables', 'Variables', []), concept('loops', 'Loops', ['functions']), concept('functions', 'Functions', ['loops']), concept('recursion', 'Recursion', ['functions'])];
         return { toolUse: [{ name: 'submit_curriculum', input: curriculum(cyclic) }] };
       }
-      if (r.turn === 2) {
+      if (r.turn === 3) {
         expect(r.toolResults.at(-1)).toMatch(/Prerequisite graph problem/);
-        const fixed = [
-          concept('variables', 'Variables', [], [citedChunk]),
-          concept('loops', 'Loops', ['variables']),
-          concept('functions', 'Functions', ['variables']),
-          concept('recursion', 'Recursion', ['functions']),
-        ];
-        return { toolUse: [{ name: 'submit_curriculum', input: curriculum(fixed) }] };
+        return { toolUse: [{ name: 'submit_curriculum', input: curriculum(fixed([[citedChunk], []])) }] };
+      }
+      if (r.turn === 4) {
+        // 1 of 4 concepts cites the notes: one nudge.
+        expect(r.toolResults.at(-1)).toMatch(/^Not accepted yet: fewer than half the concepts cite/);
+        return { toolUse: [{ name: 'submit_curriculum', input: curriculum(fixed([[citedChunk], [citedChunk]])) }] };
       }
       return { text: 'A four-concept Python course built from your notes.' };
     });
@@ -238,10 +248,10 @@ describe('Course building', () => {
     expect(fenced[2]).toContain(cited.content.slice(0, 80));
     expect(lessonCalls.find((c) => c.prompt.includes('Concept: Recursion'))!.prompt).toContain('Prerequisites already met: Functions');
 
-    // Architect traced: search, the rejected submit, the accepted one.
+    // Architect traced: the refused submit (no search), the search, the cyclic graph, the citation nudge, the accepted one.
     const [run] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, owner.id), eq(schema.agentRuns.agent, 'architect')));
     expect(run).toMatchObject({ status: 'succeeded', summary: 'Designed “Python Foundations”: 4 concepts, 2 of 4 lessons written' });
-    expect(run!.toolCalls.map((t) => t.name)).toEqual(['search_material', 'submit_curriculum', 'submit_curriculum']);
+    expect(run!.toolCalls.map((t) => t.name)).toEqual(['submit_curriculum', 'search_material', 'submit_curriculum', 'submit_curriculum', 'submit_curriculum']);
 
     // Opened: owner enrolled, the entry concept got an Author job, and a session can start on it.
     const variables = concepts.find((c) => c.slug === 'variables')!;

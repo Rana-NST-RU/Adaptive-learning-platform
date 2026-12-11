@@ -50,9 +50,20 @@ export interface DesignInput {
 export const CHAIN_NUDGE =
   'Not accepted yet: nearly every concept sits on one line, each needing the one before. Check every prerequisite edge: keep it only if the concept truly cannot be understood without that one. Concepts that only build on the same foundation are parallel branches. Resubmit; if the topic really is a sequence, resubmit it unchanged and it will be accepted.';
 
+/**
+ * With uploaded material the course must draw on it. Step 36: a course built
+ * from circuit notes cited none of them (photosynthesis cited every concept).
+ * Searching first is required; low citation gets one nudge, since a learner's
+ * notes may not cover every foundation the goal needs.
+ */
+export const SEARCH_FIRST = 'The learner uploaded material: call search_material to read it before designing, and cite the chunk ids each concept draws on.';
+export const CITE_NUDGE =
+  "Not accepted yet: fewer than half the concepts cite the learner's material. Search it for each concept and add the chunk ids it draws on to citations. Resubmit; concepts the material doesn't cover may stay uncited, and resubmitting unchanged will be accepted.";
+
 export async function designCurriculum(run: RunContext, input: DesignInput): Promise<Curriculum> {
   let accepted: Curriculum | null = null;
   let nudged = false;
+  let citeNudged = false;
   const retrieved = new Set<string>();
 
   const tools: Parameters<typeof toolAgent>[1]['tools'] = [
@@ -67,10 +78,16 @@ export async function designCurriculum(run: RunContext, input: DesignInput): Pro
           maxConcepts: 30,
           retrievedChunkIds: retrieved,
         });
+        // With material, the course must come from it: search before submitting.
+        if (input.material && retrieved.size === 0) errs.push(SEARCH_FIRST);
         if (errs.length) return `Not accepted. Fix these and resubmit:\n- ${errs.join('\n- ')}`;
         if (!nudged && graphShape(c.concepts).chainLike) {
           nudged = true;
           return CHAIN_NUDGE;
+        }
+        if (input.material && !citeNudged && graphShape(c.concepts).citedShare < 0.5) {
+          citeNudged = true;
+          return CITE_NUDGE;
         }
         accepted = c;
         return `Accepted: ${c.concepts.length} concepts.`;
