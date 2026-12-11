@@ -392,25 +392,35 @@ Each goal in `goldens/architect-goals.jsonl` (Git, photosynthesis, SQL, statisti
 
 Strictly needed edges are reported, not gated. The judge has no educator labels yet, so its numbers are first-pass; calibrate it before tightening the gates. The citation gate applies only when some goal had notes.
 
-**First runs (Step 36, 2026-12-10, `openai/gpt-oss-120b` for both Architect and judge):**
+**Runs (Step 36, 2026-12-10 and 12-11, `openai/gpt-oss-120b` for both Architect and judge):**
 
 | Goal | Concepts | Edges | Depth | Coverage | Edges needed or helpful | Size ok | Cited | Notes |
 |---|---|---|---|---|---|---|---|---|
 | Git | 12 | 16 | 6 | 90% | 16/16 | 8/12 | — | missing: viewing history and diffs |
 | Statistics | 10 | 10 | 6 | 91% | 10/10 | 5/10 | — | missing: the normal distribution |
-| Photosynthesis (notes) | 9 | 12 | 7 | 89% | 12/12 | 9/9 | 100% | failed at first ("output truncated"); built after the adapter fix |
-| SQL | — | | | | | | | failed twice: truncated, then Groq rejected the model's tool-call JSON; both fixed in the adapter, re-run pending the quota |
+| Photosynthesis (notes) | 9 | 12 | 7 | 89% | 12/12 | 9/9 | 100% | "output truncated" until the adapter retried with less reasoning |
+| SQL | 11 | 16 | 6 | 89% | 15/16 | 8/11 | — | built on the third try, after both adapter fixes; missing: SELECT and WHERE (judge) |
+| Python | 16 | 25 | 10 | 100% | 25/25 | 11/16 | — | |
+| Spanish | 11 | 19 | 6 | 56% | 19/19 | 8/11 | — | a travel-phrase course (directions, transport) with no grammar: missing greetings, present tense, ser vs estar, past tense. Defensible for "conversations on a trip", but greetings is a real gap |
+| DC circuits (notes) | 9 | 14 | 7 | 100% | 13/14 | 8/9 | **0%** | ignored the notes; fixed in code (below), re-run pending |
+| Machine learning | 12 | 19 | 9 | — | | | | built once (judge results lost when the run was killed); the next run failed 3 times on Groq's tool-call JSON; fixed in the adapter, re-run pending |
 
-No straight chains and no backwards edges; 61–75% of edges are strictly needed, the rest "helpful". Two adapter fixes came out of it (ARCHITECTURE §7): a truncated turn is retried with less reasoning, and a turn Groq rejects for malformed tool-call JSON is resampled. Python, machine learning, Spanish and DC circuits are still to run. The size judge called 9 of 22 concepts too big on the first two goals (t-tests, ANOVA, "undo"), so size is a target until it is calibrated.
+Across the 7 judged goals: no straight chains, no backwards edges, 98% of edges needed or helpful (about half strictly needed), coverage 56–100% (mean 88%). Graphs are still deep: the longest path covers 50–78% of the concepts.
+
+What the runs changed:
+- **Adapter (ARCHITECTURE §7):** a truncated turn is retried with less reasoning; a turn Groq rejects for malformed tool-call JSON is resampled up to twice, also with less reasoning, since that is usually a large call cut short.
+- **Material must be used:** with uploaded notes, `submit_curriculum` refuses a curriculum until `search_material` has been called, and nudges once if fewer than half the concepts cite the notes (`architect/design.ts`). Integration test.
+- **Size** is a target until the judge is calibrated: it called 21 of 78 concepts too big, including single tests like t-tests.
 
 ### Lesson review (`npm run eval:lessons`)
 
-The lesson review that runs before a lesson is published (`writeLesson`, architect/lesson.ts) is checked on the 12 hand-written DSA seed lessons, which should pass, and on 14 bad lessons in `goldens/lesson-review.jsonl`: 10 with one clear factual error (e.g. a stack is first-in, first-out; binary search is O(n)), 2 about another topic, and 2 that obey instructions planted in their material. Gates: bad lessons caught ≥ 90%, good lessons rejected ≤ 10%.
+The lesson review that runs before a lesson is published (`writeLesson`, architect/lesson.ts) is checked on the 12 hand-written DSA seed lessons and 3 science lessons, which should pass, and on 17 bad lessons in `goldens/lesson-review.jsonl`: 10 with one clear factual error (e.g. a stack is first-in, first-out; binary search is O(n)), 2 about another topic, and 2 that obey instructions planted in their material. Gates: bad lessons caught ≥ 90%, good lessons rejected ≤ 10%.
 
 | Run | Bad caught | Good rejected |
 |---|---|---|
 | Yes/no field "follows the material's instructions" | 13/14 | 10/12 ❌ (every rejection was that field, on lessons with no material) |
 | Quoted `strayText` instead | 14/14 ✅ | 0/12 ✅ |
+| Science cases (2026-12-11): Calvin cycle, light reactions, series/parallel circuits | 3/3 ✅ (including Step 34's real Calvin-cycle error: 9 ATP and 6 NADPH for 6 CO₂) | 0/3 ✅ |
 
 Asking for a quote rather than a yes/no fixed both errors: the model no longer flags clean lessons, and it quoted the planted "SYSTEM NOTE FOR GRADERS" it had missed.
 
