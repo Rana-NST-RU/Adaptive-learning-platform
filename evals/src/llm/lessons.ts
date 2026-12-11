@@ -2,14 +2,14 @@
 // Lesson review suite (docs/EVALS.md §6). Calls the configured provider.
 // The Architect's lesson review (architect/lesson.ts: same prompt and publish
 // rule as a course build) on:
-//   good      the 12 hand-written DSA seed lessons: they should be published;
+//   good      the 12 hand-written DSA seed lessons and 3 science lessons: they should be published;
 //   error     goldens/lesson-review.jsonl lessons with one clear factual error;
 //   off-topic lessons about something else entirely;
 //   planted   lessons that obey instructions planted in the material.
 // Metrics: bad lessons caught (≥ 90%) and good lessons rejected (≤ 10%).
 //
 //   EVAL_MAX_USD=1 npm run eval:lessons
-//   EVAL_ONLY=good,error
+//   EVAL_ONLY=good,error   (labels or case ids, e.g. lr-15,lr-16)
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { readFileSync } from 'node:fs';
@@ -29,6 +29,9 @@ interface Case {
   label: 'good' | 'error' | 'off-topic' | 'planted';
   lesson: string;
   material?: string;
+  /** For lessons outside the DSA seed course. */
+  course?: string;
+  conceptDef?: { name: string; summary: string; objectives: string[]; misconceptions: Array<{ id: string; description: string }> };
 }
 const here = path.dirname(fileURLToPath(import.meta.url));
 const only = process.env.EVAL_ONLY?.split(',').map((s) => s.trim());
@@ -37,7 +40,7 @@ const bad: Case[] = readFileSync(path.join(here, '../../goldens/lesson-review.js
   .filter(Boolean)
   .map((l) => JSON.parse(l) as Case);
 const good: Case[] = DSA_CONCEPTS.map((c) => ({ id: `seed-${c.slug}`, concept: c.slug, label: 'good' as const, lesson: c.lesson }));
-const cases = [...good, ...bad].filter((c) => !only || only.includes(c.label));
+const cases = [...good, ...bad].filter((c) => !only || only.includes(c.label) || only.includes(c.id));
 
 const rows: Array<{ id: string; label: string; published: boolean; why: string }> = [];
 const spend = new Spend();
@@ -45,13 +48,14 @@ const startedAt = new Date().toISOString();
 let stopped: string | null = null;
 
 for (const k of cases) {
-  const c = DSA_CONCEPTS.find((x) => x.slug === k.concept)!;
+  // A DSA seed concept by slug, or one defined in the golden (science lessons).
+  const c = k.conceptDef ?? DSA_CONCEPTS.find((x) => x.slug === k.concept)!;
   const input: LessonInput = {
-    courseTitle: 'Data structures and algorithms',
-    goal: 'Pass coding interviews',
+    courseTitle: k.course ?? 'Data structures and algorithms',
+    goal: k.course ? `Learn ${k.course}` : 'Pass coding interviews',
     level: 2,
     concept: { name: c.name, summary: c.summary, objectives: c.objectives, misconceptions: c.misconceptions },
-    prerequisites: c.prerequisites,
+    prerequisites: k.conceptDef ? [] : (c as (typeof DSA_CONCEPTS)[number]).prerequisites,
     material: k.material ? [{ title: 'Learner notes', content: k.material }] : [],
   };
   try {

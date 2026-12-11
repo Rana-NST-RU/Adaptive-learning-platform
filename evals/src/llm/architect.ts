@@ -107,8 +107,15 @@ for (const g of goals) {
     spend.check();
     row.verdict = await judgeCurriculum(evalRun('judge', spend), g.goal, g.reference, c);
     const s = row.shape;
+    const v = row.verdict;
+    const edgesOk = v.edges.filter((e) => e.verdict === 'needed' || e.verdict === 'helpful').length;
+    const sizeOk = v.granularity.filter((x) => x.verdict === 'ok').length;
+    const missing = v.coverage.filter((x) => !x.coveredBy).map((x) => x.topic);
+    // Judge results too, so a run cut short still leaves them in the log.
     console.log(
-      `${g.id}: ${s.concepts} concepts, ${s.edges} edges, depth ${s.depth}, entry ${s.entryPoints}${s.chainLike ? ', CHAIN' : ''} ($${spend.usd.toFixed(3)})`,
+      `${g.id}: ${s.concepts} concepts, ${s.edges} edges, depth ${s.depth}, entry ${s.entryPoints}${s.chainLike ? ', CHAIN' : ''}; ` +
+        `coverage ${Math.round(((v.coverage.length - missing.length) / v.coverage.length) * 100)}%, edges ok ${edgesOk}/${v.edges.length}, size ok ${sizeOk}/${v.granularity.length}` +
+        `${missing.length ? `; missing: ${missing.join(', ')}` : ''} ($${spend.usd.toFixed(3)})`,
     );
   } catch (e) {
     if (isBudgetStop(e)) {
