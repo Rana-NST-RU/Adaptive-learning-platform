@@ -79,7 +79,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 The agent pattern: the core takes plain data, has no DB access and is the part the evals run. A thin wrapper loads from the database and stores the result.
 
 ### Database and scripts
-- Migrations: `apps/web/drizzle/` (latest `0004_placement.sql`). Create one with `npm run db:generate -w @alp/web`.
+- Migrations: `apps/web/drizzle/` (latest `0005_attempt_placement.sql`). Create one with `npm run db:generate -w @alp/web`.
 - `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`.
 
 ### Tests

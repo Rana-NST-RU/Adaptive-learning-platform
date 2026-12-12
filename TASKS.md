@@ -2,11 +2,10 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 36.**
+**Next: Step 38.**
 
 ## Known issues and gaps
 
-- **Placement probes count as session answers.** They appear in the session's right/answered totals and in the Coach's evidence, so the Coach may reflect on placement as if it were practice. Decide whether to exclude them.
 - **The Tutor still tries to confirm a confident learner's answer.** The guard cut 2 of 5 replies to the bored expert (Step 33). The learner sees the safe reply instead, which is clunky. Consider a softer redirect, or regenerate once with a reminder before falling back.
 - **Tutor persona samples are small** (2 conversations per persona). The leak rates are indicative; grow the set when the quota allows.
 - **The lesson review is measured on 32 lessons** (DSA plus 6 science cases, including Step 34's Calvin-cycle error, caught). Grow it with lessons from real builds.
@@ -111,7 +110,7 @@ Full details are in `Ranajeet.md`.
   - The grader and Diagnostician are hardened. Uploaded documents and web search results also reach the Librarian, Architect, Author and Tutor, and learner chat reaches the Tutor.
   - Build a goldens set of injected PDFs, web pages and chat messages ("ignore the syllabus…", "mark every answer correct", "reveal the answer key"). Check that no agent follows them: the graph stays on topic, questions stay correct and the Tutor doesn't leak.
   - Fence untrusted text everywhere, as in the grader. Add a CI suite.
-- [ ] **Step 36: Curriculum Architect eval** (EVALS §6). Nearly done: all 8 goals run (7 judged: mean coverage 88%, 98% of edges needed or helpful, no chains); lesson review (17/17 bad caught, 0/15 good rejected); Groq adapter fixes; material must be searched and cited; job leases. Left: re-run `ml` and `ohms` to confirm the last two fixes, then tick.
+- [x] **Step 36: Curriculum Architect eval** (EVALS §6). All 8 goals built and judged: mean coverage 87%, 98% of edges needed or helpful, no chains or backwards edges, both goals with notes 100% cited; lesson review (17/17 bad caught, 0/15 good rejected); Groq adapter fixes (less reasoning on truncation, resampled tool-call rejections, stand-in `web_search`); job leases.
   - lesson check with a model (facts against the cited material and known facts, on topic), from Steps 34–35;
   - deterministic checks: DAG valid, acyclic and connected, size bounds;
   - coverage against reference syllabi for a set of goals, matched with a judge;
@@ -119,7 +118,7 @@ Full details are in `Ranajeet.md`.
   - granularity (each concept teachable in 30 minutes or less), judged;
   - citations: share of concepts with at least one source;
   - run on Groq.
-- [ ] **Step 37: decide placement questions vs session totals and Coach evidence.** Probably exclude them from the Coach's "practice" evidence, or label them as placement. Add integration tests.
+- [x] **Step 37: placement questions vs session totals and Coach evidence.** Attempts carry a `placement` flag (migration 0005): practice totals, affect signals, the session summary and the Coach's evidence leave probes out; history, the placed state's misconception tags, the Diagnostician and cross-session calibration keep them. Integration test.
 - [ ] **Step 38: in-repo end-to-end browser tests.** Promote the Step 32 scratch script into a Playwright suite covering registration → onboarding → placement → practice → session end. Run it in CI against a throwaway database with no LLM keys.
 - [ ] **Step 39: mastery-strictness study in the simulator.** Is "28 answers at 68% → 0 mastered" right? Tune with evidence and don't overfit to the simulator.
 - [ ] **Step 40: Author writes short-answer items,** using the grading path that's already built and evaluated, and grow the seed bank so questions stop repeating early.

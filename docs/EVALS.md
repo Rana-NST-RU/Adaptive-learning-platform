@@ -392,7 +392,7 @@ Each goal in `goldens/architect-goals.jsonl` (Git, photosynthesis, SQL, statisti
 
 Strictly needed edges are reported, not gated. The judge has no educator labels yet, so its numbers are first-pass; calibrate it before tightening the gates. The citation gate applies only when some goal had notes.
 
-**Runs (Step 36, 2026-12-10 and 12-11, `openai/gpt-oss-120b` for both Architect and judge):**
+**Runs (Step 36, 2026-12-10 to 12-12, `openai/gpt-oss-120b` for both Architect and judge):**
 
 | Goal | Concepts | Edges | Depth | Coverage | Edges needed or helpful | Size ok | Cited | Notes |
 |---|---|---|---|---|---|---|---|---|
@@ -402,13 +402,14 @@ Strictly needed edges are reported, not gated. The judge has no educator labels 
 | SQL | 11 | 16 | 6 | 89% | 15/16 | 8/11 | — | built on the third try, after both adapter fixes; missing: SELECT and WHERE (judge) |
 | Python | 16 | 25 | 10 | 100% | 25/25 | 11/16 | — | |
 | Spanish | 11 | 19 | 6 | 56% | 19/19 | 8/11 | — | a travel-phrase course (directions, transport) with no grammar: missing greetings, present tense, ser vs estar, past tense. Defensible for "conversations on a trip", but greetings is a real gap |
-| DC circuits (notes) | 9 | 14 | 7 | 100% | 13/14 | 8/9 | **0%** | ignored the notes; fixed in code (below), re-run pending |
-| Machine learning | 12 | 19 | 9 | — | | | | built once (judge results lost when the run was killed); the next run failed 3 times on Groq's tool-call JSON; fixed in the adapter, re-run pending |
+| DC circuits (notes) | 8 | 11 | 4 | 100% | 11/11 | 5/8 | 100% | the first run (12-11) ignored the notes (0% cited); after the fix (12-12), every concept cites them |
+| Machine learning | 12 | 18 | 10 | 82% | 17/18 | 8/12 | — | 12-11 and 12-12 runs failed on Groq's tool-call JSON, then on a call to a missing `web_search`; built cleanly after the fixes below; missing: train/validation/test sets, neural network basics |
 
-Across the 7 judged goals: no straight chains, no backwards edges, 98% of edges needed or helpful (about half strictly needed), coverage 56–100% (mean 88%). Graphs are still deep: the longest path covers 50–78% of the concepts.
+Across all 8 goals: every curriculum accepted, no straight chains, no backwards edges, 98% of edges needed or helpful (about half strictly needed), coverage 56–100% (mean 87%), both goals with notes 100% cited. Graphs are still deep: the longest path covers 50–83% of the concepts.
 
 What the runs changed:
-- **Adapter (ARCHITECTURE §7):** a truncated turn is retried with less reasoning; a turn Groq rejects for malformed tool-call JSON is resampled up to twice, also with less reasoning, since that is usually a large call cut short.
+- **Adapter (ARCHITECTURE §7):** a truncated turn is retried with less reasoning; a turn Groq rejects for malformed tool-call JSON is resampled up to twice, also with less reasoning, since that is usually a large call cut short; so is a call to a tool the request didn't offer, and Groq's error now keeps the start of the rejected generation.
+- **Stand-in `web_search`:** with web search off, gpt-oss still called `web_search` and Groq rejected the turn; a stand-in tool now tells it to use `search_material` (or its own knowledge).
 - **Material must be used:** with uploaded notes, `submit_curriculum` refuses a curriculum until `search_material` has been called, and nudges once if fewer than half the concepts cite the notes (`architect/design.ts`). Integration test.
 - **Size** is a target until the judge is calibrated: it called 21 of 78 concepts too big, including single tests like t-tests.
 
