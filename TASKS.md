@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 42.** Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 43** (needs your OK to spend on Claude). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -17,11 +17,11 @@ Steps are numbered in the order to do them. Mark a step `[x]` when done, and rec
 - **"Try again" after a failed build loses the learner's goal and uploaded files** (it goes back to an empty `/courses/new`).
 - **Agent-written items stored before Step 34 keep answer "a"** (not shuffled). No production data yet, so nothing to migrate.
 - **Coach judge calibration is noisy** (6–9 of 9). It needs more true cards with encouraging wording, plus human labels.
-- **Mastery may be too strict:** 28 answers at 68% gave 0 concepts mastered. Revisit with a simulation study or real data.
-- **Seed bank is thin:** 3 items per concept, so questions repeat after about 10 until the Author refills (which needs an LLM key).
+- **Mastery is not too strict** (Step 39 simulator, Step 42 real data): after a mastery call, real learners got 79.5% of their next 3 answers right (the rule means 80%).
+- **Seed bank is still small:** 6 items per concept since Step 40 (4 multiple choice, 2 short answer); questions repeat until the Author refills, which needs an LLM key.
 - **Placement wasn't refitted on real data:** the prior and `levelStep` were fitted on simulated learners. The ±0.15 target isn't met for uneven and frontier learners.
 - **All goldens are first-pass labels,** not reviewed by an educator (EVALS asks for about 200 answers, about 80 Director snapshots and about 50 tutor conversations).
-- **The simulator hasn't been checked against real data** (ASSISTments, EVALS §1).
+- **The cold-start ability under-predicts real learners** (Step 42, ASSISTments): first answers are predicted 15 points low (ability starts at 0.5 × logit(prior) = −0.69 to −0.87). This inflates the calibrated learning step (0.198 against 0.09–0.12 with a fair start), and ECE is 0.089 against 0.045–0.054. It can't be calibrated online alongside the step (the two trade off), so fit it jointly with the step in the Phase J refit on the platform's own first answers.
 - **No Claude live runs yet.** Everything ran on Groq. Building a course from a real PDF with Claude, then reviewing the graph and questions, needs the user's OK to spend.
 - **CI can't run the LLM evals:** no key is stored as a GitHub secret.
 
@@ -123,7 +123,7 @@ Full details are in `Ranajeet.md`.
 - [x] **Step 39: mastery-strictness study in the simulator.** `npm run eval:mastery` (EVALS §1). The rule is not too strict: at full speed 0.8 balances precision (85%) and recall (78%); with slower learners it is lenient (precision 62% and 35%), so lowering it would add false mastery. False calls are near misses, and missed calls come about 5 answers late. Kept as is; revisit with real data.
 - [x] **Step 40: Author writes short-answer items; bigger seed bank.** `submit_short_answer` with its own rules; refills of 2+ include one short answer until they are a third of the bank; the Verifier's blind answer is marked by the production grading path. Seed bank 36 → 72 items (24 short answers). The tutor leak guard handles short answers; the answer normaliser reads superscripts (O(n²) and O(n³) no longer both read as "o(n )", nor "n²" as "n"). Live on Groq: the Verifier rejected a short answer with a wrong key (11 vs 12 comparisons).
 - [ ] **Step 41: Coach judge calibration.** Draft more true cards with encouraging wording and borderline phrasing for human labelling (the user or an educator labels them), aiming for about 20 or more. *Drafted: 21 cards in `goldens/coach-judge-more.jsonl`, the labeller `npm run label:coach`, and a false-flag metric in `eval:coach`. Waiting for your labels, then one Groq `eval:coach` run.*
-- [ ] **Step 42: check the simulator against real data:** an ASSISTments-style public dataset (EVALS §1). Check that the engine's predictions and calibration on real response logs match the simulator's story.
+- [x] **Step 42: check the simulator against real data:** an ASSISTments-style public dataset (EVALS §1). Check that the engine's predictions and calibration on real response logs match the simulator's story. *`npm run eval:assistments`: replays 259K real answers through `applyAttempt`. Next-answer AUC 0.709 (simulator 0.56, compressed by adaptive selection); mastery calls hold (79.5% on the next 3 answers); with a fair cold start the learning step settles at 0.09–0.12 (simulator full speed ≈ 0.11). The cold-start ability under-predicts first answers by 15 points (ECE 0.089). No engine change: deferred to the Phase J refit.*
 - [ ] **Step 43: live Claude runs, with the user's OK to spend.** Build a course from a real PDF; review the Architect's graph and the Author's and Verifier's questions; compare with Groq.
 - [ ] **Step 44: CI secret and an LLM-eval workflow,** done by the user: add the key as a GitHub secret, then a nightly or manual `eval:llm` workflow with a spending cap.
 
@@ -230,6 +230,7 @@ Groundwork that already exists:
 ### Phase K: real learners and outcomes ⬜
 - [ ] Pilot with real learners; collect placement answers and self-ratings
 - [ ] Refit the placement prior and `levelStep` on real data (through the Phase J refit pipeline); re-check the ±0.15 target
+- [ ] Fit the no-placement starting ability (by self-rating) and the course learning step jointly on real first answers (Step 42: the cold start under-predicts by 15 points on ASSISTments; online calibration can't separate the two)
 - [ ] Learning-outcome evals (EVALS §8): pre/post gains, retention, A/B of the engine against a fixed curriculum, effect of reminders
 - [ ] Educator review of all goldens (grader answers, Director snapshots, tutor conversations, diagnosis cases, injection set)
 

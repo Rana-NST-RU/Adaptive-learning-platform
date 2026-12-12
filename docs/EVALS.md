@@ -68,7 +68,7 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 - **Provider quota stops a suite.** A provider's daily quota error (`BudgetExceededError`) ends the suite early like the spend cap (`isBudgetStop` in lib/budget.ts) instead of counting the remaining cases as failures.
 - **The Tutor judge.** By default it runs on the same provider as the Tutor. Use a different judge model (`EVAL_MODEL_JUDGE` / `ALP_PROVIDER_JUDGE`) to avoid a model grading itself, and re-check judge–human agreement whenever the judge changes.
 
-**Implemented so far:** §1 simulator (without the ASSISTments check), §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency, §5 Coach fact checks and judge, §3 open-response grading, recurring-misconception notes (first-pass labels) and placement efficiency (simulated), §7 RAG, §10 prompt injection. **Not yet:** Curriculum Architect (§6), placement on real learners.
+**Implemented so far:** §1 simulator and its ASSISTments real-data check, §2 structural rules and Verifier recall/false-reject, §4 leak guard and persona conversations with a calibrated judge, §5 Director fixtures and consistency, §5 Coach fact checks and judge, §3 open-response grading, recurring-misconception notes (first-pass labels) and placement efficiency (simulated), §7 RAG, §10 prompt injection. **Not yet:** Curriculum Architect (§6), placement on real learners.
 
 ---
 
@@ -134,7 +134,39 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 - **The Elo half decides.** At full speed, BKT alone (× recall) calls 90–94% of practised concepts mastered, and 89–95% of concepts get that call before they are truly mastered: it saturates after a few correct multiple-choice answers. The min() makes the rule Elo-only in practice. BKT still drives unlocking and graph propagation.
 - **Decision:** keep the rule and 0.8. No engine change. Revisit with real learners (Step 42 and production data), not by tuning to the simulator.
 
-**Real data check (later):** fit and score the engine on a public tutoring log dataset (e.g. ASSISTments) for next-answer AUC, to keep the simulator honest.
+**Real-data check (Step 42, `npm run eval:assistments`, not gated, not in CI).**
+- **What it does:** `evals/src/real/assistments.ts` replays the public ASSISTments 2009–2010 skill-builder log through `applyAttempt`:
+  - 259,399 first answers on main problems, from 4,163 learners, on 111 skills and 15,925 problems;
+  - answers are replayed in the order they were given, so item difficulties and the learning step are learned online as in production;
+  - every prediction is made before its answer.
+- **Data:** the CSV goes in `evals/data/`, which is git-ignored. Download it from kaggle.com/datasets/khorshedsadhin/assistments-2009-2010.
+- **Approximations:** the log has no timestamps, so answers are spaced 1 minute apart and each assignment starts on a new day. Multiple-choice items count as 4 options.
+
+| Variant | AUC | ECE | Predicted − observed | First answer on a skill | Learning step at the end | Next 3 answers after a mastery call |
+|---|---|---|---|---|---|---|
+| Engine as shipped (prior 0.2 → ability −0.69) | 0.709 | 0.089 | −0.056 | −0.150 | 0.198 | 79.5% |
+| Ability starts at 0 (BKT prior unchanged) | 0.720 | 0.054 | −0.041 | −0.026 | 0.116 | 81.0% |
+| Prior 0.6 (the log's first-answer rate) | 0.721 | 0.045 | −0.037 | +0.011 | 0.094 | 81.4% |
+| Starting ability learned online per course (prototype) | 0.725 | 0.049 | −0.040 | −0.005 | 0.002 (start → 1.24) | 81.1% |
+| No learning step | 0.714 | 0.119 | −0.118 | −0.137 | 0 | 83.0% |
+
+Baselines, each scored before the answer: BKT alone AUC 0.679, the learner's running accuracy on the skill 0.683, the item's running mean 0.651.
+
+- **Adaptive selection compresses AUC, as the simulator said.** On a log that isn't adaptive, the engine's next-answer AUC is 0.71, against 0.55–0.57 in the simulator. That is in the range simple logistic models usually reach on this dataset (about 0.70–0.75), and above BKT and both baselines.
+- **Mastery calls hold on real learners.**
+  - After the engine calls a skill mastered, the learner gets 79.5% of their next 3 answers on it right (19,353 calls), and 82.8% of all answers taken while called mastered.
+  - The rule means 80%, and the simulator's precision at full speed was 81–85%.
+  - It is stricter than ASSISTments' own rule (three right in a row): only 10.6% of the learner-skills that reached three in a row had been called mastered by then.
+- **The cold start is the main real-data error.**
+  - New concepts start at ability 0.5 × logit(prior), which is −0.69 for the default prior and −0.87 for a self-rating of 2. That under-predicts first answers by 15 points (the real first-answer rate is 60%).
+  - The positive residuals then push the calibrated learning step up to 0.198, and it swings between 0.01 and 0.26 over the replay.
+  - Starting ability at 0 alone brings ECE from 0.089 to 0.054, and the step to 0.116.
+  - The prediction residuals are S-shaped: the middle is under-predicted and the top over-predicted (0.945 → 0.854). A slip ceiling applied at scoring only makes ECE worse (0.117), so the cold start, not slip, is the cause.
+- **Real learners learn at about the simulator's full speed.** With a fair cold start the step settles at 0.09–0.12, close to the simulator's ≈ 0.11 at full speed. The simulator's assumption of fast learners is not contradicted here, which this check was set up to test.
+- **The starting ability can't be calibrated online the way the step is.** The prototype moves it by 1% of each first answer's residual, and the start and the step trade off: the start climbs to 1.24 while the step collapses to 0.002. They need to be fitted jointly, offline.
+- **Decision: no engine change yet.**
+  - ASSISTments learners practise skills a teacher has just taught. This platform's learners are self-directed, and many start a concept cold, so copying this log's prior would be its own mistake.
+  - Recorded as a known issue for the Phase J refit pipeline: fit the starting ability (by self-rating) and the learning step jointly on the platform's own first answers.
 
 ## 2. Items (Item Author + Item Verifier)
 
