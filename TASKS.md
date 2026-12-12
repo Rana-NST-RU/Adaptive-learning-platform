@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 49** (Phase I; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 50** (Phase I, student privacy and consent; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -191,16 +191,27 @@ Full details are in `Ranajeet.md`.
 
 ### Phase I: teacher/admin portal ⬜ (v1 had one; re-add now that the learner loop is solid)
 Groundwork that already exists:
-- `users.role` is `learner | teacher | admin` (default `learner`), and nothing uses it yet;
+- `users.role` is `learner | teacher | admin` (default `learner`), enforced since Step 49;
 - `items.source` and the concept source can be `teacher`;
 - agent runs are traced (`withAgentRun`);
 - the learner model is in `concept_states` and `attempts`.
 
-- [ ] **Step 49: roles and access control.**
+- [x] **Step 49: roles and access control.**
   - Server-side role guards (`requireRole('teacher' | 'admin')`) on every new route and page; learners can never reach portal data.
   - A way to make the first admin (a seed script or CLI, not the UI).
   - Admins promote users to teacher.
   - Integration tests for each guard: a learner gets 403, a teacher sees only their own cohorts, an admin sees everything.
+  - *Done:*
+    - `server/access.ts`: `requireRole` gives 401 signed out and 403 for a lower role; `requireRolePage` sends signed-out visitors to sign in and gives everyone else a plain 404. Admins pass teacher checks. Roles are read from the database on every request, so changes apply at once.
+    - `npm run user:role -w @alp/web -- <email> <role>` is the only way to make an admin.
+    - `/admin` lists and searches users and moves them between learner and teacher. The portal can't make admins, change an admin, or change your own role.
+    - Every change is logged in `role_changes` (migration 0009).
+    - `/teach` and `GET /api/teach/courses`: a teacher sees only the courses they own, an admin sees all (`server/portal/scope.ts`). Dashboard links appear only for those roles.
+    - A unit test scans `app/api/admin`, `app/api/teach`, `app/admin` and `app/teach`, so a new portal route or page without its guard fails CI.
+  - *Tests:*
+    - integration `access.test.ts` (9): signed out, learner, teacher and admin on every route and page; promotion effective on the next request; the audit log; the portal limits; a command-line demotion; search escaping;
+    - e2e `portal.e2e.ts`: a 404 for the learner, promotion on the admin page, then `/teach` opens.
+  - *Moved to Step 51:* the cohort version of "a teacher sees only their own" (cohorts don't exist yet; the same scoping is tested on courses).
 - [ ] **Step 50: student privacy and consent** (must land before any school or class use).
   - Schools mean minors and student records (FERPA, COPPA, GDPR for children).
   - Age at sign-up; parental or school consent flows for under-13s, or under-16s where GDPR applies.

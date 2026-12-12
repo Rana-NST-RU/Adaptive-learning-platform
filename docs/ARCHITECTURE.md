@@ -334,6 +334,18 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
   - The Tutor's leak guard uses the same parsing, so "the answer is 0.375" leaks a key of 3/8.
 - **Prompts:** the Item Author, Tutor and lesson writer write math in LaTeX between `$…$`, and never use `$` for money. The Author and Verifier reject a wrong option that gives exactly the key's number (`sameNumberAsKey`) unless it compares or negates it.
 
+### 4.10 Roles and the portal (Step 49)
+
+- **Roles:** `users.role` is learner, teacher or admin; admins can do everything teachers can (`hasRole`). The session cookie holds only the user id, and the role is read from the database on every request, so a promotion or demotion applies to the next request.
+- **Guards (`server/access.ts`):**
+  - Portal API routes start with `requireRole('teacher' | 'admin')`: 401 when signed out, 403 for a lower role. Request bodies are parsed only after the check.
+  - Portal pages call `requireRolePage`: signed-out visitors go to sign in, and anyone else without the role gets a plain 404, so learners don't learn the portal exists.
+  - `server/access.test.ts` scans `app/api/admin`, `app/api/teach`, `app/admin` and `app/teach`: every handler's first statement must call `requireRole`, every page must call `requireRolePage`, and no other route or page may import the portal data helpers (`server/admin`, `server/portal`).
+- **Scoping (`server/portal/scope.ts`):** a teacher sees only what they own (courses now, cohorts from Step 51); an admin sees everything.
+- **Making admins:** only from the server's shell (`npm run user:role -w @alp/web -- <email> <role>`), so a stolen admin session can't create more admins.
+  - The admin page (`/admin`) only moves people between learner and teacher. It can't change an admin or the admin's own role, so nobody can lock out the last admin from a browser.
+  - Every change, from the page or the shell, is written to `role_changes` (from, to, who, via) in the same transaction.
+
 ## 5. RAG design
 
 ### 5.1 Sources

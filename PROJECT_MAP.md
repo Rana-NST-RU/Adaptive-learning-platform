@@ -37,6 +37,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | `/learn/insights` | Knowledge map: `components/KnowledgeMap.tsx` |
 | `/courses/new`, `/courses/[id]/building` | `components/CourseBuilder.tsx`, `components/BuildProgress.tsx` |
 | Tutor and Coach UI | `components/TutorPanel.tsx`, `components/ReflectionCard.tsx` |
+| `/admin` (admins), `/teach` (teachers and admins) | Portal pages (Step 49): users and roles with `components/RoleButton.tsx`; the teacher's courses. Guarded by `requireRolePage` |
 | Client helpers | `lib/api.ts` (fetch wrapper), `lib/md.tsx` (inline markdown and KaTeX math, `renderTex`; Step 48), `lib/placement-copy.ts` |
 
 ### API (`src/app/api/**/route.ts`)
@@ -47,14 +48,16 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | sessions | `sessions` (start), `sessions/[id]/next`, `/answer`, `/hint`, `/end`, `/placement` (stop), `/reflection`, `/tutor` (streaming) |
 | other | `learner/overview`, `profile` (also reminder opt-in, time zone, daily goal, and `keepGoal` to decline a goal suggestion) |
 | reminders | `cron/reminders` (hourly, Bearer `CRON_SECRET`), `reminders/unsubscribe` (no login, one-click) |
+| portal (Step 49) | `admin/users` (GET, `?q=`), `admin/users/[id]/role` (PUT learner/teacher), `teach/courses` (GET, scoped); each starts with `requireRole` |
 
-Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`).
+Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`); role guards in `src/server/access.ts` (`hasRole`, `requireRole`, `requireRolePage`; `access.test.ts` checks every portal file uses them).
 
 ### Server (`src/server`)
 | Path | What |
 |---|---|
-| `db/schema.ts` | Drizzle schema: users (with `role`), learner_profiles (with reminder settings), reminder_log, courses, concepts, concept_edges, items, enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
+| `db/schema.ts` | Drizzle schema: users (with `role`), role_changes (audit), learner_profiles (with reminder settings), reminder_log, courses, concepts, concept_edges, items, enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
 | `db/index.ts` | `db` client |
+| `admin/roles.ts`, `portal/scope.ts` | Portal data (Step 49): `listUsers`, `setRole` (portal limits, `role_changes` audit); `portalCourses` (a teacher's own, or all for an admin). Imported only by portal routes and pages |
 | `db/seed/` | Seed courses: DSA (`dsa.ts` data and item types, `dsa-more-items.ts` Step 40 items incl. short answers, `dsa-code-exercises.ts` Step 47 coding exercises), Probability (`probability.ts`, Step 48), `load.ts` (generic `seedCourse`, `seedDsaCourse`, `seedProbabilityCourse`), `dsa.test.ts` (lint for both banks) |
 | `learner/service.ts` | **Core learner flow:** `enroll`, `startSession`, `nextStep`, `submitAnswer`, `getHint`, `stopPlacement`, end session |
 | `learner/placement.ts` | Placement in production (initial record, probe, save answer, finish) |
@@ -84,12 +87,12 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 The agent pattern: the core takes plain data, has no DB access and is the part the evals run. A thin wrapper loads from the database and stores the result.
 
 ### Database and scripts
-- Migrations: `apps/web/drizzle/` (latest `0008_code_exercises.sql`). Create one with `npm run db:generate -w @alp/web`.
-- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`).
+- Migrations: `apps/web/drizzle/` (latest `0009_role_changes.sql`). Create one with `npm run db:generate -w @alp/web`.
+- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`), `scripts/set-role.ts` (`npm run user:role -w @alp/web -- <email> <role>`: the only way to make an admin; Step 49).
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
-- Integration: `apps/web/test/integration/` (`npm run test:integration`).
+- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked).
 - Browser (end to end): `apps/web/test/e2e/` (`*.e2e.ts`, `npm run test:e2e`); `run.ts` makes the throwaway database and blanks model keys; config in `apps/web/playwright.config.ts`.
   - Each run gets a throwaway database (`test/throwaway-db.ts`, `global-setup.ts`).
   - Agents run against a fake Claude over HTTP (`fake-claude.ts`, `agent-harness.ts`).
