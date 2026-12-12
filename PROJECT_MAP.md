@@ -32,7 +32,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 |---|---|
 | `/`, `/login`, `/register` | `app/page.tsx`, `components/AuthForm.tsx` |
 | `/onboarding` | `components/Onboarding.tsx`: goal, interests, self-rated level, course pick or build |
-| `/learn` | Dashboard; `components/DashboardActions.tsx` |
+| `/learn` | Dashboard; `components/DashboardActions.tsx` (start, sign out, review-reminder toggle) |
 | `/learn/session/[id]` | `components/PracticeSession.tsx`: placement, questions, hints, feedback, modes, plan banner, end card |
 | `/learn/insights` | Knowledge map: `components/KnowledgeMap.tsx` |
 | `/courses/new`, `/courses/[id]/building` | `components/CourseBuilder.tsx`, `components/BuildProgress.tsx` |
@@ -45,14 +45,15 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | auth | `auth/register`, `auth/login`, `auth/logout` |
 | courses | `courses`, `courses/[id]`, `courses/[id]/enroll`, `courses/build` |
 | sessions | `sessions` (start), `sessions/[id]/next`, `/answer`, `/hint`, `/end`, `/placement` (stop), `/reflection`, `/tutor` (streaming) |
-| other | `learner/overview`, `profile` |
+| other | `learner/overview`, `profile` (also reminder opt-in and time zone) |
+| reminders | `cron/reminders` (hourly, Bearer `CRON_SECRET`), `reminders/unsubscribe` (no login, one-click) |
 
 Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`).
 
 ### Server (`src/server`)
 | Path | What |
 |---|---|
-| `db/schema.ts` | Drizzle schema: users (with `role`), learner_profiles, courses, concepts, concept_edges, items, enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
+| `db/schema.ts` | Drizzle schema: users (with `role`), learner_profiles (with reminder settings), reminder_log, courses, concepts, concept_edges, items, enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
 | `db/index.ts` | `db` client |
 | `db/seed/` | DSA seed course (`dsa.ts` data, `dsa-more-items.ts` Step 40 items incl. short answers, `load.ts` loader) |
 | `learner/service.ts` | **Core learner flow:** `enroll`, `startSession`, `nextStep`, `submitAnswer`, `getHint`, `stopPlacement`, end session |
@@ -76,12 +77,13 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 | `agents/coach-reflect.ts`, `coach.ts` | Coach: core with fact checks and fallback; DB wrapper that builds the evidence |
 | `rag/` | `parse`, `chunk`, `embed` (optional Voyage), `retrieve` (coverage-ranked full text, optional hybrid) |
 | `courses/request.ts` | `requestCourse` (course build entry point) |
+| `reminders/` | Review reminders (Step 45): `plan.ts` (pure rule: due, quiet hours, once a day, back-off), `email.ts` (render), `mail.ts` (Resend via fetch, or log), `send.ts` (DB run, claim, unsubscribe) |
 
 The agent pattern: the core takes plain data, has no DB access and is the part the evals run. A thin wrapper loads from the database and stores the result.
 
 ### Database and scripts
-- Migrations: `apps/web/drizzle/` (latest `0005_attempt_placement.sql`). Create one with `npm run db:generate -w @alp/web`.
-- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`.
+- Migrations: `apps/web/drizzle/` (latest `0006_review_reminders.sql`). Create one with `npm run db:generate -w @alp/web`.
+- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`).
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
@@ -96,6 +98,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 |---|---|
 | `src/sim/learner.ts`, `src/sim/run.ts` | `eval:sim`: simulated-learner study (policies, calibration) |
 | `src/sim/placement.ts` | `eval:placement`: placement efficiency and the self-rating study |
+| `src/sim/reminders.ts` | `eval:reminders`: review-reminder study (Step 45; not gated): habit-driven learners over 30 days, with and without the production reminder rule; uses `runPolicy`'s optional `SimSchedule` |
 | `src/sim/mastery.ts` | `eval:mastery`: mastery-rule study against the simulator's truth (Step 39; not in CI); reuses `runPolicy` from `run.ts` through its observer |
 | `src/coach-label.ts` | `label:coach`: interactive labeller for `goldens/coach-judge-more.jsonl` (Step 41); only human-labelled cards feed the Coach judge calibration |
 | `src/real/assistments.ts` | `eval:assistments`: replays the public ASSISTments 2009 log through `applyAttempt` (Step 42; needs `evals/data/assistments_2009_2010.csv`, git-ignored; not in CI) |

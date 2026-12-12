@@ -134,6 +134,22 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 - **The Elo half decides.** At full speed, BKT alone (× recall) calls 90–94% of practised concepts mastered, and 89–95% of concepts get that call before they are truly mastered: it saturates after a few correct multiple-choice answers. The min() makes the rule Elo-only in practice. BKT still drives unlocking and graph propagation.
 - **Decision:** keep the rule and 0.8. No engine change. Revisit with real learners (Step 42 and production data), not by tuning to the simulator.
 
+**Review-reminder study (Step 45, `npm run eval:reminders`, not gated).**
+- **Why:** FSRS assumes learners return when a review is due. `eval:sim` gives learners a fixed, well-spaced schedule, so it can't show what reminders change.
+- **Setup:** learners study on their own habit instead: each day with a per-learner probability of 10–40%, for up to 12 questions, over 30 days. With reminders, a learner who wasn't going to study gets the production rule's email (`plan.ts`) and studies with probability P(respond). The habit days are identical in every condition.
+- **Measure:** a review episode opens when a practised concept is due at a study-day check. It closes at the learner's next answer on that concept, and counts as on time if that answer comes within a day of the due date.
+
+| Condition (seed 2026, 150 learners) | Reviews on time | Never reviewed by day 30 | Study days per learner | Reminders per learner | Recall 30 days later | Concepts mastered |
+|---|---|---|---|---|---|---|
+| No reminders | 21.5% | 15.8% | 7.6 | 0 | 0.456 | 3.2 |
+| Reminders, 15% respond | 31.5% | 11.1% | 8.7 | 7.9 | 0.480 | 3.7 |
+| Reminders, 30% respond | 38.6% | 8.8% | 10.2 | 8.4 | 0.510 | 4.4 |
+| Reminders, 50% respond | 52.2% | 5.4% | 11.8 | 8.2 | 0.545 | 5.3 |
+
+- **Even a 15% response rate raises on-time reviews by 10 points.** It also cuts reviews that never happen by a third. The rule sends about 8 reminders per learner a month, well under one a day, because it skips days with nothing due, days already practised and ignored streaks.
+- **Most of the recall and mastery gain is extra practice, not better timing alone.** Reminded learners study more days, so read the recall column as the benefit of reminders overall, not of spacing.
+- **The response rates are assumptions.** The pilot measures the real rate from `reminder_log` against practice (Phase K). Web push (TASKS Step 45, second half) is not built yet.
+
 **Real-data check (Step 42, `npm run eval:assistments`, not gated, not in CI).**
 - **What it does:** `evals/src/real/assistments.ts` replays the public ASSISTments 2009–2010 skill-builder log through `applyAttempt`:
   - 259,399 first answers on main problems, from 4,163 learners, on 111 skills and 15,925 problems;

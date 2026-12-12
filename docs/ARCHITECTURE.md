@@ -257,6 +257,21 @@ sequenceDiagram
 
 The Director can also call `keep_current_plan` (no churn when the engine is already right) and `request_items` (at most 2 per run; routed back through the Conductor to the Author).
 
+### 4.6 Review reminders (Step 45)
+
+FSRS schedules each review on the assumption that the learner comes back when it is due. Reminders close that loop by email. No LLM is involved.
+
+- **Opt-in.** The dashboard has a toggle that saves the learner's browser time zone and mints an unsubscribe token. Reminders are off by default.
+- **Hourly run.** `GET/POST /api/cron/reminders` is called by any scheduler with `Authorization: Bearer $CRON_SECRET`, and returns 503 when that is unset. `npm run reminders -w @alp/web` does the same run once.
+- **Who gets one.** The pure rule `server/reminders/plan.ts` decides: the learner opted in, at least one concept is due by the engine's `isDue` (the dashboard's own count), and they haven't practised today in their time zone. It also enforces:
+  - quiet hours: nothing outside 09:00–21:00 local time;
+  - at most one a local day, with a 20-hour minimum gap;
+  - after three ignored reminders in a row, at most one a week.
+- **No double sends.** A conditional update claims each send, so overlapping runs can't both email. A failed send releases the claim for the next run.
+- **The email** (`email.ts`) lists up to 5 due concepts, links to `/learn`, and has an unsubscribe link plus RFC 8058 one-click headers. `GET/POST /api/reminders/unsubscribe?token=` works without a login and answers the same whether or not the token exists.
+- **Delivery** (`mail.ts`) goes through Resend's HTTP API when `RESEND_API_KEY` and `MAIL_FROM` are set. Otherwise the send is only logged, which is what local runs and tests use.
+- **Audit.** Every send is recorded in `reminder_log`, so the pilot can measure whether reminders bring reviews back on time.
+
 ## 5. RAG design
 
 ### 5.1 Sources
@@ -349,7 +364,8 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
 
 | Table | Purpose |
 |---|---|
-| `users`, `learner_profiles` | identity, goals, interests, preferences, long-term agent memory (JSON) |
+| `users`, `learner_profiles` | identity, goals, interests, preferences, long-term agent memory (JSON); review-reminder opt-in, time zone, last reminder, ignored count, unsubscribe token |
+| `reminder_log` | every review reminder sent or failed (due count, provider), for the once-a-day audit and on-time-review measurement |
 | `courses`, `concepts`, `concept_edges` | concept graph (prerequisite / related), objectives, misconception catalogue; per-course calibrated learning step |
 | `enrollments`, `concept_states` | per-learner state: P(known), ability, learning trend and velocity, FSRS card, streaks, misconception counts |
 | `items` | item bank: stem, options with misconception tags and feedback, key, hints ladder, Elo difficulty, provenance, citations, verifier notes, status |

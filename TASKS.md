@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 43** (needs your OK to spend on Claude). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 46** (Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -124,14 +124,24 @@ Full details are in `Ranajeet.md`.
 - [x] **Step 40: Author writes short-answer items; bigger seed bank.** `submit_short_answer` with its own rules; refills of 2+ include one short answer until they are a third of the bank; the Verifier's blind answer is marked by the production grading path. Seed bank 36 → 72 items (24 short answers). The tutor leak guard handles short answers; the answer normaliser reads superscripts (O(n²) and O(n³) no longer both read as "o(n )", nor "n²" as "n"). Live on Groq: the Verifier rejected a short answer with a wrong key (11 vs 12 comparisons).
 - [ ] **Step 41: Coach judge calibration.** Draft more true cards with encouraging wording and borderline phrasing for human labelling (the user or an educator labels them), aiming for about 20 or more. *Drafted: 21 cards in `goldens/coach-judge-more.jsonl`, the labeller `npm run label:coach`, and a false-flag metric in `eval:coach`. Waiting for your labels, then one Groq `eval:coach` run.*
 - [x] **Step 42: check the simulator against real data:** an ASSISTments-style public dataset (EVALS §1). Check that the engine's predictions and calibration on real response logs match the simulator's story. *`npm run eval:assistments`: replays 259K real answers through `applyAttempt`. Next-answer AUC 0.709 (simulator 0.56, compressed by adaptive selection); mastery calls hold (79.5% on the next 3 answers); with a fair cold start the learning step settles at 0.09–0.12 (simulator full speed ≈ 0.11). The cold-start ability under-predicts first answers by 15 points (ECE 0.089). No engine change: deferred to the Phase J refit.*
-- [ ] **Step 43: live Claude runs, with the user's OK to spend.** Build a course from a real PDF; review the Architect's graph and the Author's and Verifier's questions; compare with Groq.
+- Step 43 (live Claude runs) moved to the end of the roadmap at the user's request (2026-12-13): no Anthropic spend for now.
 - [ ] **Step 44: CI secret and an LLM-eval workflow,** done by the user: add the key as a GitHub secret, then a nightly or manual `eval:llm` workflow with a spending cap.
 
 ### Phase H: learner engagement and content breadth ⬜
-- [ ] **Step 45: review reminders.**
+- [x] **Step 45: review reminders** (email; web push is a follow-up below).
   - The spaced-repetition scheduler (FSRS) assumes learners return when reviews are due; without reminders, the spacing it computes never happens.
   - Email reminders first (a transactional provider, opt-in, unsubscribe link, quiet hours, at most one a day), then web push or a PWA.
   - Measure in the simulator and later in the pilot: share of reviews done on time, with and without reminders.
+  - *Done:*
+    - opt-in toggle on the dashboard (saves the time zone);
+    - hourly `/api/cron/reminders` (Bearer `CRON_SECRET`) and `npm run reminders -w @alp/web`;
+    - rule in `server/reminders/plan.ts`: something due, not practised today, 09:00–21:00 local, at most one a day, weekly after three ignored;
+    - Resend via `fetch`, logged only when unkeyed;
+    - one-click unsubscribe;
+    - `reminder_log` (migration 0006).
+  - *Simulator* (`npm run eval:reminders`): with habit-driven learners, reviews on time rise from 21.5% to 31.5%, 38.6% and 52.2% at 15%, 30% and 50% response, with about 8 reminders per learner a month.
+  - *To do for go-live (yours):* set `CRON_SECRET`, `APP_URL`, `RESEND_API_KEY` and `MAIL_FROM`, and point a scheduler at the route hourly.
+- [ ] **Step 45b: web push or PWA reminders** (after email): the same rule (`plan.ts`) and log, delivered as a push notification for learners who allow it.
 - [ ] **Step 46: daily goal, streaks and goal setting.** Onboarding already asks for daily minutes; make it count:
   - progress toward today's goal on the dashboard;
   - streaks that forgive a missed day (avoid shame-driven design);
@@ -239,3 +249,6 @@ Groundwork that already exists:
 - [ ] Mobile app, beyond the PWA
 - [ ] Localisation (UI strings; agents answering in the learner's language)
 - [ ] Managed Agents for long jobs (course building) if in-process runs become a bottleneck
+
+### Last: Anthropic spend (deferred by the user, 2026-12-13) ⬜
+- [ ] **Step 43: live Claude runs, with the user's OK to spend.** Build a course from a real PDF; review the Architect's graph and the Author's and Verifier's questions; compare with Groq.
