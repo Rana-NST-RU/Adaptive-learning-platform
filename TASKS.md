@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 40.**
+**Next: Step 41.**
 
 ## Known issues and gaps
 
@@ -121,7 +121,7 @@ Full details are in `Ranajeet.md`.
 - [x] **Step 37: placement questions vs session totals and Coach evidence.** Attempts carry a `placement` flag (migration 0005): practice totals, affect signals, the session summary and the Coach's evidence leave probes out; history, the placed state's misconception tags, the Diagnostician and cross-session calibration keep them. Integration test.
 - [x] **Step 38: in-repo end-to-end browser tests.** Playwright suite (`apps/web/test/e2e/`, `npm run test:e2e`): registration → onboarding → placement → practice → session end, a brand-new learner (no placement) with sign-out and sign-in, and a phone-width header. Throwaway database, model keys blanked, fails on console or HTTP errors and on any agent token use. In CI.
 - [x] **Step 39: mastery-strictness study in the simulator.** `npm run eval:mastery` (EVALS §1). The rule is not too strict: at full speed 0.8 balances precision (85%) and recall (78%); with slower learners it is lenient (precision 62% and 35%), so lowering it would add false mastery. False calls are near misses, and missed calls come about 5 answers late. Kept as is; revisit with real data.
-- [ ] **Step 40: Author writes short-answer items,** using the grading path that's already built and evaluated, and grow the seed bank so questions stop repeating early.
+- [x] **Step 40: Author writes short-answer items; bigger seed bank.** `submit_short_answer` with its own rules; refills of 2+ include one short answer until they are a third of the bank; the Verifier's blind answer is marked by the production grading path. Seed bank 36 → 72 items (24 short answers). The tutor leak guard handles short answers; the answer normaliser reads superscripts (O(n²) and O(n³) no longer both read as "o(n )", nor "n²" as "n"). Live on Groq: the Verifier rejected a short answer with a wrong key (11 vs 12 comparisons).
 - [ ] **Step 41: Coach judge calibration.** Draft more true cards with encouraging wording and borderline phrasing for human labelling (the user or an educator labels them), aiming for about 20 or more.
 - [ ] **Step 42: check the simulator against real data:** an ASSISTments-style public dataset (EVALS §1). Check that the engine's predictions and calibration on real response logs match the simulator's story.
 - [ ] **Step 43: live Claude runs, with the user's OK to spend.** Build a course from a real PDF; review the Architect's graph and the Author's and Verifier's questions; compare with Groq.

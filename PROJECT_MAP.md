@@ -54,7 +54,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 |---|---|
 | `db/schema.ts` | Drizzle schema: users (with `role`), learner_profiles, courses, concepts, concept_edges, items, enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
 | `db/index.ts` | `db` client |
-| `db/seed/` | DSA seed course (`dsa.ts` data, `load.ts` loader) |
+| `db/seed/` | DSA seed course (`dsa.ts` data, `dsa-more-items.ts` Step 40 items incl. short answers, `load.ts` loader) |
 | `learner/service.ts` | **Core learner flow:** `enroll`, `startSession`, `nextStep`, `submitAnswer`, `getHint`, `stopPlacement`, end session |
 | `learner/placement.ts` | Placement in production (initial record, probe, save answer, finish) |
 | `learner/repo.ts` | Load and save states, graph, item summaries, `priorFor` |
@@ -71,6 +71,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 | `agents/items/` | Item Author, Verifier, refill `pipeline.ts`, `rules.ts` |
 | `agents/tutor/` | Tutor: `respond.ts` (prompt and tools, no DB), `leak.ts` guard, `tutor.ts` (DB wrapper) |
 | `agents/grader.ts`, `diagnose.ts`, `diagnostician.ts` | Free-text grading; misconception memory notes |
+| `agents/answers.ts` | Exact-match answer rule (`normaliseAnswer`, `matchesByRule`, `containsAnswer`); no imports, so seed lint, item rules and evals share it |
 | `agents/director/` | Learning Director: `decide.ts` (core), `rules.ts` (plan rules), `director.ts` |
 | `agents/coach-reflect.ts`, `coach.ts` | Coach: core with fact checks and fallback; DB wrapper that builds the evidence |
 | `rag/` | `parse`, `chunk`, `embed` (optional Voyage), `retrieve` (coverage-ranked full text, optional hybrid) |
