@@ -80,6 +80,15 @@ export const learnerProfiles = pgTable('learner_profiles', {
   dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(20),
   /** Long-term memory written by agents (Coach/Tutor/Diagnostician). */
   memory: jsonb('memory').$type<LearnerMemoryNote[]>().notNull().default([]),
+  /** Review reminders (Step 45): opt-in email when FSRS reviews are due. */
+  remindersEnabled: boolean('reminders_enabled').notNull().default(false),
+  /** IANA time zone from the browser, for quiet hours and "once a day". */
+  timezone: text('timezone').notNull().default('UTC'),
+  lastReminderAt: timestamp('last_reminder_at', { withTimezone: true }),
+  /** Reminders in a row the learner didn't come back after; three or more slow reminders to weekly. */
+  remindersIgnored: integer('reminders_ignored').notNull().default(0),
+  /** Secret for the no-login unsubscribe link. */
+  unsubscribeToken: text('unsubscribe_token').unique(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -354,6 +363,23 @@ export const chunks = pgTable(
     index('chunks_embedding').using('hnsw', t.embedding.op('vector_cosine_ops')),
     index('chunks_concept').on(t.conceptId),
   ],
+);
+
+// ── Review reminders ───────────────────────────────────────────────────────
+
+/** Every reminder sent (or attempted), for the once-a-day rule's audit and for measuring on-time reviews. */
+export const reminderLog = pgTable(
+  'reminder_log',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+    dueCount: integer('due_count').notNull(),
+    provider: text('provider').notNull(),
+    status: text('status', { enum: ['sent', 'failed'] }).notNull(),
+    error: text('error'),
+  },
+  (t) => [index('reminder_log_user_sent').on(t.userId, t.sentAt)],
 );
 
 // ── Agents: traces and job queue ───────────────────────────────────────────
