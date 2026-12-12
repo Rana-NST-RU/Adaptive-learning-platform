@@ -87,7 +87,7 @@ test('placement, then practice: probes stay out of the session summary', async (
   expect(errors).toEqual([]);
 });
 
-test('a brand-new learner skips placement, practises, and signs back in', async ({ page }) => {
+test('a brand-new learner skips placement, practises, turns on reminders, and signs back in', async ({ page }) => {
   const errors = watchErrors(page);
   const email = await startAsNewLearner(page, 'Brand New Bo', 'Brand new');
 
@@ -101,6 +101,15 @@ test('a brand-new learner skips placement, practises, and signs back in', async 
 
   await expect(page.getByText(/^2 questions · [012] correct · \d+ min$/)).toBeVisible();
   await page.getByRole('link', { name: 'Back to dashboard' }).click();
+
+  // Review reminders are opt-in (Step 45): off by default, and turning them on survives a reload.
+  const reminders = page.getByTestId('reminder-toggle');
+  await expect(reminders).not.toBeChecked();
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.ok());
+  await reminders.check();
+  await saved;
+  await page.reload();
+  await expect(page.getByTestId('reminder-toggle')).toBeChecked();
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.goto('/login');

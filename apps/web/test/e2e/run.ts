@@ -25,6 +25,7 @@ try {
     GROQ_API_KEY: '',
     TAVILY_API_KEY: '',
     VOYAGE_API_KEY: '',
+    RESEND_API_KEY: '',
   };
   code = spawnSync('npx', ['playwright', 'test', ...process.argv.slice(2)], { stdio: 'inherit', env }).status ?? 1;
 

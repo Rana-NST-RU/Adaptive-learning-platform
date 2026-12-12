@@ -5,7 +5,8 @@ import { getUser } from '@/server/auth';
 import { db, schema } from '@/server/db';
 import { latestReflection, learnerOverview } from '@/server/learner/service';
 import { KnowledgeMap } from '@/components/KnowledgeMap';
-import { StartSessionButton, SignOutButton } from '@/components/DashboardActions';
+import { ReminderToggle, StartSessionButton, SignOutButton } from '@/components/DashboardActions';
+import { reminderSettings } from '@/server/reminders/send';
 import { ReflectionCard } from '@/components/ReflectionCard';
 
 export default async function LearnPage({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
@@ -21,7 +22,7 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
   const wanted = (await searchParams).course;
   const courseId = enrolled.find((c) => c.id === wanted)?.id ?? enrolled[0]!.id;
   const course = (await db.query.courses.findFirst({ where: eq(schema.courses.id, courseId) }))!;
-  const [o, reflection] = await Promise.all([learnerOverview(user.id, course.id), latestReflection(user.id, course.id)]);
+  const [o, reflection, reminders] = await Promise.all([learnerOverview(user.id, course.id), latestReflection(user.id, course.id), reminderSettings(user.id)]);
 
   const cal = o.calibration;
   const calText =
@@ -63,6 +64,9 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
             {o.totals.due > 0 ? `${o.totals.due} concept${o.totals.due > 1 ? 's' : ''} ready for review` : o.totals.answered === 0 ? 'Ready when you are' : 'Keep the momentum going'}
           </h2>
           <p className="muted text-sm">The session adapts to you question by question: difficulty, pace, hints and tone.</p>
+          <div className="mt-2">
+            <ReminderToggle enabled={reminders.enabled} />
+          </div>
         </div>
         <StartSessionButton courseId={course.id} />
       </section>
