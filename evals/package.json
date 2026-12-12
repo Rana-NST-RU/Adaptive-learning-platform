@@ -8,6 +8,7 @@
     "sim": "tsx src/sim/run.ts",
     "placement": "tsx src/sim/placement.ts",
     "mastery": "tsx src/sim/mastery.ts",
+    "assistments": "tsx src/real/assistments.ts",
     "guards": "tsx --conditions=react-server src/guards/run.ts",
     "rag": "tsx --conditions=react-server src/rag/run.ts",
     "verifier": "tsx --conditions=react-server src/llm/verifier.ts",

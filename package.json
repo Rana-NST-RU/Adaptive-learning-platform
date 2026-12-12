@@ -21,6 +21,7 @@
     "eval:sim": "npm run sim -w @alp/evals",
     "eval:placement": "npm run placement -w @alp/evals",
     "eval:mastery": "npm run mastery -w @alp/evals",
+    "eval:assistments": "npm run assistments -w @alp/evals",
     "eval:guards": "npm run guards -w @alp/evals",
     "eval:rag": "npm run rag -w @alp/evals",
     "eval:verifier": "npm run verifier -w @alp/evals",
