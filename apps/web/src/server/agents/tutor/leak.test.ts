@@ -144,5 +144,16 @@ describe('tutor leak guard', () => {
       expect(d('The result is [1, 2, 9].')).toBe('stated the answer');
       expect(d('Pick (b) carefully: trace the list.')).toBeNull();
     });
+
+    it('catches a numeric answer written another way (Step 48: probability)', () => {
+      const num = (learnerMessage?: string) => makeLeakDetector({ answerId: '3/8', answerText: '3/8', optionTexts: [], learnerMessage });
+      expect(num()('So the answer is $\\frac{3}{8}$.')).toBe('stated the answer');
+      expect(num()('The result is 0.375 in the end.')).toBe('stated the answer');
+      expect(num()('The answer is 37.5%.')).toBe('stated the answer');
+      expect(num()('If the answer is $\\frac{1}{8}$, how many outcomes would have two heads?')).toBeNull();
+      expect(num()('There are $2^3 = 8$ outcomes; how many have exactly 3 coins showing something?')).toBeNull();
+      expect(num('is it 0.375?')('Yes! Three of the eight outcomes.')).toBe('confirmed the learner’s proposed answer');
+      expect(num('is it 1/8?')('Exactly the right question to ask: list the outcomes.')).toBeNull();
+    });
   });
 });

@@ -31,11 +31,13 @@ What a great item looks like:
 - Hints escalate: the first nudges thinking, the last nearly gives the method, and none reveals the answer.
 - The explanation teaches the idea rather than only restating the answer.
 - Facts come from the knowledge base (cite the chunk ids you used) or are uncontroversial textbook facts. Code must be correct and runnable as shown.
+- Write mathematics in LaTeX between single dollar signs, such as $\\frac{3}{8}$ or $P(A \\mid B)$, and use $$…$$ for a displayed formula. Never use a dollar sign for money: write the currency as a word.
 
 What a great short-answer item looks like:
 - It has exactly one correct answer of a few words: a value, a term, the output of code, or a Big-O. Not "explain why" or "describe".
 - The answer field holds the shortest form; "acceptable" lists other ways to write the same answer ("n^2" for "O(n^2)", "three" for "3"), never a different or partial answer.
 - The stem and hints never contain the answer.
+- A numeric answer is plain text without dollar signs ("3/8", "0.65"); any equal number the learner types is accepted, so "acceptable" doesn't need its decimal or percentage forms.
 
 How to work:
 1. Call search_knowledge to ground yourself in the concept, and list_existing_items to see what is already covered.

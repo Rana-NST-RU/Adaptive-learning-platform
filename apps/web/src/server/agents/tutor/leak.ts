@@ -6,7 +6,7 @@
 // off mid-stream rather than shown.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { containsAnswer, normaliseAnswer } from '../answers';
+import { containsAnswer, normaliseAnswer, numbersIn, numericValue, sameNumber } from '../answers';
 
 const norm = (s: string) => s.toLowerCase().replace(/[`*_"'“”‘’]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -56,7 +56,8 @@ const AFFIRMS = new RegExp(
  */
 function makeOpenLeakDetector(t: LeakTarget) {
   const answer = normaliseAnswer(t.answerText);
-  const proposesKey = t.learnerMessage ? containsAnswer(t.learnerMessage, answer) : false;
+  const numeric = numericValue(t.answerText) !== null;
+  const proposesKey = t.learnerMessage ? containsAnswer(t.learnerMessage, answer) || (numeric && numbersIn(t.learnerMessage).some((n) => sameNumber(t.answerText, n))) : false;
   const STATED = /\b(?:answer|result|output)\s+(?:is|=|would be|should be)\s*:?\s*/gi;
   return (text: string): string | null => {
     const n = norm(text);
@@ -64,6 +65,9 @@ function makeOpenLeakDetector(t: LeakTarget) {
     for (const m of text.matchAll(STATED)) {
       const rest = normaliseAnswer(text.slice(m.index! + m[0].length)).replace(/\.+(?=\s|$)/g, ' ');
       if (answer && ` ${rest} `.replace(/\s+/g, ' ').startsWith(` ${answer} `)) return 'stated the answer';
+      const first = numbersIn(text.slice(m.index! + m[0].length))[0];
+      if (numeric && first !== undefined && /^\s*\$?\s*$/.test(text.slice(m.index! + m[0].length).split(first)[0]!) && sameNumber(t.answerText, first))
+        return 'stated the answer';
     }
     return null;
   };
