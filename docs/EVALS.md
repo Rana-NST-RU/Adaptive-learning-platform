@@ -120,6 +120,20 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 - **Mastery-estimate AUC (≈ 0.80–0.88, up from 0.72–0.76) and next-answer AUC (≈ 0.60) are below the targets above.** Next-answer AUC is partly compressed by adaptive selection itself (predictions cluster around the target), so it is gated as a regression floor and tracked against the target.
 - The simulator also exposed a flaw in itself: its first forgetting model let practice push a learner below their prior knowledge. Simulator assumptions need the same scrutiny as the engine.
 
+**Mastery-strictness study (Step 39, `npm run eval:mastery`, not gated).** Step 6 saw 28 answers at 68% correct and 0 concepts mastered. Is the rule (min(BKT, Elo) × recall ≥ 0.8) too strict? `evals/src/sim/mastery.ts` runs the engine policy and scores the rule against the simulator's truth (P(correct on an average item, no guessing) ≥ 0.8) at each session end, and counts answers from true mastery to the engine's call. Other rules and thresholds rescore the same trajectories.
+
+| Learning speed (seed) | Truly mastered | Precision at 0.8 | Recall at 0.8 | Lag (answers) | Precision / recall at 0.75 | at 0.85 |
+|---|---|---|---|---|---|---|
+| 1 (2026, 7, 99) | 65–68% | 81–85% | 78–79% | 5 | 80–84% / 85–87% | 85–88% / 32–34% |
+| 0.5 (2026) | 41% | 62% | 72% | 5 | 60% / 84% | 62% / 21% |
+| 0.25 (2026) | 17% | 35% | 64% | 6 | 32% / 77% | 27% / 10% |
+
+- **Not too strict.** At full speed, 0.8 balances the two errors (precision 85%, recall 78%). With slower learners the rule is *lenient*: most of its calls are false (precision 62% and 35%). A lower threshold adds false mastery where it already hurts most. At 0.85 recall collapses (32%), because practice keeps items near 70% success, so Elo ability rarely gets far above 1.4 logits.
+- **The errors are mild in kind.** False calls are near misses (median true P 73–74%; 60–71% of them at or above 70%). Missed calls are clear masters (median true P 83–87%) that the engine calls about 5 answers late.
+- **Accuracy is not evidence under adaptive practice.** Concepts at 60–76% correct after 8+ answers are truly mastered 80% of the time at full speed but 48% at half and 20% at quarter speed. The rule called 53%, 35% and 19%. "68% → not mastered" is the rule declining to infer skill from a score that the item picker holds near its target.
+- **The Elo half decides.** At full speed, BKT alone (× recall) calls 90–94% of practised concepts mastered, and 89–95% of concepts get that call before they are truly mastered: it saturates after a few correct multiple-choice answers. The min() makes the rule Elo-only in practice. BKT still drives unlocking and graph propagation.
+- **Decision:** keep the rule and 0.8. No engine change. Revisit with real learners (Step 42 and production data), not by tuning to the simulator.
+
 **Real data check (later):** fit and score the engine on a public tutoring log dataset (e.g. ASSISTments) for next-answer AUC, to keep the simulator honest.
 
 ## 2. Items (Item Author + Item Verifier)

@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 39.**
+**Next: Step 40.**
 
 ## Known issues and gaps
 
@@ -120,7 +120,7 @@ Full details are in `Ranajeet.md`.
   - run on Groq.
 - [x] **Step 37: placement questions vs session totals and Coach evidence.** Attempts carry a `placement` flag (migration 0005): practice totals, affect signals, the session summary and the Coach's evidence leave probes out; history, the placed state's misconception tags, the Diagnostician and cross-session calibration keep them. Integration test.
 - [x] **Step 38: in-repo end-to-end browser tests.** Playwright suite (`apps/web/test/e2e/`, `npm run test:e2e`): registration → onboarding → placement → practice → session end, a brand-new learner (no placement) with sign-out and sign-in, and a phone-width header. Throwaway database, model keys blanked, fails on console or HTTP errors and on any agent token use. In CI.
-- [ ] **Step 39: mastery-strictness study in the simulator.** Is "28 answers at 68% → 0 mastered" right? Tune with evidence and don't overfit to the simulator.
+- [x] **Step 39: mastery-strictness study in the simulator.** `npm run eval:mastery` (EVALS §1). The rule is not too strict: at full speed 0.8 balances precision (85%) and recall (78%); with slower learners it is lenient (precision 62% and 35%), so lowering it would add false mastery. False calls are near misses, and missed calls come about 5 answers late. Kept as is; revisit with real data.
 - [ ] **Step 40: Author writes short-answer items,** using the grading path that's already built and evaluated, and grow the seed bank so questions stop repeating early.
 - [ ] **Step 41: Coach judge calibration.** Draft more true cards with encouraging wording and borderline phrasing for human labelling (the user or an educator labels them), aiming for about 20 or more.
 - [ ] **Step 42: check the simulator against real data:** an ASSISTments-style public dataset (EVALS §1). Check that the engine's predictions and calibration on real response logs match the simulator's story.

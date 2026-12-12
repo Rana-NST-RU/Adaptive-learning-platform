@@ -95,6 +95,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 |---|---|
 | `src/sim/learner.ts`, `src/sim/run.ts` | `eval:sim`: simulated-learner study (policies, calibration) |
 | `src/sim/placement.ts` | `eval:placement`: placement efficiency and the self-rating study |
+| `src/sim/mastery.ts` | `eval:mastery`: mastery-rule study against the simulator's truth (Step 39; not in CI); reuses `runPolicy` from `run.ts` through its observer |
 | `src/guards/run.ts` | `eval:guards`: leak guard and plan-rule goldens |
 | `src/rag/run.ts` | `eval:rag`: retrieval on labelled queries (needs local Postgres) |
 | `src/llm/{verifier,director,tutor,coach,grader,diagnosis,injection,architect}.ts` | LLM suites (`eval:llm`), quota- and budget-capped; `injection` is the red team (EVALS §10) |
