@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 47** (Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 48** (Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -24,6 +24,8 @@ Steps are numbered in the order to do them. Mark a step `[x]` when done, and rec
 - **The cold-start ability under-predicts real learners** (Step 42, ASSISTments): first answers are predicted 15 points low (ability starts at 0.5 × logit(prior) = −0.69 to −0.87). This inflates the calibrated learning step (0.198 against 0.09–0.12 with a fair start), and ECE is 0.089 against 0.045–0.054. It can't be calibrated online alongside the step (the two trade off), so fit it jointly with the step in the Phase J refit on the platform's own first answers.
 - **No Claude live runs yet.** Everything ran on Groq. Building a course from a real PDF with Claude, then reviewing the graph and questions, needs the user's OK to spend.
 - **CI can't run the LLM evals:** no key is stored as a GitHub secret.
+- **The code sandbox relies on Node's WASI,** which Node does not call a hardened sandbox (Step 47). It is read-only and confined to one folder of copies, with attacks tested in `sandbox.test.ts`. Before real users, run the web server in a locked-down container or move `runPython` to a separate runner (docs/SECURITY.md).
+- **Agent-written coding exercises are untested live:** the Author's `submit_code_exercise` was only exercised with a scripted model. Check a few on Groq before trusting the prompt.
 
 ---
 
@@ -154,11 +156,23 @@ Full details are in `Ranajeet.md`.
     - a goal picker (10–60 min);
     - the Coach's goal suggestion: one step up after meeting the goal on 5 of the last 7 days; a smaller goal after meeting it on at most 1 of 7 when a typical day is under 60% of it; "Make it N" or "Keep M"; at most one a week (`goal_reviewed_at`, migration 0007).
   - *Not done:* the suggestion is a rule, not the Coach model, so it can't misstate numbers. Its wording can move into the Coach once the Step 41 labels make its evals trustworthy.
-- [ ] **Step 47: coding exercises that run.** For DSA, writing code is the real skill.
+- [x] **Step 47: coding exercises that run.** For DSA, writing code is the real skill.
   - A new item format: write a function, run it against hidden tests in a sandbox (an isolated runner with time and memory limits, no network, for example a container or WASM-based Python/JS), with partial credit from the tests passed.
   - The Author writes the exercises and their tests; the Verifier runs the reference solution against them.
   - Grading feeds BKT and Elo like any other item.
   - Security review of the sandbox is mandatory.
+  - *Done:*
+    - format `code_exercise` (migration 0008, `items.exercise`);
+    - CPython 3.15.2 in WebAssembly (WASI) via Node's built-in WASI, pinned by sha256, `npm run setup:python -w @alp/web`, no new npm dependency;
+    - per-run process, read-only filesystem, no network or processes, and limits on memory, time, CPU, output and concurrency;
+    - visible and hidden tests in separate runs;
+    - scoring outside the sandbox; correct for BKT/Elo only when all tests pass;
+    - 7 seed exercises;
+    - the Author's `submit_code_exercise` (the sandbox runs the reference and starter before accepting) and the pipeline's run-based Verifier;
+    - a code box, examples and test results in the practice screen;
+    - placement and servers without the runtime skip exercises.
+  - *Security review:* `docs/SECURITY.md`. It found and fixed two problems: 5.8 GB written to disk in one 5 s run (the filesystem is now read-only), and hidden inputs readable into visible feedback (now separate runs). An OS CPU limit stops orphaned runs.
+  - *Before real users (yours):* run the server as an unprivileged user in a container, or move runs to a separate runner (see SECURITY.md, residual risks).
 - [ ] **Step 48: a second subject and math rendering.**
   - Everything so far was tuned on one DSA course. Add a seed course in a different kind of subject (for example algebra or probability) with LaTeX/KaTeX rendering in questions, the tutor and explanations.
   - Run the simulator, placement and agent evals on it to check the engine and agents generalise.

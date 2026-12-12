@@ -33,7 +33,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | `/`, `/login`, `/register` | `app/page.tsx`, `components/AuthForm.tsx` |
 | `/onboarding` | `components/Onboarding.tsx`: goal, interests, self-rated level, course pick or build |
 | `/learn` | Dashboard; `components/DashboardActions.tsx` (start, sign out, review-reminder toggle, goal picker, goal-suggestion buttons), `components/GoalCard.tsx` (today's goal, streak, reviews due across courses) |
-| `/learn/session/[id]` | `components/PracticeSession.tsx`: placement, questions, hints, feedback, modes, plan banner, end card |
+| `/learn/session/[id]` | `components/PracticeSession.tsx`: placement, questions (incl. the coding-exercise code box, examples and test results), hints, feedback, modes, plan banner, end card |
 | `/learn/insights` | Knowledge map: `components/KnowledgeMap.tsx` |
 | `/courses/new`, `/courses/[id]/building` | `components/CourseBuilder.tsx`, `components/BuildProgress.tsx` |
 | Tutor and Coach UI | `components/TutorPanel.tsx`, `components/ReflectionCard.tsx` |
@@ -55,7 +55,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 |---|---|
 | `db/schema.ts` | Drizzle schema: users (with `role`), learner_profiles (with reminder settings), reminder_log, courses, concepts, concept_edges, items, enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
 | `db/index.ts` | `db` client |
-| `db/seed/` | DSA seed course (`dsa.ts` data, `dsa-more-items.ts` Step 40 items incl. short answers, `load.ts` loader) |
+| `db/seed/` | DSA seed course (`dsa.ts` data, `dsa-more-items.ts` Step 40 items incl. short answers, `dsa-code-exercises.ts` Step 47 coding exercises, `load.ts` loader) |
 | `learner/service.ts` | **Core learner flow:** `enroll`, `startSession`, `nextStep`, `submitAnswer`, `getHint`, `stopPlacement`, end session |
 | `learner/placement.ts` | Placement in production (initial record, probe, save answer, finish) |
 | `learner/repo.ts` | Load and save states, graph, item summaries, `priorFor` |
@@ -78,13 +78,14 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 | `rag/` | `parse`, `chunk`, `embed` (optional Voyage), `retrieve` (coverage-ranked full text, optional hybrid) |
 | `courses/request.ts` | `requestCourse` (course build entry point) |
 | `reminders/` | Review reminders (Step 45): `plan.ts` (pure rule: due, quiet hours, once a day, back-off), `email.ts` (render), `mail.ts` (Resend via fetch, or log), `send.ts` (DB run, claim, unsubscribe) |
+| `code/` | Coding exercises (Step 47): `runtime.ts` (pinned CPython WASI build), `sandbox.ts` (`runPython`: per-run process, read-only WASI, limits), `harness.ts` (Python harness), `compare.ts` (scoring outside the sandbox), `exercise.ts` (`verifyExercise`, `gradeCode`: visible and hidden tests run apart). Security review: `docs/SECURITY.md` |
 | `habits/` | Daily goal and streaks (Step 46): `plan.ts` (pure: practice minutes, forgiving streak, goal suggestion), `service.ts` (`habitOverview` for the dashboard) |
 
 The agent pattern: the core takes plain data, has no DB access and is the part the evals run. A thin wrapper loads from the database and stores the result.
 
 ### Database and scripts
-- Migrations: `apps/web/drizzle/` (latest `0007_daily_goal.sql`). Create one with `npm run db:generate -w @alp/web`.
-- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`).
+- Migrations: `apps/web/drizzle/` (latest `0008_code_exercises.sql`). Create one with `npm run db:generate -w @alp/web`.
+- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`).
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
@@ -118,6 +119,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 - `docs/ARCHITECTURE.md`: design.
 - `docs/EVALS.md`: measurement and all results.
 - `docs/RESEARCH.md`: options and sources.
+- `docs/SECURITY.md`: the code sandbox's security review (Step 47).
 - `TASKS.md`: roadmap.
 - `CONVENTIONS.md`: rules.
 - `HANDOFF.md` (git-ignored): current state.

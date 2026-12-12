@@ -286,6 +286,38 @@ The daily goal from onboarding now counts. The rules are pure (`server/habits/pl
   - the learner picks "Make it N min" or "Keep M min".
   - Setting the goal (including at onboarding) or keeping it stamps `goal_reviewed_at`, so the next suggestion waits at least a week.
 
+### 4.8 Coding exercises (Step 47)
+
+For DSA, writing code is the real skill, so the item bank has a fifth format, `code_exercise`: the learner writes a Python function and it runs against tests.
+
+- **The item.**
+  - `stem`: the task.
+  - `code`: the starter code.
+  - `answer`: the reference solution, shown after answering.
+  - `exercise` (`{ entry, tests }`): the function name and 4–15 tests. Visible tests are shown as examples and explained when they fail; hidden ones only count.
+  - The client gets the stem, the starter and the visible tests, never the hidden tests or the solution.
+- **Grading** (`server/code/`):
+  - the sandbox (`sandbox.ts`, below) runs the function on each test's inputs and reports what it returned;
+  - the server compares with the expected values (`compare.ts`: deep JSON equality, exact for whole numbers, 1e-9 tolerance for decimals);
+  - credit is the share of tests passed, but the answer counts as **correct for BKT and Elo only when every test passes** (the same conservative rule as the Grader's partial credit);
+  - an exercise has no guessing floor (`optionCountOf` = 0);
+  - attempts are `graded_by = 'run'`.
+- **The sandbox:**
+  - CPython 3.15.2 compiled to WebAssembly, run with Node's built-in WASI in a separate process per run;
+  - an empty environment, a read-only filesystem limited to one throwaway folder, no network and no processes;
+  - limits: 128 MiB of memory, 5 s, 256 KiB of output and an OS CPU limit;
+  - two runs at once;
+  - visible and hidden tests run in separate sandboxes so hidden inputs never reach feedback.
+  - See `docs/SECURITY.md` for the review and its tests.
+  - The runtime is pinned by sha256 and installed by `npm run setup:python -w @alp/web`. Without it, exercises are not served, and a submission returns 503 without recording anything.
+- **Authoring:**
+  - the seed course has 7 hand-written exercises (hashing, two pointers, sliding window, stacks, binary search, recursion, dynamic programming);
+  - the pipeline asks the Item Author for one exercise for a concept whose bank has Python code and no exercise yet (`exercisesFor`);
+  - the Author's `submit_code_exercise` tool runs the reference solution and the starter code in the sandbox before accepting, and returns the failures so the Author can fix them;
+  - the pipeline runs the same check again (`verifyExercise`) as the Verifier step, with no model call;
+  - an exercise is accepted only when the reference passes every test and the starter code fails at least one.
+- **Serving:** placement never probes with exercises (they take minutes), and practice time counts up to 15 minutes per exercise (3 for other answers).
+
 ## 5. RAG design
 
 ### 5.1 Sources
@@ -382,8 +414,8 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
 | `reminder_log` | every review reminder sent or failed (due count, provider), for the once-a-day audit and on-time-review measurement |
 | `courses`, `concepts`, `concept_edges` | concept graph (prerequisite / related), objectives, misconception catalogue; per-course calibrated learning step |
 | `enrollments`, `concept_states` | per-learner state: P(known), ability, learning trend and velocity, FSRS card, streaks, misconception counts |
-| `items` | item bank: stem, options with misconception tags and feedback, key, hints ladder, Elo difficulty, provenance, citations, verifier notes, status |
-| `attempts` | every answer: response, correctness, confidence, latency, help used (hints revealed + tutor turns before answering, counted on the server), misconception, state before/after |
+| `items` | item bank: stem, options with misconception tags and feedback, key, hints ladder, Elo difficulty, provenance, citations, verifier notes, status; for coding exercises the starter code (`code`), the reference solution (`answer`) and `exercise` (function name and tests) |
+| `attempts` | every answer: response (for a coding exercise, the code), correctness, how it was graded (rule, agent or run), confidence, latency, help used (hints revealed + tutor turns before answering, counted on the server), misconception, state before/after |
 | `sessions` | plan, UX policy history, summary; the current item with its help counters (`current_hints`: one hint ladder shared by the hint button and the Tutor, advanced atomically; `current_tutor_turns`), reset with each new item |
 | `documents`, `chunks` | RAG sources, contextualised chunks, `tsvector`, `vector` |
 | `tutor_messages` | tutor dialogue per item |
