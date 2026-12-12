@@ -9,6 +9,7 @@ import {
   validateCodeExercise,
   type DraftCodeExercise,
   levelFromLogit,
+  sameNumberAsKey,
   shortAnswersFor,
   shuffledOptions,
   similarity,
@@ -20,6 +21,8 @@ import {
   type DraftShortAnswer,
   type OpenSolve,
 } from './rules';
+import { DSA_CONCEPTS, isChoiceItem } from '../../db/seed/dsa';
+import { PROB_CONCEPTS } from '../../db/seed/probability';
 
 const good: DraftItem = {
   stem: 'In a sorted array, the sum at the two pointers is less than the target. Which pointer should move?',
@@ -120,6 +123,25 @@ describe('verifier decision', () => {
     expect(decide(good, blind, { ...audit, verdict: 'reject' }).accept).toBe(false);
     // Tag problems alone are a repair: the item is kept.
     expect(decide(good, blind, { ...audit, distractorsMatchMisconceptions: false, verdict: 'repair', retags: [{ optionIndex: 0, misconceptionId: null }] }).accept).toBe(true);
+  });
+
+  it('rejects a wrong option that gives the key’s number (Step 48)', () => {
+    const numeric = (texts: string[]) => ({ ...good, options: texts.map((text, i) => ({ text, correct: i === 0, misconceptionId: i ? 'm1' : null, feedback: 'f' })) });
+    expect(sameNumberAsKey(numeric(['10000', 'In other words: 10000', '5040']))).toBe(1);
+    expect(sameNumberAsKey(numeric(['1/2', '0.25', '$\\frac{1}{2}$']))).toBe(2);
+    expect(sameNumberAsKey(numeric(['0.375', '0.38', '3/4']))).toBe(-1); // a rounding is a different option
+    expect(sameNumberAsKey(numeric(['1/2', 'Less than 1/2', 'More than 1/2']))).toBe(-1); // a comparison is a different answer
+    expect(sameNumberAsKey(numeric(['O(n^2)', 'O(2^n)', 'O(n)']))).toBe(-1); // the key isn't a number
+    expect(decide(numeric(['10000', 'In other words: 10000', '5040']), { ...blind, answerIndex: 0 }, audit).notes).toMatch(/^REJECTED: option 1 gives the same number as the key/);
+    expect(validateDraft(numeric(['1/2', '0.25', '0.5', '1/3']), { misconceptionIds: ['m1'], existingStems: [], retrievedChunkIds: new Set() }).join(' ')).toMatch(/"0.5" gives the same number/);
+  });
+
+  it('finds no same-number twins in either seed bank', () => {
+    for (const c of [...DSA_CONCEPTS, ...PROB_CONCEPTS])
+      for (const it of c.items.filter(isChoiceItem)) {
+        const options = it.options.map(([text, mis]) => ({ text, correct: mis === null, misconceptionId: mis, feedback: '' }));
+        expect(sameNumberAsKey({ options }), it.stem).toBe(-1);
+      }
   });
 
   it('rejects ambiguity flagged with low confidence', () => {

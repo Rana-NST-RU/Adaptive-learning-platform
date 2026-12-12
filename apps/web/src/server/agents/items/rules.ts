@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { z } from 'zod';
-import { containsAnswer, normaliseAnswer } from '../answers';
+import { containsAnswer, equalNumbers, normaliseAnswer, numbersIn, numericValue } from '../answers';
 
 export const DraftOption = z.object({
   text: z.string().min(1).max(400).describe('Option text, without a leading letter'),
@@ -128,6 +128,7 @@ export function validateDraft(d: DraftItem, ctx: ValidationContext): string[] {
 
   const texts = d.options.map((o) => o.text.trim().toLowerCase());
   if (new Set(texts).size !== texts.length) errs.push('Option texts must be distinct.');
+  else if (sameNumberAsKey(d) >= 0) errs.push(`"${d.options[sameNumberAsKey(d)]!.text}" gives the same number as the correct option, so two options are right.`);
   if (d.options.some((o) => /^[A-Da-d][).:]\s/.test(o.text))) errs.push('Do not prefix options with letters; the UI adds them.');
   // Options are shuffled when stored (shuffledOptions), so a letter or a position goes stale.
   const POSITIONAL = /\b(?:option|choice|answer)\s*\(?[a-e]\)?(?![a-z])|\([a-e]\)|\b(?:first|second|third|fourth|last) (?:option|choice|answer)\b/i;
@@ -278,6 +279,8 @@ export function decide(draft: DraftItem, blind: BlindSolve, audit: Audit): Decis
   if (!audit.grounded) reasons.push('audit: not grounded in sources');
   if (audit.verdict === 'reject') reasons.push('audit verdict: reject');
   if (blind.ambiguity.length > 0 && blind.confidence < 0.6) reasons.push('blind solver flagged ambiguity with low confidence');
+  const twin = sameNumberAsKey(draft);
+  if (twin >= 0) reasons.push(`option ${twin} gives the same number as the key`);
 
   const level = Math.round((draft.level + audit.estimatedLevel) / 2);
   const repairs = [audit.repairedExplanation ? 'explanation' : '', audit.retags.length ? `${audit.retags.length} tag(s)` : ''].filter(Boolean);
@@ -288,6 +291,25 @@ export function decide(draft: DraftItem, blind: BlindSolve, audit: Audit): Decis
     ...blind.ambiguity.map((a) => `ambiguity: ${a}`),
   ].join('\n');
   return { accept: reasons.length === 0, level, notes };
+}
+
+/**
+ * A wrong option whose only number equals the key's (Step 48: "In other words:
+ * 10000" beside "10000", or 0.5 beside 1/2) makes two answers right. The audit
+ * saw this in the probability run but repaired the tag instead of rejecting,
+ * so it is checked without a model. Index of the first such option, or -1.
+ */
+/** "Less than 1/2" or "not 3" beside a key of 1/2 or 3 is a different answer, not a twin. */
+const COMPARES = /\b(?:not|less|more|greater|fewer|than|least|most|over|under|between|above|below|except|never)\b|[<>≤≥≠]/i;
+
+export function sameNumberAsKey(draft: Pick<DraftItem, 'options'>): number {
+  const key = draft.options.find((o) => o.correct);
+  if (!key || !numericValue(key.text)) return -1; // only a key that is just a number: "O(n^2)" holds a 2 but isn't one
+  return draft.options.findIndex((o) => {
+    if (o.correct) return false;
+    const nums = numbersIn(o.text);
+    return nums.length === 1 && equalNumbers(nums[0]!, key.text) && !COMPARES.test(o.text);
+  });
 }
 
 /**
