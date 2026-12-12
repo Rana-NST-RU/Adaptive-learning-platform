@@ -8,6 +8,8 @@ import { KnowledgeMap } from '@/components/KnowledgeMap';
 import { ReminderToggle, StartSessionButton, SignOutButton } from '@/components/DashboardActions';
 import { reminderSettings } from '@/server/reminders/send';
 import { ReflectionCard } from '@/components/ReflectionCard';
+import { GoalCard } from '@/components/GoalCard';
+import { habitOverview } from '@/server/habits/service';
 
 export default async function LearnPage({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
   const user = await getUser();
@@ -22,7 +24,12 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
   const wanted = (await searchParams).course;
   const courseId = enrolled.find((c) => c.id === wanted)?.id ?? enrolled[0]!.id;
   const course = (await db.query.courses.findFirst({ where: eq(schema.courses.id, courseId) }))!;
-  const [o, reflection, reminders] = await Promise.all([learnerOverview(user.id, course.id), latestReflection(user.id, course.id), reminderSettings(user.id)]);
+  const [o, reflection, reminders, habits] = await Promise.all([
+    learnerOverview(user.id, course.id),
+    latestReflection(user.id, course.id),
+    reminderSettings(user.id),
+    habitOverview(user.id),
+  ]);
 
   const cal = o.calibration;
   const calText =
@@ -70,6 +77,8 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
         </div>
         <StartSessionButton courseId={course.id} />
       </section>
+
+      <GoalCard h={habits} courseId={course.id} />
 
       {reflection && (
         <section className="card p-5">

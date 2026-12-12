@@ -87,7 +87,7 @@ test('placement, then practice: probes stay out of the session summary', async (
   expect(errors).toEqual([]);
 });
 
-test('a brand-new learner skips placement, practises, turns on reminders, and signs back in', async ({ page }) => {
+test('a brand-new learner skips placement, practises, sees today’s goal, turns on reminders, and signs back in', async ({ page }) => {
   const errors = watchErrors(page);
   const email = await startAsNewLearner(page, 'Brand New Bo', 'Brand new');
 
@@ -101,6 +101,14 @@ test('a brand-new learner skips placement, practises, turns on reminders, and si
 
   await expect(page.getByText(/^2 questions · [012] correct · \d+ min$/)).toBeVisible();
   await page.getByRole('link', { name: 'Back to dashboard' }).click();
+
+  // Today's goal and the streak (Step 46): onboarding's 20 minutes, one practice day so far; the goal can be changed here.
+  await expect(page.getByTestId('goal-progress')).toHaveText(/^\d+ of 20 min$/);
+  await expect(page.getByTestId('streak')).toHaveText('1-day streak');
+  const goalSaved = page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.ok());
+  await page.getByRole('group', { name: 'Daily goal' }).getByRole('button', { name: '10 min' }).click();
+  await goalSaved;
+  await expect(page.getByTestId('goal-progress')).toHaveText(/^\d+ of 10 min$/);
 
   // Review reminders are opt-in (Step 45): off by default, and turning them on survives a reload.
   const reminders = page.getByTestId('reminder-toggle');

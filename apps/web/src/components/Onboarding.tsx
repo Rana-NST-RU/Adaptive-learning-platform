@@ -33,6 +33,7 @@ export function Onboarding({
         interests: interests.split(',').map((s) => s.trim()).filter(Boolean),
         selfRatedLevel: level,
         dailyGoalMinutes: minutes,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
       'PUT',
     );
@@ -50,6 +51,7 @@ export function Onboarding({
           interests: interests.split(',').map((s) => s.trim()).filter(Boolean),
           selfRatedLevel: level,
           dailyGoalMinutes: minutes,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         },
         'PUT',
       );

@@ -69,3 +69,73 @@ export function ReminderToggle({ enabled }: { enabled: boolean }) {
     </label>
   );
 }
+
+const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Daily goal chips (Step 46). Changing the goal also restarts the week before the Coach suggests another. */
+export function GoalPicker({ goal, options }: { goal: number; options: readonly number[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const choices = options.includes(goal) ? options : [...options, goal].sort((a, b) => a - b);
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Daily goal">
+      <span className="muted">Daily goal:</span>
+      {choices.map((m) => (
+        <button
+          key={m}
+          type="button"
+          className="chip"
+          data-on={m === goal}
+          aria-pressed={m === goal}
+          disabled={busy}
+          onClick={async () => {
+            if (m === goal) return;
+            setBusy(true);
+            setError(false);
+            try {
+              await api('/api/profile', { dailyGoalMinutes: m, timezone: browserTimeZone() }, 'PUT');
+              router.refresh();
+            } catch {
+              setError(true);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {m} min
+        </button>
+      ))}
+      {error && <span className="text-red-600">Couldn’t save. Try again.</span>}
+    </div>
+  );
+}
+
+/** The Coach's goal suggestion (Step 46): take it, or keep the current goal for another week. */
+export function GoalSuggestionActions({ minutes, goal }: { minutes: number; goal: number }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const save = async (input: Record<string, unknown>) => {
+    setBusy(true);
+    setError(false);
+    try {
+      await api('/api/profile', { ...input, timezone: browserTimeZone() }, 'PUT');
+      router.refresh();
+    } catch {
+      setError(true);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => save({ dailyGoalMinutes: minutes })}>
+        Make it {minutes} min
+      </button>
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => save({ keepGoal: true })}>
+        Keep {goal} min
+      </button>
+      {error && <span className="text-sm text-red-600">Couldn’t save. Try again.</span>}
+    </div>
+  );
+}
