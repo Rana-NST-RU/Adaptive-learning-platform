@@ -4,7 +4,7 @@
 // docs/EVALS.md, "Seed bank check").
 
 import { describe, expect, it } from 'vitest';
-import { DSA_CONCEPTS, isChoiceItem } from './dsa';
+import { DSA_CONCEPTS, isChoiceItem, isShortItem } from './dsa';
 import { containsAnswer, normaliseAnswer } from '../../agents/answers';
 
 /**
@@ -39,7 +39,7 @@ describe('seed bank', () => {
 
       it('gives short answers distinct spellings and hints that never state the answer (Step 40)', () => {
         for (const item of c.items) {
-          if (isChoiceItem(item)) continue;
+          if (!isShortItem(item)) continue;
           const spellings = [item.answer, ...(item.acceptable ?? [])].map(normaliseAnswer);
           expect(spellings.every(Boolean), item.stem).toBe(true);
           expect(new Set(spellings).size, `${c.slug}: redundant acceptable spelling in "${item.stem}"`).toBe(spellings.length);
@@ -49,7 +49,7 @@ describe('seed bank', () => {
 
       it('has at least six items, two of them short answers (Step 40)', () => {
         expect(c.items.length).toBeGreaterThanOrEqual(6);
-        expect(c.items.filter((i) => !isChoiceItem(i)).length).toBeGreaterThanOrEqual(2);
+        expect(c.items.filter(isShortItem).length).toBeGreaterThanOrEqual(2);
       });
 
       it('uses every catalogue entry on some distractor (except answer-only ones)', () => {

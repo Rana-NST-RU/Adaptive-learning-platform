@@ -5,7 +5,7 @@ import { submitAnswer } from '@/server/learner/service';
 
 const Input = z.object({
   itemId: z.uuid(),
-  response: z.string().min(1).max(2000),
+  response: z.string().min(1).max(20_000), // code exercises send whole functions (the sandbox caps code at 20 KB)
   confidence: z.number().int().min(1).max(4).nullable(),
   latencyMs: z.number().int().min(0).max(3_600_000),
   // hintsUsed is counted on the server (sessions.current_hints / current_tutor_turns); a client value is ignored.

@@ -58,7 +58,7 @@ export async function activePlacement(userId: string, courseId: string): Promise
 
 /** The next probe over the course's active items, or null when placement should finish. */
 export async function placementProbe(belief: PlacementBelief, nodes: ConceptNode[]): Promise<PlacementProbe | null> {
-  return nextProbe(belief, await loadItemSummaries(belief.ids), nodes);
+  return nextProbe(belief, await loadItemSummaries(belief.ids, { placement: true }), nodes);
 }
 
 /**

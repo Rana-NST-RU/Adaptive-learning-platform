@@ -6,6 +6,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { MORE_ITEMS } from './dsa-more-items';
+import { CODE_EXERCISES } from './dsa-code-exercises';
+import type { CodeTest } from '../../code/compare';
 
 interface SeedItemBase {
   level: 1 | 2 | 3 | 4 | 5;
@@ -31,8 +33,18 @@ export interface SeedShortItem extends SeedItemBase {
   acceptable?: string[];
 }
 
-export type SeedItem = SeedChoiceItem | SeedShortItem;
+/** A coding exercise (Step 47): write `entry` in Python; graded by running `tests` in the sandbox. */
+export interface SeedCodeItem extends Omit<SeedItemBase, 'code'> {
+  entry: string;
+  starter: string;
+  reference: string;
+  tests: CodeTest[];
+}
+
+export type SeedItem = SeedChoiceItem | SeedShortItem | SeedCodeItem;
 export const isChoiceItem = (it: SeedItem): it is SeedChoiceItem => 'options' in it;
+export const isCodeItem = (it: SeedItem): it is SeedCodeItem => 'tests' in it;
+export const isShortItem = (it: SeedItem): it is SeedShortItem => !isChoiceItem(it) && !isCodeItem(it);
 
 export interface SeedConcept {
   slug: string;
@@ -693,5 +705,5 @@ const BASE_CONCEPTS: SeedConcept[] = [
   },
 ];
 
-/** The seed course: the original three items per concept, then the Step 40 additions (dsa-more-items.ts), appended so earlier indexes keep their meaning. */
-export const DSA_CONCEPTS: SeedConcept[] = BASE_CONCEPTS.map((c) => ({ ...c, items: [...c.items, ...(MORE_ITEMS[c.slug] ?? [])] }));
+/** The seed course: the original three items per concept, then the Step 40 additions (dsa-more-items.ts) and Step 47 coding exercises (dsa-code-exercises.ts), appended so earlier indexes keep their meaning. */
+export const DSA_CONCEPTS: SeedConcept[] = BASE_CONCEPTS.map((c) => ({ ...c, items: [...c.items, ...(MORE_ITEMS[c.slug] ?? []), ...(CODE_EXERCISES[c.slug] ?? [])] }));

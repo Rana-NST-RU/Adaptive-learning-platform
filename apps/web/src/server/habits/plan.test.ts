@@ -18,6 +18,18 @@ describe('minutesByDay', () => {
     expect(days.get('2030-01-15')).toBe(6);
     expect(days.size).toBe(1);
   });
+
+  it('lets a coding exercise count for up to 15 minutes', () => {
+    const at = new Date('2030-01-15T10:00:00Z');
+    const days = minutesByDay(
+      [
+        { at, latencyMs: 9 * 60_000, format: 'code_exercise' },
+        { at, latencyMs: 60 * 60_000, format: 'code_exercise' },
+      ],
+      'UTC',
+    );
+    expect(days.get('2030-01-15')).toBe(24);
+  });
 });
 
 describe('streak', () => {

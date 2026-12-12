@@ -5,6 +5,9 @@ HANDOFF.md
 # Dependencies
 node_modules/
 
+# Downloaded runtimes (npm run setup:python -w @alp/web)
+.runtime/
+
 # Build outputs
 dist/
 .next/

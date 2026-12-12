@@ -98,18 +98,19 @@ export async function jobsIdle(timeoutMs = 10_000) {
 
 /**
  * For tests of option ids and the misconceptions options carry: while the
- * calling file runs, the seed bank's short answers (Step 40) are retired, so
- * every question served is multiple choice. Restored afterwards.
+ * calling file runs, the seed bank's short answers (Step 40) are retired and
+ * its coding exercises (Step 47) flagged, so every question served is multiple
+ * choice. Flagged items aren't served but the Author pipeline still counts
+ * them, so its quotas match production. Restored afterwards.
  */
 export function choiceItemsOnly() {
   let ids: string[] = [];
   beforeAll(async () => {
-    const rows = await db
-      .update(schema.items)
-      .set({ status: 'retired' })
-      .where(and(eq(schema.items.format, 'short_answer'), eq(schema.items.source, 'seed'), eq(schema.items.status, 'active')))
-      .returning({ id: schema.items.id });
-    ids = rows.map((r) => r.id);
+    const seedActive = (format: 'short_answer' | 'code_exercise') =>
+      and(eq(schema.items.format, format), eq(schema.items.source, 'seed'), eq(schema.items.status, 'active'));
+    const short = await db.update(schema.items).set({ status: 'retired' }).where(seedActive('short_answer')).returning({ id: schema.items.id });
+    const code = await db.update(schema.items).set({ status: 'flagged' }).where(seedActive('code_exercise')).returning({ id: schema.items.id });
+    ids = [...short, ...code].map((r) => r.id);
   });
   afterAll(async () => {
     if (ids.length) await db.update(schema.items).set({ status: 'active' }).where(inArray(schema.items.id, ids));

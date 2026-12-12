@@ -34,9 +34,12 @@ import { emit, type ConductorEvent } from '../conductor';
 import { agentsEnabled } from '../agents/runtime';
 import { gradeOpenResponse, gradeToCorrect } from '../agents/diagnostician';
 import { matchesByRule } from '../agents/grader';
+import { examplesOf, gradeCode, type CodeGrade } from '../code/exercise';
+import type { Json, TestResult } from '../code/compare';
 import { MIN_ANSWERS_FOR_REFLECTION } from '../agents/coach';
 import {
   EXPECTED_LATENCY_MS,
+  optionCountOf,
   loadGraph,
   loadItemSummaries,
   loadStates,
@@ -51,12 +54,15 @@ import { activePlacement, finishPlacement, initialPlacement, placementProbe, sav
 
 export interface ItemView {
   id: string;
-  format: 'mcq' | 'true_false' | 'short_answer' | 'code_output';
+  format: 'mcq' | 'true_false' | 'short_answer' | 'code_output' | 'code_exercise';
   stem: string;
+  /** For code_exercise, the starter code the learner edits. */
   code: string | null;
   codeLanguage: string | null;
   options: Array<{ id: string; text: string }>;
   hintCount: number;
+  /** code_exercise only: the visible tests, shown as examples. */
+  examples?: Array<{ args: Json[]; expected: Json }>;
 }
 
 export interface StepView {
@@ -103,8 +109,31 @@ export interface FeedbackView {
   misconception: string | null;
   mastery: { conceptId: string; name: string; before: number; after: number };
   events: string[];
+  /** code_exercise only: tests passed, and details for the visible tests. */
+  code?: CodeFeedback;
   /** Set for a placement probe: the UI moves straight on, and shows a summary when `done`. */
   placement?: { asked: number; max: number; done: boolean; mastered: number | null; concepts: number };
+}
+
+export interface CodeFeedback {
+  passed: number;
+  total: number;
+  /** Why the run stopped early, in words, if it did. */
+  problem: string | null;
+  results: TestResult[];
+}
+
+function codeFeedback(g: CodeGrade): CodeFeedback {
+  const problem = g.loadError
+    ? `Your code didn't run: ${g.loadError}`
+    : g.status === 'timeout'
+      ? 'Your code ran out of time (5 seconds). Look for a loop that never ends, or a slower approach than needed.'
+      : g.status === 'output_limit'
+        ? 'Your code wrote too much output and was stopped.'
+        : g.status === 'crashed'
+          ? 'Your code crashed the interpreter (often very deep recursion or too much memory).'
+          : null;
+  return { passed: g.score.passed, total: g.score.total, problem, results: g.score.results };
 }
 
 /** UI policy while placing: no hints, timer, confidence prompt or celebration. */
@@ -125,7 +154,7 @@ function placementUx(asked: number): UxPolicy {
   };
 }
 
-function toItemView(row: typeof schema.items.$inferSelect): ItemView {
+export function toItemView(row: typeof schema.items.$inferSelect): ItemView {
   return {
     id: row.id,
     format: row.format,
@@ -134,6 +163,7 @@ function toItemView(row: typeof schema.items.$inferSelect): ItemView {
     codeLanguage: row.codeLanguage,
     options: row.options.map((o) => ({ id: o.id, text: o.text })),
     hintCount: row.hints.length,
+    ...(row.format === 'code_exercise' && { examples: examplesOf(row.exercise) }),
   };
 }
 
@@ -369,11 +399,19 @@ function gradeByRule(item: typeof schema.items.$inferSelect, response: string) {
 
 /** Rule grading, then the Grader for free text the rule can't accept. */
 async function gradeResponse(userId: string, item: typeof schema.items.$inferSelect, response: string) {
+  if (item.format === 'code_exercise') {
+    if (!item.exercise) throw new HttpError(500, 'This exercise has no tests');
+    const g = await gradeCode(item.exercise, response);
+    if (g.status === 'unavailable') throw new HttpError(503, 'Code exercises are unavailable right now. Your answer was not recorded.');
+    if (g.status === 'too_long') throw new HttpError(400, 'That code is too long (20 KB at most).');
+    // All tests must pass to count as correct for knowledge tracing; the share passed is shown.
+    return { correct: g.score.correct, chosen: undefined, misconceptionId: null, gradedBy: 'run' as const, agentFeedback: null, code: codeFeedback(g) };
+  }
   const byRule = gradeByRule(item, response);
   let { correct } = byRule;
   const { chosen } = byRule;
   let misconceptionId = !correct ? (chosen?.misconceptionId ?? null) : null;
-  let gradedBy: 'rule' | 'agent' = 'rule';
+  let gradedBy: 'rule' | 'agent' | 'run' = 'rule';
   let agentFeedback: string | null = null;
 
   if (item.format === 'short_answer' && !correct && agentsEnabled()) {
@@ -388,7 +426,7 @@ async function gradeResponse(userId: string, item: typeof schema.items.$inferSel
       console.warn('[grading] agent grading unavailable, keeping rule result', (e as Error).message);
     }
   }
-  return { correct, chosen, misconceptionId, gradedBy, agentFeedback };
+  return { correct, chosen, misconceptionId, gradedBy, agentFeedback, code: undefined };
 }
 
 /**
@@ -402,7 +440,7 @@ async function submitProbeAnswer(
   session: typeof schema.sessions.$inferSelect,
   item: typeof schema.items.$inferSelect,
   input: { response: string; confidence: number | null; latencyMs: number },
-  grade: { correct: boolean; misconceptionId: string | null; gradedBy: 'rule' | 'agent' },
+  grade: { correct: boolean; misconceptionId: string | null; gradedBy: 'rule' | 'agent' | 'run' },
   nodes: Awaited<ReturnType<typeof loadGraph>>['nodes'],
   byId: Awaited<ReturnType<typeof loadGraph>>['byId'],
 ): Promise<FeedbackView> {
@@ -412,7 +450,7 @@ async function submitProbeAnswer(
     id: item.id,
     conceptId: item.conceptId,
     difficulty: item.difficulty,
-    optionCount: item.format === 'short_answer' ? 0 : item.options.length,
+    optionCount: optionCountOf(item.format, item.options),
     timesServed: item.timesServed,
   };
   const after = placementUpdate(belief, summary, grade.correct);
@@ -473,7 +511,7 @@ export async function submitAnswer(
   const hintsUsed = helpUsed(session);
 
   const { nodes, byId } = await loadGraph(session.courseId);
-  const { correct, chosen, misconceptionId, gradedBy, agentFeedback } = await gradeResponse(userId, item, input.response);
+  const { correct, chosen, misconceptionId, gradedBy, agentFeedback, code } = await gradeResponse(userId, item, input.response);
   if (session.currentProbe) return submitProbeAnswer(userId, session, item, input, { correct, misconceptionId, gradedBy }, nodes, byId);
 
   const states = await loadStates(userId, nodes.map((n) => n.id));
@@ -487,7 +525,7 @@ export async function submitAnswer(
       id: item.id,
       conceptId: item.conceptId,
       difficulty: item.difficulty,
-      optionCount: item.format === 'short_answer' ? 0 : item.options.length,
+      optionCount: optionCountOf(item.format, item.options),
       timesServed: item.timesServed,
     },
     {
@@ -568,6 +606,7 @@ export async function submitAnswer(
     explanation: item.explanation,
     optionFeedback: agentFeedback ?? (!correct ? (chosen?.feedback ?? null) : null),
     misconception,
+    ...(code && { code }),
     mastery: {
       conceptId: concept.id,
       name: concept.name,

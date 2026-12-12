@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createThrowawayDb } from '../../../apps/web/test/throwaway-db';
-import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
+import { DSA_CONCEPTS, isCodeItem } from '../../../apps/web/src/server/db/seed/dsa';
 import { finish, type Metric, type Report } from '../lib/report';
 
 interface Query {
@@ -75,7 +75,8 @@ try {
   let ordinal = 0;
   const notes = DSA_CONCEPTS.flatMap((c) => [
     { concept: c.slug, context: `DSA notes › ${c.name}`, content: c.lesson },
-    ...c.items.map((it, i) => ({
+    // Coding exercises (Step 47) are appended last and left out, so the corpus and its worked-example numbers stay as they were.
+    ...c.items.flatMap((it) => (isCodeItem(it) ? [] : [it])).map((it, i) => ({
       concept: c.slug,
       context: `DSA notes › ${c.name} › Worked example ${i + 1}`,
       content: [it.stem, it.code ?? '', it.explanation].filter(Boolean).join('\n\n'),

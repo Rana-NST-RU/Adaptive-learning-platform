@@ -20,6 +20,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { MemoryCard, PlacementBelief, UxPolicy } from '@alp/engine';
+import type { ExerciseSpec } from '../code/exercise';
 
 /**
  * Placement for one enrolment (engine/placement.ts). `active` while probes are
@@ -196,13 +197,15 @@ export const items = pgTable(
   {
     id: id(),
     conceptId: uuid('concept_id').notNull().references(() => concepts.id, { onDelete: 'cascade' }),
-    format: text('format', { enum: ['mcq', 'true_false', 'short_answer', 'code_output'] }).notNull(),
+    format: text('format', { enum: ['mcq', 'true_false', 'short_answer', 'code_output', 'code_exercise'] }).notNull(),
     stem: text('stem').notNull(),
     code: text('code'),
     codeLanguage: text('code_language'),
     options: jsonb('options').$type<ItemOption[]>().notNull().default([]),
     /** Option id for mcq/true_false; canonical answer for open formats. */
     answer: text('answer').notNull(),
+    /** code_exercise only (Step 47): the function name and its tests. Never sent to clients, except the visible tests. */
+    exercise: jsonb('exercise').$type<ExerciseSpec | null>(),
     /** Accepted alternative answers / rubric for open formats. */
     acceptable: jsonb('acceptable').$type<string[]>().notNull().default([]),
     explanation: text('explanation').notNull(),
@@ -304,7 +307,7 @@ export const attempts = pgTable(
     expected: real('expected'),
     pKnownBefore: real('p_known_before'),
     pKnownAfter: real('p_known_after'),
-    gradedBy: text('graded_by', { enum: ['rule', 'agent'] }).notNull().default('rule'),
+    gradedBy: text('graded_by', { enum: ['rule', 'agent', 'run'] }).notNull().default('rule'),
     /**
      * A placement probe, not practice. Kept in history (and its misconception
      * tag in the placed state), but left out of session totals, affect

@@ -2,7 +2,7 @@
 // Daily goal, streaks and goal suggestions (Step 46). Pure: no DB, no clock.
 //
 // Practice time is the time spent answering: each answer's latency, capped at
-// 3 minutes so a tab left open doesn't count as study. Days are the learner's
+// 3 minutes (15 for a coding exercise) so a tab left open doesn't count as study. Days are the learner's
 // local calendar days.
 //
 // Streaks forgive: one missed day doesn't end a streak, two in a row do, and a
@@ -19,8 +19,10 @@
 import { localTime } from '../reminders/plan';
 
 export const HABITS = {
-  /** An answer counts for at most this long towards practice time. */
+  /** An answer counts for at most this long towards practice time... */
   answerCapMs: 3 * 60_000,
+  /** ...except a coding exercise (Step 47), which takes minutes to write. */
+  exerciseCapMs: 15 * 60_000,
   /** Goal choices, in minutes (onboarding offers the first four). */
   goalOptions: [10, 20, 30, 45, 60] as const,
   /** Days looked at for a goal suggestion, and the wait between suggestions. */
@@ -36,6 +38,7 @@ export const HABITS = {
 export interface Answer {
   at: Date;
   latencyMs: number;
+  format?: string;
 }
 
 /** Practice minutes per local date (YYYY-MM-DD). */
@@ -43,7 +46,8 @@ export function minutesByDay(answers: Answer[], tz: string): Map<string, number>
   const days = new Map<string, number>();
   for (const a of answers) {
     const d = localTime(a.at, tz).date;
-    days.set(d, (days.get(d) ?? 0) + Math.min(Math.max(a.latencyMs, 0), HABITS.answerCapMs) / 60_000);
+    const cap = a.format === 'code_exercise' ? HABITS.exerciseCapMs : HABITS.answerCapMs;
+    days.set(d, (days.get(d) ?? 0) + Math.min(Math.max(a.latencyMs, 0), cap) / 60_000);
   }
   return days;
 }

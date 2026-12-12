@@ -26,8 +26,9 @@ export async function habitOverview(userId: string, now: Date = new Date()): Pro
 
   const [answers, states] = await Promise.all([
     db
-      .select({ at: schema.attempts.createdAt, latencyMs: schema.attempts.latencyMs })
+      .select({ at: schema.attempts.createdAt, latencyMs: schema.attempts.latencyMs, format: schema.items.format })
       .from(schema.attempts)
+      .innerJoin(schema.items, eq(schema.items.id, schema.attempts.itemId))
       .where(and(eq(schema.attempts.userId, userId), gte(schema.attempts.createdAt, new Date(now.getTime() - HISTORY_DAYS * 86_400_000)))),
     db
       .select({ memory: schema.conceptStates.memory, courseId: schema.courses.id, title: schema.courses.title })

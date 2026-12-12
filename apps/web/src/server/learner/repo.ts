@@ -9,13 +9,20 @@ import {
   type ItemSummary,
 } from '@alp/engine';
 import { db, schema } from '../db';
+import { sandboxAvailable } from '../code/sandbox';
 
 export const EXPECTED_LATENCY_MS: Record<string, number> = {
   mcq: 30_000,
   true_false: 15_000,
   short_answer: 60_000,
   code_output: 60_000,
+  code_exercise: 300_000,
 };
+
+/** Options a learner could guess between (Elo's guess floor); open answers and code have none. */
+export function optionCountOf(format: string, options: readonly unknown[]) {
+  return format === 'short_answer' || format === 'code_exercise' ? 0 : options.length;
+}
 
 /** Prior P(known) from the learner's self-rating (1 new … 5 expert). */
 export function priorFor(selfRated: number) {
@@ -98,7 +105,13 @@ export async function saveState(userId: string, s: ConceptState) {
     .onConflictDoUpdate({ target: [schema.conceptStates.userId, schema.conceptStates.conceptId], set: values });
 }
 
-export async function loadItemSummaries(conceptIds: string[]): Promise<ItemSummary[]> {
+/**
+ * Active items as the engine sees them. Coding exercises are left out of
+ * placement (they take minutes; probes should be quick), and everywhere when
+ * the Python runtime isn't installed, so a learner is never served one that
+ * can't be graded.
+ */
+export async function loadItemSummaries(conceptIds: string[], opts: { placement?: boolean } = {}): Promise<ItemSummary[]> {
   if (conceptIds.length === 0) return [];
   const rows = await db
     .select({
@@ -111,11 +124,14 @@ export async function loadItemSummaries(conceptIds: string[]): Promise<ItemSumma
     })
     .from(schema.items)
     .where(and(inArray(schema.items.conceptId, conceptIds), eq(schema.items.status, 'active')));
-  return rows.map((r) => ({
+  const exercises = !opts.placement && sandboxAvailable();
+  return rows
+    .filter((r) => r.format !== 'code_exercise' || exercises)
+    .map((r) => ({
     id: r.id,
     conceptId: r.conceptId,
     difficulty: r.difficulty,
-    optionCount: r.format === 'short_answer' ? 0 : r.options.length,
+    optionCount: optionCountOf(r.format, r.options),
     timesServed: r.timesServed,
   }));
 }
