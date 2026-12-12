@@ -86,14 +86,15 @@ export async function searchKnowledge(opts: {
     ? sql`c.tsv @@ q.strict`
     : sql`c.tsv @@ coalesce(q.loose, q.strict) and (c.tsv @@ q.strict or ${coverage} >= ${minCoverage})`;
   const order = strictOnly
-    ? sql`ts_rank(c.tsv, q.strict) desc`
-    : sql`(c.tsv @@ q.strict) desc, ts_rank(c.tsv, coalesce(q.loose, q.strict)) desc`;
+    ? sql`ts_rank(c.tsv, q.strict) desc, c.ordinal, c.content`
+    : sql`(c.tsv @@ q.strict) desc, ts_rank(c.tsv, coalesce(q.loose, q.strict)) desc, c.ordinal, c.content`;
 
   const rows = await db.execute<{
     id: string;
     context: string | null;
     content: string;
     concept_id: string | null;
+    ordinal: number;
     fts_rank: number | null;
     all_words: boolean | null;
     vec_rank: number | null;
@@ -122,18 +123,18 @@ export async function searchKnowledge(opts: {
     ),
     vec as (
       -- <=> is cosine distance, so similarity = 1 − distance
-      select c.id, row_number() over (order by c.embedding <=> ${qvecLiteral}::vector) as r
+      select c.id, row_number() over (order by c.embedding <=> ${qvecLiteral}::vector, c.ordinal, c.content) as r
       from chunks c
       where ${qvec !== null} and c.course_id = ${opts.courseId}::uuid and c.embedding is not null
         and 1 - (c.embedding <=> ${qvecLiteral}::vector) >= ${minSimilarity}
-      order by c.embedding <=> ${qvecLiteral}::vector
+      order by c.embedding <=> ${qvecLiteral}::vector, c.ordinal, c.content
       limit ${pool}
     ),
     own as (
-      select c.id from chunks c where c.course_id = ${opts.courseId}::uuid and c.concept_id = ${conceptId}::uuid limit 3
+      select c.id from chunks c where c.course_id = ${opts.courseId}::uuid and c.concept_id = ${conceptId}::uuid order by c.ordinal, c.content limit 3
     ),
     ids as (select id from fts union select id from vec union select id from own)
-    select c.id, c.context, c.content, c.concept_id,
+    select c.id, c.context, c.content, c.concept_id, c.ordinal,
            fts.r as fts_rank, fts.all_words, vec.r as vec_rank,
            (c.concept_id in (select id from near where depth > 0)) as near,
            (c.concept_id = ${conceptId}::uuid) as exact
@@ -161,8 +162,10 @@ export async function searchKnowledge(opts: {
         score += 0.3 / RRF_K;
         via.push('prerequisite');
       }
-      return { id: r.id, title: r.context ?? 'Untitled', content: r.content, conceptId: r.concept_id, score, via };
+      return { id: r.id, title: r.context ?? 'Untitled', content: r.content, conceptId: r.concept_id, score, via, ordinal: Number(r.ordinal) };
     })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, k);
+    // Ties break on position, then text (not the random id), so the order doesn't depend on how rows happen to be stored (Step 48: a second seed course shifted it).
+    .sort((a, b) => b.score - a.score || a.ordinal - b.ordinal || (a.content < b.content ? -1 : a.content > b.content ? 1 : 0))
+    .slice(0, k)
+    .map(({ ordinal: _, ...hit }) => hit);
 }
