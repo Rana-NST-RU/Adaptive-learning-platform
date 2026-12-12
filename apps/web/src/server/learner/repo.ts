@@ -120,7 +120,8 @@ export async function loadItemSummaries(conceptIds: string[]): Promise<ItemSumma
   }));
 }
 
-export async function sessionSignals(sessionId: string): Promise<AttemptSignal[]> {
+/** The session's practice answers in order; placement probes only with `{ placement: true }`. */
+export async function sessionSignals(sessionId: string, opts: { placement?: boolean } = {}): Promise<AttemptSignal[]> {
   const rows = await db
     .select({
       conceptId: schema.attempts.conceptId,
@@ -133,7 +134,7 @@ export async function sessionSignals(sessionId: string): Promise<AttemptSignal[]
     })
     .from(schema.attempts)
     .innerJoin(schema.items, eq(schema.items.id, schema.attempts.itemId))
-    .where(eq(schema.attempts.sessionId, sessionId))
+    .where(and(eq(schema.attempts.sessionId, sessionId), eq(schema.attempts.placement, opts.placement ?? false)))
     .orderBy(schema.attempts.createdAt);
   return rows.map((r) => ({
     conceptId: r.conceptId,

@@ -182,10 +182,11 @@ export async function startSession(userId: string, courseId: string): Promise<St
 export async function endSession(userId: string, sessionId: string) {
   const s = await getSession(userId, sessionId);
   if (!s.endedAt) {
-    const signals = await sessionSignals(sessionId);
+    const [signals, probes] = await Promise.all([sessionSignals(sessionId), sessionSignals(sessionId, { placement: true })]);
     const summary = {
       answered: signals.length,
       correct: signals.filter((a) => a.correct).length,
+      placement: probes.length,
       minutes: Math.round((Date.now() - s.startedAt.getTime()) / 60_000),
       calibration: calibration(signals),
     };
@@ -323,7 +324,8 @@ async function placementStep(
     .update(schema.sessions)
     .set({ currentItemId: itemRow.id, currentHints: 0, currentTutorTurns: 0, currentProbe: true, currentWhy: why, lastUx: ux })
     .where(eq(schema.sessions.id, session.id));
-  const signals = await sessionSignals(session.id);
+  // Progress during placement counts the placement questions.
+  const signals = await sessionSignals(session.id, { placement: true });
   const c = byId.get(probe.conceptId)!;
   return {
     sessionId: session.id,
@@ -391,8 +393,9 @@ async function gradeResponse(userId: string, item: typeof schema.items.$inferSel
 
 /**
  * A placement probe answer: updates the stored belief only. The attempt is
- * recorded (with the belief's prediction and mastery estimates) so history,
- * session counts and the misconception tags stay complete.
+ * recorded (with the belief's prediction and mastery estimates) and marked as
+ * placement, so history and the misconception tags stay complete while
+ * practice totals, affect and the Coach leave it out (Step 37).
  */
 async function submitProbeAnswer(
   userId: string,
@@ -433,6 +436,7 @@ async function submitProbeAnswer(
       pKnownBefore: was.mastery,
       pKnownAfter: now.mastery,
       gradedBy: grade.gradedBy,
+      placement: true,
     });
     await tx.update(schema.sessions).set(NO_CURRENT_ITEM).where(eq(schema.sessions.id, session.id));
   });

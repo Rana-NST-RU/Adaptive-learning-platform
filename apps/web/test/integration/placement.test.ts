@@ -1,12 +1,13 @@
 // Placement in production (Step 28): enrolment starts it, probes update only
 // the stored belief, finishing writes the placed states, the learner can stop
-// early, and hints and the tutor stay closed on a probe.
+// early, and hints and the tutor stay closed on a probe. Probe answers are
+// marked as placement and kept out of practice totals (Step 37).
 
 import { and, eq, inArray } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { effectiveMastery, PLACEMENT } from '@alp/engine';
 import { db, schema } from '../../src/server/db';
-import { enroll, getHint, nextStep, startSession, stopPlacement, submitAnswer, type StepView } from '../../src/server/learner/service';
+import { endSession, enroll, getHint, nextStep, startSession, stopPlacement, submitAnswer, type StepView } from '../../src/server/learner/service';
 import { answer, courseId, itemRow, newUser, sessionRow } from './helpers';
 
 async function learnerAt(level: number) {
@@ -127,6 +128,27 @@ describe('placement', () => {
     expect((await sessionRow(sessionId)).currentItemId).toBeNull();
     expect((await nextStep(userId, sessionId)).kind).not.toBe('placement');
     expect(await stopPlacement(userId, sessionId)).toEqual({ mastered: null, concepts: null });
+  });
+
+  it('keeps placement answers out of practice totals and the session summary (Step 37)', async () => {
+    const { userId, sessionId, step } = await learnerAt(3);
+    const { items } = await runPlacement(userId, sessionId, step, false);
+    // Every probe is stored and marked as placement.
+    const probes = await db.select().from(schema.attempts).where(eq(schema.attempts.sessionId, sessionId));
+    expect(probes).toHaveLength(items.length);
+    expect(probes.every((a) => a.placement)).toBe(true);
+
+    // The first practice step starts counting from zero.
+    const practice = await nextStep(userId, sessionId);
+    expect(practice.kind).not.toBe('placement');
+    expect(practice.progress).toMatchObject({ answered: 0, correct: 0 });
+    await submitAnswer(userId, sessionId, answer(practice.item!.id, await respond(practice.item!.id, true)));
+    expect((await nextStep(userId, sessionId)).progress).toMatchObject({ answered: 1, correct: 1 });
+
+    const summary = await endSession(userId, sessionId);
+    expect(summary).toMatchObject({ answered: 1, correct: 1, placement: items.length });
+    const stored = await db.select().from(schema.attempts).where(and(eq(schema.attempts.sessionId, sessionId), eq(schema.attempts.placement, false)));
+    expect(stored).toHaveLength(1);
   });
 
   it('skips placement for a learner who says they are new, and keeps the record on re-enrolling', async () => {

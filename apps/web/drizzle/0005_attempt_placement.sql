@@ -1,0 +1,1 @@
+ALTER TABLE "attempts" ADD COLUMN "placement" boolean DEFAULT false NOT NULL;

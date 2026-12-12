@@ -7,7 +7,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'server-only';
-import { asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq } from 'drizzle-orm';
 import { db, schema } from '../db';
 import type { SessionReflection, SessionSummary } from '../db/schema';
 import { appendMemory, readMemory } from '../learner/memory';
@@ -43,7 +43,8 @@ export async function reflectOnSession({ sessionId }: { sessionId: string }) {
     })
     .from(schema.attempts)
     .innerJoin(schema.concepts, eq(schema.concepts.id, schema.attempts.conceptId))
-    .where(eq(schema.attempts.sessionId, sessionId))
+    // Practice only: placement probes are guesses by design, not practice to reflect on (Step 37).
+    .where(and(eq(schema.attempts.sessionId, sessionId), eq(schema.attempts.placement, false)))
     .orderBy(asc(schema.attempts.createdAt));
   if (rows.length === 0) return null;
 

@@ -239,8 +239,10 @@ export interface SessionReflection {
 }
 
 export interface SessionSummary {
+  /** Practice answers only; placement probes are counted in `placement`. */
   answered: number;
   correct: number;
+  placement?: number;
   minutes: number;
   calibration?: unknown;
   reflection?: SessionReflection;
@@ -292,6 +294,12 @@ export const attempts = pgTable(
     pKnownBefore: real('p_known_before'),
     pKnownAfter: real('p_known_after'),
     gradedBy: text('graded_by', { enum: ['rule', 'agent'] }).notNull().default('rule'),
+    /**
+     * A placement probe, not practice. Kept in history (and its misconception
+     * tag in the placed state), but left out of session totals, affect
+     * signals and the Coach's evidence (Step 37).
+     */
+    placement: boolean('placement').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [index('attempts_user_time').on(t.userId, t.createdAt), index('attempts_item').on(t.itemId)],
