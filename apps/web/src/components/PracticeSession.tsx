@@ -48,7 +48,7 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
       setStep(s);
       setFeedback(null);
       setSelected(null);
-      setText('');
+      setText(s.item?.format === 'code_exercise' ? (s.item.code ?? '') : ''); // code exercises start from the starter code
       setHints([]);
       setShowWhy(false);
       setShowExplanation(false);
@@ -104,9 +104,13 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
     setHints((prev) => (revealed.length > prev.length ? revealed : prev));
   }
 
+  function canSubmit(item: NonNullable<StepView['item']>) {
+    return item.format === 'short_answer' || item.format === 'code_exercise' ? !!text.trim() : !!selected;
+  }
+
   async function submit(confidence: number | null) {
     if (!step?.item) return;
-    const response = step.item.format === 'short_answer' ? text.trim() : selected;
+    const response = step.item.format === 'short_answer' ? text.trim() : step.item.format === 'code_exercise' ? (text.trim() ? text : '') : selected;
     if (!response) return;
     setPhase('loading');
     try {
@@ -312,14 +316,19 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
         {(phase === 'question' || phase === 'feedback') && step?.item && (
           <section className="card space-y-4 p-6">
             <p className="muted text-sm">{step.concept?.name}</p>
-            <h2 className="text-lg font-semibold leading-snug">{step.item.stem}</h2>
-            {step.item.code && (
+            <h2 className="text-lg font-semibold leading-snug">
+              <Inline text={step.item.stem} />
+            </h2>
+            {step.item.format === 'code_exercise' && <Examples item={step.item} />}
+            {step.item.code && step.item.format !== 'code_exercise' && (
               <pre className="overflow-x-auto rounded-lg p-4 font-mono text-sm" style={{ background: 'var(--accent-soft)' }}>
                 <code>{step.item.code}</code>
               </pre>
             )}
 
-            {step.item.format === 'short_answer' ? (
+            {step.item.format === 'code_exercise' ? (
+              <CodeEditor value={text} disabled={phase === 'feedback'} onChange={setText} />
+            ) : step.item.format === 'short_answer' ? (
               <input
                 className="input"
                 value={text}
@@ -368,7 +377,7 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
                         <button
                           key={c}
                           className="btn btn-primary text-sm"
-                          disabled={step.item!.format === 'short_answer' ? !text.trim() : !selected}
+                          disabled={!canSubmit(step.item!)}
                           onClick={() => submit(i + 1)}
                         >
                           {c}
@@ -379,10 +388,10 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
                 ) : (
                   <button
                     className="btn btn-primary"
-                    disabled={step.item.format === 'short_answer' ? !text.trim() : !selected}
+                    disabled={!canSubmit(step.item)}
                     onClick={() => submit(null)}
                   >
-                    Check answer
+                    {step.item.format === 'code_exercise' ? 'Run tests' : 'Check answer'}
                   </button>
                 )}
                 {ux?.hintPolicy !== 'after_attempt' && hints.length < step.item.hintCount && (
@@ -405,13 +414,24 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
                       ? ux?.celebration === 2 ? '🎉 Yes! Nicely done.' : ux?.celebration === 0 ? 'Correct.' : '✓ Correct'
                       : ux?.tone === 'encouraging' ? 'Not quite, and that’s how learning works.' : 'Not quite.'}
                   </p>
+                  {feedback.code && <CodeResults code={feedback.code} />}
                   {!feedback.correct && feedback.optionFeedback && <p className="mt-1 text-sm">{feedback.optionFeedback}</p>}
                   {feedback.misconception && (
                     <p className="mt-1 text-sm muted">Common mix-up: {feedback.misconception[0]!.toLowerCase() + feedback.misconception.slice(1)}.</p>
                   )}
                 </div>
                 {showExplanation ? (
-                  <p className="text-sm leading-relaxed">{feedback.explanation}</p>
+                  <div className="space-y-2">
+                    <p className="text-sm leading-relaxed">{feedback.explanation}</p>
+                    {feedback.code && (
+                      <>
+                        <p className="muted text-sm">One solution:</p>
+                        <pre className="overflow-x-auto rounded-lg p-4 font-mono text-sm" style={{ background: 'var(--accent-soft)' }}>
+                          <code>{feedback.correctAnswer}</code>
+                        </pre>
+                      </>
+                    )}
+                  </div>
                 ) : (
                   <button className="btn btn-ghost text-sm" onClick={() => setShowExplanation(true)}>Why?</button>
                 )}
@@ -474,6 +494,77 @@ function MasteryBar({ name, before, after }: { name: string; before: number; aft
       <div className="h-2 overflow-hidden rounded-full" style={{ background: 'var(--line)' }}>
         <div className="h-full rounded-full transition-all duration-700" style={{ width: `${Math.round(after * 100)}%`, background: 'var(--accent)' }} />
       </div>
+    </div>
+  );
+}
+
+type Item = NonNullable<StepView['item']>;
+const show = (v: unknown) => JSON.stringify(v);
+
+/** The visible tests of a coding exercise, as calls. */
+function Examples({ item }: { item: Item }) {
+  const name = /def\s+(\w+)/.exec(item.code ?? '')?.[1] ?? 'f';
+  if (!item.examples?.length) return null;
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="muted">Examples</p>
+      <ul className="space-y-1 font-mono">
+        {item.examples.map((e, i) => (
+          <li key={i}>
+            {name}({e.args.map(show).join(', ')}) → {show(e.expected)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** A plain code box: monospace, Tab indents four spaces. Python, so no autocorrect. */
+function CodeEditor({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (v: string) => void }) {
+  return (
+    <textarea
+      className="input w-full font-mono text-sm"
+      aria-label="Your code"
+      rows={Math.min(24, Math.max(8, value.split('\n').length + 2))}
+      spellCheck={false}
+      autoCapitalize="off"
+      autoCorrect="off"
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key !== 'Tab' || e.shiftKey) return;
+        e.preventDefault();
+        const el = e.currentTarget;
+        const { selectionStart: a, selectionEnd: b } = el;
+        onChange(value.slice(0, a) + '    ' + value.slice(b));
+        requestAnimationFrame(() => el.setSelectionRange(a + 4, a + 4));
+      }}
+    />
+  );
+}
+
+/** Tests passed, why a run stopped, and what went wrong on the visible tests. */
+function CodeResults({ code }: { code: NonNullable<FeedbackView['code']> }) {
+  const hiddenFailed = code.results.filter((r) => !r.passed && r.args === undefined).length;
+  return (
+    <div className="mt-2 space-y-1 text-sm" data-testid="code-results">
+      <p className="font-medium">
+        {code.passed} of {code.total} tests passed
+      </p>
+      {code.problem && <p>{code.problem}</p>}
+      {!code.problem && (
+        <ul className="space-y-1 font-mono">
+          {code.results
+            .filter((r) => !r.passed && r.args !== undefined)
+            .map((r, i) => (
+              <li key={i}>
+                ({r.args!.map(show).join(', ')}): expected {show(r.expected)}, {r.error ? r.error : `got ${show(r.got)}`}
+              </li>
+            ))}
+        </ul>
+      )}
+      {!code.problem && hiddenFailed > 0 && <p className="muted">{hiddenFailed} hidden test{hiddenFailed > 1 ? 's' : ''} failed.</p>}
     </div>
   );
 }

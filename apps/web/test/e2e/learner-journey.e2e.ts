@@ -2,6 +2,7 @@
 // placement → practice → session end, plus sign-in and a phone-width check.
 // No model keys are set (test/e2e/run.ts), so this is the app without agents.
 import { expect, test, type Page } from '@playwright/test';
+import postgres from 'postgres';
 
 /** Console errors, uncaught exceptions and HTTP errors seen by the page. */
 function watchErrors(page: Page): string[] {
@@ -39,15 +40,16 @@ async function answerQuestion(page: Page) {
   const tryQuestion = page.getByRole('button', { name: 'Try a question' });
   const option = page.locator('button[data-option]').first();
   const typed = page.getByPlaceholder('Type your answer');
-  await expect(tryQuestion.or(option).or(typed)).toBeVisible();
+  const code = page.getByLabel('Your code'); // a coding exercise (Step 47): the starter code is submitted as it is
+  await expect(tryQuestion.or(option).or(typed).or(code)).toBeVisible();
   // In dev, React runs the first load twice and the second skips the lesson it has marked seen, so the card can vanish under the click.
   if (await tryQuestion.isVisible()) await tryQuestion.click({ timeout: 5_000 }).catch(() => {});
-  await expect(option.or(typed)).toBeVisible();
+  await expect(option.or(typed).or(code)).toBeVisible();
 
   if (await typed.isVisible()) await typed.fill('not sure');
-  else await option.click();
+  else if (!(await code.isVisible())) await option.click();
 
-  const check = page.getByRole('button', { name: 'Check answer' });
+  const check = page.getByRole('button', { name: /^(Check answer|Run tests)$/ });
   if (await check.isVisible()) await check.click();
   else await page.getByText('How sure are you?').locator('..').getByRole('button').first().click(); // the confidence buttons submit
 }
@@ -142,4 +144,39 @@ test('on a phone, the session header fits on one line', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   expect(errors).toEqual([]);
+});
+
+test('a coding exercise: examples, the code box, test results and a model solution', async ({ page }) => {
+  // Make the two-sum exercise the only item of the first concept a new learner practises (Big-O), then put everything back.
+  const sql = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
+  const [ex] = await sql<{ id: string; concept_id: string }[]>`select id, concept_id from items where format = 'code_exercise' and exercise->>'entry' = 'two_sum'`;
+  const [bigO] = await sql<{ id: string }[]>`select id from concepts where slug = 'big-o'`;
+  const parked = await sql<{ id: string }[]>`update items set status = 'retired' where concept_id = ${bigO!.id} and status = 'active' returning id`;
+  await sql`update items set concept_id = ${bigO!.id} where id = ${ex!.id}`;
+  try {
+    const errors = watchErrors(page);
+    await startAsNewLearner(page, 'Coder Cy', 'Brand new');
+    const tryQuestion = page.getByRole('button', { name: 'Try a question' });
+    const editor = page.getByLabel('Your code');
+    await expect(tryQuestion.or(editor)).toBeVisible();
+    if (await tryQuestion.isVisible()) await tryQuestion.click({ timeout: 5_000 }).catch(() => {});
+
+    await expect(editor).toHaveValue(/^def two_sum\(nums, target\):/);
+    await expect(page.getByText('two_sum([2,7,11,15], 9) → [0,1]')).toBeVisible();
+    await editor.fill('def two_sum(nums, target):\n    for i in range(len(nums)):\n        for j in range(i + 1, len(nums)):\n            if nums[i] + nums[j] == target:\n                return [i, j]\n');
+    const run = page.getByRole('button', { name: 'Run tests' });
+    if (await run.isVisible()) await run.click();
+    else await page.getByText('How sure are you?').locator('..').getByRole('button').first().click();
+
+    await expect(page.getByTestId('code-results')).toContainText('6 of 6 tests passed');
+    const why = page.getByRole('button', { name: 'Why?' }); // brief explanations hide behind "Why?"; fuller ones are already open
+    if (await why.isVisible()) await why.click();
+    await expect(page.getByText('One solution:')).toBeVisible();
+    await expect(page.locator('pre code')).toContainText('seen = {}');
+    expect(errors).toEqual([]);
+  } finally {
+    await sql`update items set concept_id = ${ex!.concept_id} where id = ${ex!.id}`;
+    if (parked.length) await sql`update items set status = 'active' where id in ${sql(parked.map((p) => p.id))}`;
+    await sql.end();
+  }
 });
