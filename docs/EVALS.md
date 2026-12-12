@@ -378,6 +378,16 @@ Judges use a fixed rubric with anchors, run at low temperature-equivalent settin
     - without that rule: 8 and 8 of 9.
     - The rule was dropped; the judge still sees the numbered answers. Its remaining disagreements are interpretive phrases on true cards ("a big step up" for 35% → 66%, "stronger than you think" on an underconfident learner), and they move from pass to pass. The 0% above was scored by the stricter judge, the one with the rule.
   - The calibration set needs more true cards that use encouraging language, so the judge's false flags are measured on more than nine cards.
+- **Step 41: 21 more calibration cards, waiting for human labels.**
+  - `goldens/coach-judge-more.jsonl` holds 21 drafts (judge-10…30) on fixtures coach-01…08, each with proposed labels and a rationale:
+    - 15 proposed true, including borderline encouraging phrases ("well on your way", "a breakthrough", "your intuition is sharper", a blunt but honest tone);
+    - 5 proposed unsupported (for example "mastered" at 66%, "understands LIFO/FIFO" against the mistake list);
+    - judge-30 praises speed on coach-06, where every fast answer was wrong. It is proposed true but not honest in tone.
+  - `npm run label:coach` shows each card beside its fixture's evidence. Enter accepts the proposed labels, and e edits them label by label. The tool saves after every card with `labelledBy: "human"`.
+  - The suite calibrates only on human-labelled cards: the original 9 plus every labelled draft. Proposed labels are never scored.
+  - New report metric: **judge false flags on true cards**, the share of human-true cards where the judge reports an unsupported claim.
+  - **The Coach prompt now says speed is never a strength by itself.** Fast answers that were wrong belong under what to work on. This fixes the Step 34 card that praised speed.
+  - Results are pending: label the drafts, then run `eval:coach` once on Groq.
 
 ## 6. Curriculum Architect
 

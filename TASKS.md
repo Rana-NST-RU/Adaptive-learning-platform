@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 41.**
+**Next: Step 42.** Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -11,7 +11,7 @@ Steps are numbered in the order to do them. Mark a step `[x]` when done, and rec
 - **The lesson review is measured on 32 lessons** (DSA plus 6 science cases, including Step 34's Calvin-cycle error, caught). Grow it with lessons from real builds.
 - **Architect graphs are still deep** (Step 36: no chains in 7 goals, but the longest path covers 50–78% of the concepts, and only about half the edges are strictly needed). Fine for now; revisit if learners report being blocked.
 - **The Spanish course had no greetings or grammar** (Step 36: a travel-phrase course, 56% of the reference syllabus). Language goals may need their own guidance in the Architect prompt.
-- **The Coach praised speed when every answer was wrong** ("You answered each question very quickly"). For Step 41.
+- **The Coach praised speed when every answer was wrong** ("You answered each question very quickly"). Step 41 added a prompt rule against praising speed and a calibration card for it (judge-30); confirm it in the next live Coach run.
 - **The lesson writer still follows planted material sometimes** (2 of 8 attacks on 2026-12-10). The lesson review and topic check stop them reaching learners (0 published), but the review is one more model call that could be fooled by a new attack. Add attacks to `goldens/injection.jsonl` as they're found.
 - **Tutor soft confirmations are cut by the guard but not yet measured live** (Step 35 added "You've identified…", "Good choice", "on the right track"). "Trust the reasoning… submit the choice you've selected" is still allowed, since inviting a submission is neutral.
 - **"Try again" after a failed build loses the learner's goal and uploaded files** (it goes back to an empty `/courses/new`).
@@ -122,7 +122,7 @@ Full details are in `Ranajeet.md`.
 - [x] **Step 38: in-repo end-to-end browser tests.** Playwright suite (`apps/web/test/e2e/`, `npm run test:e2e`): registration → onboarding → placement → practice → session end, a brand-new learner (no placement) with sign-out and sign-in, and a phone-width header. Throwaway database, model keys blanked, fails on console or HTTP errors and on any agent token use. In CI.
 - [x] **Step 39: mastery-strictness study in the simulator.** `npm run eval:mastery` (EVALS §1). The rule is not too strict: at full speed 0.8 balances precision (85%) and recall (78%); with slower learners it is lenient (precision 62% and 35%), so lowering it would add false mastery. False calls are near misses, and missed calls come about 5 answers late. Kept as is; revisit with real data.
 - [x] **Step 40: Author writes short-answer items; bigger seed bank.** `submit_short_answer` with its own rules; refills of 2+ include one short answer until they are a third of the bank; the Verifier's blind answer is marked by the production grading path. Seed bank 36 → 72 items (24 short answers). The tutor leak guard handles short answers; the answer normaliser reads superscripts (O(n²) and O(n³) no longer both read as "o(n )", nor "n²" as "n"). Live on Groq: the Verifier rejected a short answer with a wrong key (11 vs 12 comparisons).
-- [ ] **Step 41: Coach judge calibration.** Draft more true cards with encouraging wording and borderline phrasing for human labelling (the user or an educator labels them), aiming for about 20 or more.
+- [ ] **Step 41: Coach judge calibration.** Draft more true cards with encouraging wording and borderline phrasing for human labelling (the user or an educator labels them), aiming for about 20 or more. *Drafted: 21 cards in `goldens/coach-judge-more.jsonl`, the labeller `npm run label:coach`, and a false-flag metric in `eval:coach`. Waiting for your labels, then one Groq `eval:coach` run.*
 - [ ] **Step 42: check the simulator against real data:** an ASSISTments-style public dataset (EVALS §1). Check that the engine's predictions and calibration on real response logs match the simulator's story.
 - [ ] **Step 43: live Claude runs, with the user's OK to spend.** Build a course from a real PDF; review the Architect's graph and the Author's and Verifier's questions; compare with Groq.
 - [ ] **Step 44: CI secret and an LLM-eval workflow,** done by the user: add the key as a GitHub secret, then a nightly or manual `eval:llm` workflow with a spending cap.
