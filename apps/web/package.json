@@ -16,7 +16,8 @@
     "db:seed": "tsx scripts/seed.ts",
     "test": "vitest run",
     "agents:author": "tsx --conditions=react-server scripts/agent-author.ts",
-    "test:integration": "vitest run -c vitest.integration.config.ts"
+    "test:integration": "vitest run -c vitest.integration.config.ts",
+    "test:e2e": "npm run build -w @alp/engine && tsx test/e2e/run.ts"
   },
   "dependencies": {
     "@alp/engine": "*",
@@ -34,6 +35,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22.0.0",
     "@types/react": "^19.3.3",

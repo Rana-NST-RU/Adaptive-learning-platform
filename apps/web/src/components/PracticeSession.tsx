@@ -335,6 +335,7 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
                   return (
                     <button
                       key={o.id}
+                      data-option={o.id}
                       disabled={phase === 'feedback'}
                       onClick={() => setSelected(o.id)}
                       className="block w-full rounded-xl border p-3 text-left transition"
