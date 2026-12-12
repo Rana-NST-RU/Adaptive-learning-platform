@@ -78,6 +78,8 @@ export const learnerProfiles = pgTable('learner_profiles', {
   interests: jsonb('interests').$type<string[]>().notNull().default([]),
   selfRatedLevel: integer('self_rated_level').notNull().default(2), // 1 new … 5 expert
   dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(20),
+  /** When the daily goal was last set or a goal suggestion declined (Step 46): one suggestion a week at most. */
+  goalReviewedAt: timestamp('goal_reviewed_at', { withTimezone: true }),
   /** Long-term memory written by agents (Coach/Tutor/Diagnostician). */
   memory: jsonb('memory').$type<LearnerMemoryNote[]>().notNull().default([]),
   /** Review reminders (Step 45): opt-in email when FSRS reviews are due. */

@@ -13,12 +13,19 @@ const Input = z.object({
   dailyGoalMinutes: z.number().int().min(5).max(180).optional(),
   remindersEnabled: z.boolean().optional(),
   timezone: z.string().trim().max(64).optional(),
+  /** "Keep my goal": declines the Coach's goal suggestion for a week (Step 46). */
+  keepGoal: z.literal(true).optional(),
 });
 
 export const PUT = handler(async (req: Request) => {
   const user = await requireUser();
-  const { timezone, ...input } = await body(req, Input);
-  const set = { ...input, ...(timezone !== undefined && { timezone: safeTimeZone(timezone) }) };
+  const { timezone, keepGoal, ...input } = await body(req, Input);
+  const set = {
+    ...input,
+    ...(timezone !== undefined && { timezone: safeTimeZone(timezone) }),
+    // Setting the goal or keeping it restarts the week before the next suggestion.
+    ...((keepGoal || input.dailyGoalMinutes !== undefined) && { goalReviewedAt: new Date() }),
+  };
   await db
     .insert(schema.learnerProfiles)
     .values({ userId: user.id, ...set })
