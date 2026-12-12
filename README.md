@@ -36,6 +36,7 @@ npm run db:seed
 npm run dev                           # http://localhost:3000
 npm test                              # engine + web unit tests
 npm run test:integration              # service tests on a throwaway Postgres database (created, migrated, seeded, dropped)
+npm run test:e2e                      # browser tests (Playwright) on a throwaway database, no model keys; first run: npx playwright install chromium
 npm run eval                          # free eval suites: simulated learners, placement, guard goldens, retrieval (needs Postgres; as in CI)
 EVAL_MAX_USD=2 npm run eval:llm       # Verifier + Director + Tutor + Coach + grader + diagnosis evals (calls the configured LLM, capped per suite)
 npm run agents:author -w @alp/web -- two-pointers 2   # run Item Author → Verifier for one concept (uses real tokens)

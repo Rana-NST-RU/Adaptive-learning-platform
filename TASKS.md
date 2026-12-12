@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 38.**
+**Next: Step 39.**
 
 ## Known issues and gaps
 
@@ -119,7 +119,7 @@ Full details are in `Ranajeet.md`.
   - citations: share of concepts with at least one source;
   - run on Groq.
 - [x] **Step 37: placement questions vs session totals and Coach evidence.** Attempts carry a `placement` flag (migration 0005): practice totals, affect signals, the session summary and the Coach's evidence leave probes out; history, the placed state's misconception tags, the Diagnostician and cross-session calibration keep them. Integration test.
-- [ ] **Step 38: in-repo end-to-end browser tests.** Promote the Step 32 scratch script into a Playwright suite covering registration → onboarding → placement → practice → session end. Run it in CI against a throwaway database with no LLM keys.
+- [x] **Step 38: in-repo end-to-end browser tests.** Playwright suite (`apps/web/test/e2e/`, `npm run test:e2e`): registration → onboarding → placement → practice → session end, a brand-new learner (no placement) with sign-out and sign-in, and a phone-width header. Throwaway database, model keys blanked, fails on console or HTTP errors and on any agent token use. In CI.
 - [ ] **Step 39: mastery-strictness study in the simulator.** Is "28 answers at 68% → 0 mastered" right? Tune with evidence and don't overfit to the simulator.
 - [ ] **Step 40: Author writes short-answer items,** using the grading path that's already built and evaluated, and grow the seed bank so questions stop repeating early.
 - [ ] **Step 41: Coach judge calibration.** Draft more true cards with encouraging wording and borderline phrasing for human labelling (the user or an educator labels them), aiming for about 20 or more.

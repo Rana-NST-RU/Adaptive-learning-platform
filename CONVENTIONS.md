@@ -22,7 +22,7 @@ These rules apply to every agent and contributor. File locations are in `PROJECT
 
 - Unit tests sit next to the code (`*.test.ts`). Integration tests are in `apps/web/test/integration/` and use a throwaway database and the fake Claude.
 - **Tests never call real LLM APIs.** Integration workers strip any real credential.
-- Run the smallest relevant suite first, and the full set (`npm run typecheck`, `npm test`, `npm run test:integration`) before finishing a step that changed code.
+- Run the smallest relevant suite first, and the full set (`npm run typecheck`, `npm test`, `npm run test:integration`) before finishing a step that changed code, plus `npm run test:e2e` when it changed a page or the learner flow.
 - Don't rerun an unchanged failing test. When reporting a failure, quote the error, not the whole log.
 - **Eval gates are regression floors** set below the worst of seeds 2026, 7 and 99, with targets shown beside them. Never lower a gate to pass, and report failures honestly.
 - **LLM suites:**
@@ -117,6 +117,7 @@ Update only what changed. The next agent should be able to continue without re-e
 
 - Evals read the engine from `dist`: rebuild after engine changes.
 - Groq's 120b quota is a rolling 24-hour window shared by all suites. Run the smallest suites first, and use `EVAL_ONLY` to resume.
+- Browser tests run against `next dev`: React runs the first load twice there, so a lesson card can vanish as the question replaces it; and `getByRole('button', { name: 'Next' })` also matches Next.js's dev-tools button, so use `exact: true` for short names. Never run `npx playwright test` directly: the config refuses unless `run.ts` set a throwaway database.
 - The repo has no Prettier config or dependency, so bare `npx prettier` applies its defaults (double quotes, 80 columns). The house style is single quotes at about 160 columns: format only files you created, with `npx prettier --single-quote --print-width 160 --write <files>`, and don't reformat existing files.
 - Coach eval fixtures (`evals/goldens/coach-sessions.jsonl`) carry per-answer rows that must match their totals. The eval refuses fixtures that don't (`evidenceMismatches`).
 - Probe answers in placement never calibrate items and never update the learner model directly; the stored belief writes the states once at the end.

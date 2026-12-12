@@ -85,6 +85,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
 - Integration: `apps/web/test/integration/` (`npm run test:integration`).
+- Browser (end to end): `apps/web/test/e2e/` (`*.e2e.ts`, `npm run test:e2e`); `run.ts` makes the throwaway database and blanks model keys; config in `apps/web/playwright.config.ts`.
   - Each run gets a throwaway database (`test/throwaway-db.ts`, `global-setup.ts`).
   - Agents run against a fake Claude over HTTP (`fake-claude.ts`, `agent-harness.ts`).
   - Learner and course fixtures are in `helpers.ts`.
