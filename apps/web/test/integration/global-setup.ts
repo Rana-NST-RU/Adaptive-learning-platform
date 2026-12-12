@@ -8,6 +8,7 @@ declare module 'vitest' {
   export interface ProvidedContext {
     databaseUrl: string;
     seedCourseId: string;
+    probCourseId: string;
   }
 }
 
@@ -15,5 +16,6 @@ export default async function setup(project: TestProject) {
   const tdb = await createThrowawayDb('alp_it');
   project.provide('databaseUrl', tdb.url);
   project.provide('seedCourseId', tdb.seedCourseId);
+  project.provide('probCourseId', tdb.probCourseId);
   return () => tdb.drop();
 }

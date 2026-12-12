@@ -1,5 +1,6 @@
-// Seed loader for the DSA Foundations course. Idempotent: replaces the seed
-// course (and its seed items) but keeps learner data for other courses.
+// Seed loader for the hand-written courses (DSA Foundations; Probability
+// Foundations since Step 48). Idempotent: replaces that seed course (and its
+// seed items) but keeps learner data for other courses.
 // Takes the database handle, so the seed script and the integration tests
 // (which run against a throwaway database) share it.
 
@@ -7,26 +8,37 @@ import { eq } from 'drizzle-orm';
 import { validateGraph, authoredDifficultyToLogit } from '@alp/engine';
 import type { DB } from '../index';
 import * as schema from '../schema';
-import { DSA_COURSE, DSA_CONCEPTS, isChoiceItem, isCodeItem } from './dsa';
+import { DSA_COURSE, DSA_CONCEPTS, isChoiceItem, isCodeItem, type SeedConcept } from './dsa';
+import { PROB_COURSE, PROB_CONCEPTS } from './probability';
 
-export async function seedDsaCourse(db: Pick<DB, 'transaction'>) {
+export interface SeedCourse {
+  slug: string;
+  title: string;
+  description: string;
+  goal: string;
+}
+
+export const seedDsaCourse = (db: Pick<DB, 'transaction'>) => seedCourse(db, DSA_COURSE, DSA_CONCEPTS);
+export const seedProbabilityCourse = (db: Pick<DB, 'transaction'>) => seedCourse(db, PROB_COURSE, PROB_CONCEPTS);
+
+export async function seedCourse(db: Pick<DB, 'transaction'>, COURSE: SeedCourse, CONCEPTS: SeedConcept[]) {
   const graphCheck = validateGraph(
-    DSA_CONCEPTS.map((c, i) => ({ id: c.slug, name: c.name, prerequisites: c.prerequisites, order: i })),
+    CONCEPTS.map((c, i) => ({ id: c.slug, name: c.name, prerequisites: c.prerequisites, order: i })),
   );
   if (!graphCheck.ok) throw new Error(`Seed graph invalid: ${graphCheck.error}`);
 
   return db.transaction(async (tx) => {
-    await tx.delete(schema.courses).where(eq(schema.courses.slug, DSA_COURSE.slug));
+    await tx.delete(schema.courses).where(eq(schema.courses.slug, COURSE.slug));
 
     const [course] = await tx
       .insert(schema.courses)
-      .values({ ...DSA_COURSE, source: 'seed', status: 'ready' })
+      .values({ ...COURSE, source: 'seed', status: 'ready' })
       .returning();
 
     const conceptRows = await tx
       .insert(schema.concepts)
       .values(
-        DSA_CONCEPTS.map((c, i) => ({
+        CONCEPTS.map((c, i) => ({
           courseId: course!.id,
           slug: c.slug,
           name: c.name,
@@ -40,7 +52,7 @@ export async function seedDsaCourse(db: Pick<DB, 'transaction'>) {
       .returning();
     const idBySlug = new Map(conceptRows.map((r) => [r.slug, r.id]));
 
-    const edges = DSA_CONCEPTS.flatMap((c) =>
+    const edges = CONCEPTS.flatMap((c) =>
       c.prerequisites.map((p) => ({
         courseId: course!.id,
         fromConcept: idBySlug.get(p)!,
@@ -52,7 +64,7 @@ export async function seedDsaCourse(db: Pick<DB, 'transaction'>) {
 
     const letters = 'abcdefgh';
     let itemCount = 0;
-    for (const c of DSA_CONCEPTS) {
+    for (const c of CONCEPTS) {
       for (const it of c.items) {
         const common = {
           conceptId: idBySlug.get(c.slug)!,
@@ -97,21 +109,21 @@ export async function seedDsaCourse(db: Pick<DB, 'transaction'>) {
     // Curriculum text is indexed for RAG (full-text now; embeddings added by the Librarian).
     const [doc] = await tx
       .insert(schema.documents)
-      .values({ courseId: course!.id, title: `${DSA_COURSE.title} — curriculum`, kind: 'curriculum' })
+      .values({ courseId: course!.id, title: `${COURSE.title} — curriculum`, kind: 'curriculum' })
       .returning();
     await tx.insert(schema.chunks).values(
-      DSA_CONCEPTS.map((c, i) => ({
+      CONCEPTS.map((c, i) => ({
         documentId: doc!.id,
         courseId: course!.id,
         conceptId: idBySlug.get(c.slug)!,
         ordinal: i,
-        context: `${DSA_COURSE.title} › ${c.name}`,
+        context: `${COURSE.title} › ${c.name}`,
         content: `${c.summary}\n\n${c.lesson}\n\nObjectives: ${c.objectives.join('; ')}.\nCommon misconceptions: ${c.misconceptions
           .map((m) => m.description)
           .join('; ')}.`,
       })),
     );
 
-    return { courseId: course!.id, title: DSA_COURSE.title, concepts: conceptRows.length, edges: edges.length, items: itemCount };
+    return { courseId: course!.id, title: COURSE.title, concepts: conceptRows.length, edges: edges.length, items: itemCount };
   });
 }

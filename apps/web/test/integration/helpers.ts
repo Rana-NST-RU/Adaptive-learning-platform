@@ -9,6 +9,8 @@ import { db, schema } from '../../src/server/db';
 import { enroll, nextStep, startSession, type StepView } from '../../src/server/learner/service';
 
 export const courseId = () => inject('seedCourseId');
+/** Probability Foundations, the second seed course (Step 48). */
+export const probCourseId = () => inject('probCourseId');
 
 export async function newUser() {
   const [user] = await db
@@ -23,16 +25,16 @@ export async function newUser() {
  * asked for, so practice-path tests see practice questions (placement has its
  * own tests in placement.test.ts).
  */
-export async function newLearner({ placement = false } = {}) {
+export async function newLearner({ placement = false, course = courseId() } = {}) {
   const user = await newUser();
-  await enroll(user!.id, courseId());
+  await enroll(user!.id, course);
   if (!placement) {
     await db
       .update(schema.enrollments)
       .set({ placement: { status: 'skipped', belief: null } })
-      .where(and(eq(schema.enrollments.userId, user!.id), eq(schema.enrollments.courseId, courseId())));
+      .where(and(eq(schema.enrollments.userId, user!.id), eq(schema.enrollments.courseId, course)));
   }
-  const step = await startSession(user!.id, courseId());
+  const step = await startSession(user!.id, course);
   return { userId: user!.id, sessionId: step.sessionId, step: await untilItem(user!.id, step) };
 }
 

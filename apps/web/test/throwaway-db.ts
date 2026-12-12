@@ -1,5 +1,5 @@
 // A throwaway Postgres database: created on the configured server, migrated
-// with every file in drizzle/, seeded with the DSA course, and dropped when
+// with every file in drizzle/, seeded with both seed courses, and dropped when
 // done. Used by the integration tests (test/integration/global-setup.ts) and
 // by database-backed evals (evals/src/rag).
 //
@@ -12,7 +12,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import * as schema from '../src/server/db/schema';
-import { seedDsaCourse } from '../src/server/db/seed/load';
+import { seedDsaCourse, seedProbabilityCourse } from '../src/server/db/seed/load';
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -28,6 +28,8 @@ export interface ThrowawayDb {
   name: string;
   url: string;
   seedCourseId: string;
+  /** Probability Foundations (Step 48), the non-code seed course. */
+  probCourseId: string;
   drop(): Promise<void>;
 }
 
@@ -48,10 +50,12 @@ export async function createThrowawayDb(prefix = 'alp_it'): Promise<ThrowawayDb>
   url.pathname = `/${name}`;
   const client = postgres(url.toString(), { max: 1, onnotice: () => {} });
   let seedCourseId: string;
+  let probCourseId: string;
   try {
     const db = drizzle(client, { schema });
     await migrate(db, { migrationsFolder: path.join(root, 'drizzle') });
     seedCourseId = (await seedDsaCourse(db)).courseId;
+    probCourseId = (await seedProbabilityCourse(db)).courseId;
   } catch (e) {
     await client.end();
     await admin.unsafe(`drop database if exists "${name}" with (force)`);
@@ -64,6 +68,7 @@ export async function createThrowawayDb(prefix = 'alp_it'): Promise<ThrowawayDb>
     name,
     url: url.toString(),
     seedCourseId,
+    probCourseId,
     async drop() {
       if (process.env.KEEP_TEST_DB === '1') console.log(`Kept database ${name}`);
       else await admin.unsafe(`drop database if exists "${name}" with (force)`);

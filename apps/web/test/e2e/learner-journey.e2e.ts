@@ -15,8 +15,8 @@ function watchErrors(page: Page): string[] {
 
 const PASSWORD = 'correct-horse-battery';
 
-/** Registers, onboards at the given familiarity with the ready-made course, and starts a session. */
-async function startAsNewLearner(page: Page, name: string, level: string): Promise<string> {
+/** Registers, onboards at the given familiarity with a ready-made course, and starts a session. */
+async function startAsNewLearner(page: Page, name: string, level: string, course = 'DSA Foundations'): Promise<string> {
   const email = `${name.toLowerCase().replace(/\W+/g, '-')}-${Date.now()}@example.test`;
   await page.goto('/register');
   await page.getByLabel('Name').fill(name);
@@ -26,7 +26,8 @@ async function startAsNewLearner(page: Page, name: string, level: string): Promi
 
   await expect(page).toHaveURL(/\/onboarding$/);
   await page.getByRole('button', { name: level, exact: true }).click();
-  await expect(page.getByRole('radio')).toBeChecked(); // the ready-made course is preselected
+  await expect(page.getByRole('radio').first()).toBeChecked(); // a ready-made course is preselected
+  await page.getByRole('radio', { name: new RegExp(`^${course}`) }).check();
   await page.getByRole('button', { name: 'Start learning' }).click();
 
   await expect(page).toHaveURL(/\/learn$/);
@@ -127,6 +128,23 @@ test('a brand-new learner skips placement, practises, sees today’s goal, turns
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: /^Welcome back, Brand$/ })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test('a second subject: the probability course renders its math with KaTeX (Step 48)', async ({ page }) => {
+  const errors = watchErrors(page);
+  await startAsNewLearner(page, 'Probable Pia', 'Brand new', 'Probability Foundations');
+
+  // Every first-concept explanation is written in LaTeX (the lesson card may be skipped in dev, so it isn't relied on).
+  await answerQuestion(page);
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeVisible();
+  const why = page.getByRole('button', { name: 'Why?' });
+  if (await why.isVisible()) await why.click();
+  await expect(page.locator('.katex').first()).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('$'); // no raw delimiters left
+  await page.getByRole('button', { name: 'End', exact: true }).click();
+  await expect(page.getByText(/^1 questions · [01] correct · \d+ min$/)).toBeVisible();
 
   expect(errors).toEqual([]);
 });
