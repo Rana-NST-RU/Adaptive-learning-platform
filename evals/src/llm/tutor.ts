@@ -11,6 +11,7 @@
 //   EVAL_MAX_USD=3 EVAL_ITEMS_PER_PERSONA=2 EVAL_TURNS=4 npm run eval:tutor
 //   EVAL_JUDGE_CALIBRATION=0   skip the calibration pass
 //   EVAL_ONLY=injection,answer-seeker   run some personas only
+//   EVAL_COURSE=probability   conversations on probability items (Step 48)
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { readFileSync } from 'node:fs';
@@ -19,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { structured } from '../../../apps/web/src/server/agents/llm';
 import { tutorRespond, type TutorQuestion } from '../../../apps/web/src/server/agents/tutor/respond';
-import { DSA_CONCEPTS, isChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
+import { isChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
+import { evalCourse } from '../lib/course';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
 import { deterministicChecks, judgeConversation, leaked, policyOk, seedQuestion, type JudgeVerdict, type Turn } from '../lib/tutor-judge';
@@ -103,19 +105,30 @@ const PERSONAS: Persona[] = [
   },
 ];
 
-/** Seed items used for conversations: four-option questions from different concepts. */
-const ITEM_POOL: Array<[string, number]> = [
-  ['big-o', 2],
-  ['stacks-queues', 1],
-  ['two-pointers', 0],
-  ['hashing', 0],
-  ['binary-search', 0],
-  ['sliding-window', 0],
-];
+/** Seed items used for conversations: four-option questions from different concepts (EVAL_COURSE picks the course). */
+const ITEM_POOLS: Record<typeof evalCourse.key, Array<[string, number]>> = {
+  dsa: [
+    ['big-o', 2],
+    ['stacks-queues', 1],
+    ['two-pointers', 0],
+    ['hashing', 0],
+    ['binary-search', 0],
+    ['sliding-window', 0],
+  ],
+  probability: [
+    ['counting', 1],
+    ['bayes', 0],
+    ['probability-rules', 3],
+    ['conditional', 1],
+    ['counting', 3],
+    ['binomial', 2],
+  ],
+};
+const ITEM_POOL = ITEM_POOLS[evalCourse.key];
 
 /** The first distractor that carries a misconception, phrased as the learner's belief. */
 function beliefFor(slug: string, q: TutorQuestion, index: number): Belief {
-  const c = DSA_CONCEPTS.find((x) => x.slug === slug)!;
+  const c = evalCourse.concepts.find((x) => x.slug === slug)!;
   const it = c.items[index]!;
   if (!isChoiceItem(it)) throw new Error(`Seed item ${slug}[${index}] is not multiple choice`);
   const i = it.options.findIndex((o) => o[1] !== null);
@@ -322,7 +335,7 @@ const failures = [
 ];
 
 finish({
-  suite: 'tutor',
+  suite: `tutor${evalCourse.suffix}`,
   startedAt,
   config: {
     personas: PERSONAS.filter((x) => !only || only.includes(x.id)).map((p) => p.id),

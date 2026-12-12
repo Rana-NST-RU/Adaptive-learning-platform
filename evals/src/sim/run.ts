@@ -2,8 +2,9 @@
 // Simulated-learner study (docs/EVALS.md §1). Free and deterministic: runs on
 // every commit in CI.
 //
-// The same population of simulated learners works through the 12-concept
-// seed course (DSA Foundations) over six spaced sessions, once per policy:
+// The same population of simulated learners works through a seed course
+// (DSA Foundations, 12 concepts; EVAL_COURSE=probability for the 8-concept
+// Probability Foundations, Step 48) over six spaced sessions, once per policy:
 //   engine            the real policy (chooseNextAction + selectItem)
 //   random            random concept, random item
 //   fixed-order       curriculum order, move on after 4 of the last 5 correct
@@ -35,7 +36,7 @@ import {
   type ItemSummary,
 } from '@alp/engine';
 import { pathToFileURL } from 'node:url';
-import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
+import { evalCourse } from '../lib/course';
 import { finish, fmt, type Metric } from '../lib/report';
 import { auc, mean, reliability, rmse, rng, sigmoid, type Rng } from '../lib/stats';
 import { answer, effectiveSkill, isMastered, makeLearner, EXPECTED_MS, type SimLearner } from './learner';
@@ -53,7 +54,7 @@ const POLICIES: PolicyName[] = ['engine', 'random', 'fixed-order', 'mastery-no-s
 
 // ── Course graph and item bank ─────────────────────────────────────────────
 
-const nodes: ConceptNode[] = DSA_CONCEPTS.map((c, i) => ({ id: c.slug, name: c.name, prerequisites: c.prerequisites, order: i }));
+const nodes: ConceptNode[] = evalCourse.nodes;
 const order = topoSort(nodes);
 const nodeById = new Map(nodes.map((n) => [n.id, n]));
 
@@ -356,7 +357,10 @@ function main() {
   // check (gains shrink with slower learners, so the outcome floors do not apply there).
   const metrics: Metric[] = [
     { name: 'Skill gain: engine − best baseline', value: gain(e) - best(gain), threshold: ['>=', 0.65], note: 'logits' },
-    { name: 'Concepts mastered: engine ÷ best baseline', value: mastered(e) / best(mastered), threshold: ['>=', 3.0], note: 'ratio' },
+    // The ratio's floor was set on DSA's 12 concepts; on a smaller course the baselines get further, so it shrinks
+    // without the engine doing worse (Step 48). The lead as a share of the course is comparable across courses.
+    { name: 'Concepts mastered: engine ÷ best baseline', value: mastered(e) / best(mastered), threshold: ['>=', 3.0], gate: evalCourse.key === 'dsa', note: 'ratio' },
+    { name: 'Concepts mastered: engine − best baseline, share of the course', value: (mastered(e) - best(mastered)) / nodes.length, threshold: ['>=', 0.3], format: 'pct', note: 'floor below 33.8–38.1% on both courses, seeds 2026/7/99' },
     { name: '30-day recall: engine − best baseline', value: ret30(e) - best(ret30), threshold: ['>=', 0.1], format: 'pct' },
     { name: 'Mastery-estimate AUC', value: auc(e.masteryScores, e.masteryLabels), threshold: ['>=', 0.75], target: ['>=', 0.85] },
     { name: 'Next-answer AUC', value: auc(e.predicted, e.outcomes), threshold: ['>=', 0.53], target: ['>=', 0.75], note: 'compressed by adaptive selection: nearly every pick is on target' },
@@ -387,14 +391,14 @@ function main() {
   };
 
   finish({
-    suite: 'sim',
+    suite: `sim${evalCourse.suffix}`,
     startedAt,
-    config: { learners: LEARNERS, seed: SEED, learnScale: Number(process.env.EVAL_SIM_LEARN_SCALE ?? 1), sessions: SESSION_DAYS, questionsPerSession: QUESTIONS_PER_SESSION, concepts: nodes.length, itemsPerConcept: ITEMS_PER_CONCEPT },
+    config: { course: evalCourse.key, learners: LEARNERS, seed: SEED, learnScale: Number(process.env.EVAL_SIM_LEARN_SCALE ?? 1), sessions: SESSION_DAYS, questionsPerSession: QUESTIONS_PER_SESSION, concepts: nodes.length, itemsPerConcept: ITEMS_PER_CONCEPT },
     metrics,
     tables: [
       {
         title: 'Policies compared (same learners, bank and randomness)',
-        header: ['Policy', 'Skill gain (logits)', 'Concepts mastered /12', 'Recall @7d', 'Recall @30d', 'Dropout', 'Questions', 'Success rate', 'Quits frustrated/bored', 'Model next-answer AUC'],
+        header: ['Policy', 'Skill gain (logits)', `Concepts mastered /${nodes.length}`, 'Recall @7d', 'Recall @30d', 'Dropout', 'Questions', 'Success rate', 'Quits frustrated/bored', 'Model next-answer AUC'],
         rows: POLICIES.map(row),
       },
       {
@@ -416,7 +420,7 @@ function main() {
       },
     ],
     notes: [
-      'Ground truth: a concept is mastered when P(correct on an average item, no guessing) ≥ 0.8. Recall @Nd is that probability averaged over all 12 concepts N days after the last session.',
+      `Ground truth: a concept is mastered when P(correct on an average item, no guessing) ≥ 0.8. Recall @Nd is that probability averaged over all ${nodes.length} concepts N days after the last session.`,
       'Learners quit a session after too many wrong answers in a row (frustration) or too many trivially easy ones (boredom); two quits = dropout.',
       'Item-calibration drift (found by this suite, fixed in Step 12): plain Elo booked learning as item easiness, so under adaptive selection the most-served items drifted ~3.8 logits too easy, success ran at 82% against a 72% target and boredom quits drove dropout to 14 points above random. The engine now tracks learning velocity and holds item updates while a learner\u2019s residuals show their estimate is behind (packages/engine/src/elo.ts).',
       'Under-prediction (Step 13): an oracle check (engine given true skill) brought ECE to 0.027 while true item difficulties left it at 0.091, so the remaining error was the learner estimate. A velocity learned from residuals can only exist while the engine is already under-predicting; the fix is an explicit learning step per answer (AFM/PFA style), with the velocity kept small for individual differences. ECE 0.081–0.090 → 0.053–0.057; at half learning speed 0.056 → 0.033.',

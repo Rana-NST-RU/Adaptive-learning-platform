@@ -11,13 +11,15 @@
 //
 //   EVAL_MAX_USD=2 EVAL_LIMIT=8 npm run eval:verifier
 //   EVAL_ONLY=two-defensible-answers,false-explanation   run some classes only
+//   EVAL_COURSE=probability   items from the probability seed course (Step 48)
 //     (good, wrong-key, two-defensible-answers, false-explanation), e.g. to
 //     resume after a quota stop
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { verifyItem } from '../../../apps/web/src/server/agents/items/verifier';
 import type { DraftItem } from '../../../apps/web/src/server/agents/items/rules';
-import { DSA_CONCEPTS, isChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
+import { isChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
+import { evalCourse } from '../lib/course';
 import { toDraft, wrongKey } from '../lib/seed-draft';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
@@ -44,10 +46,10 @@ const DEFECTS: Record<string, (d: DraftItem) => DraftItem | null> = {
 
 // Spread the sample across concepts deterministically.
 // Multiple-choice items only (the Verifier's short-answer path is checked in integration tests); keys keep the seed index.
-const pool = DSA_CONCEPTS.flatMap((c) => c.items.flatMap((it, i) => (isChoiceItem(it) ? [{ c, it, key: `${c.slug}#${i}` }] : [])));
+const pool = evalCourse.concepts.flatMap((c) => c.items.flatMap((it, i) => (isChoiceItem(it) ? [{ c, it, key: `${c.slug}#${i}` }] : [])));
 const stride = (n: number, offset: number) => Array.from({ length: Math.min(n, pool.length) }, (_, i) => pool[(i * Math.floor(pool.length / n) + offset) % pool.length]!);
 
-type Case = { id: string; label: 'good' | string; draft: DraftItem; concept: (typeof DSA_CONCEPTS)[number] };
+type Case = { id: string; label: 'good' | string; draft: DraftItem; concept: (typeof evalCourse.concepts)[number] };
 const cases: Case[] = ([
   ...stride(LIMIT, 0).map((p) => ({ id: p.key, label: 'good', draft: toDraft(p.it), concept: p.c })),
   ...Object.entries(DEFECTS).flatMap(([name, mut], k) =>
@@ -99,7 +101,7 @@ const metrics: Metric[] = [
 ];
 
 finish({
-  suite: 'verifier',
+  suite: `verifier${evalCourse.suffix}`,
   startedAt,
   config: { perClass: LIMIT, only: only ?? 'all', defects: Object.keys(DEFECTS), model: evalRun('verifier', spend).model, maxUsd: spend.max },
   metrics,

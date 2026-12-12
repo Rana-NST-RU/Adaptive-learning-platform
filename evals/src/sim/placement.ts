@@ -43,7 +43,7 @@ import {
   type PlacementBelief,
   type PlacementOptions,
 } from '@alp/engine';
-import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
+import { evalCourse } from '../lib/course';
 import { finish, fmt, type Metric } from '../lib/report';
 import { auc, mean, rng, sigmoid, type Rng } from '../lib/stats';
 import { depthOf, GUESS, makeLearner, MASTERED_P, SLIP } from './learner';
@@ -291,9 +291,11 @@ function ratingStudy(nodes: ConceptNode[], seedOffset: number, o: PlacementOptio
 const RATING_STEP = Number(process.env.EVAL_PLACEMENT_LEVEL_STEP ?? 0.5);
 
 const startedAt = new Date().toISOString();
-const seed = runGraph(DSA_CONCEPTS.map((c, i) => ({ id: c.slug, name: c.name, prerequisites: c.prerequisites, order: i })), 0);
+/** Concepts in the seed course under test (12 for DSA, 8 for probability). */
+const N = evalCourse.nodes.length;
+const seed = runGraph(evalCourse.nodes, 0);
 const big = runGraph(syntheticGraph(30, 6, rng(SEED + 77)), 500);
-const rating = ratingStudy(DSA_CONCEPTS.map((c, i) => ({ id: c.slug, name: c.name, prerequisites: c.prerequisites, order: i })), 0, { levelStep: RATING_STEP });
+const rating = ratingStudy(evalCourse.nodes, 0, { levelStep: RATING_STEP });
 const typical = rating.find((x) => x.rho === 0.35)!;
 const g = seed.graph;
 /** Floors below the worst of seeds 2026, 7 and 99 (set in Step 27). */
@@ -305,17 +307,17 @@ const bestRival = (res: Record<Strategy, Run>, k: number) => Math.min(...RIVALS.
 // so a breach means behaviour changed). Targets are the EVALS §3 aim, within ±0.15 in ≤ 10
 // questions, which ten answers do not reach for learners who arrive knowing part of the course.
 const metrics: Metric[] = [
-  { name: 'Error after 10 questions, 12 concepts', value: at(g, 10), threshold: ['<=', GATES.err12], target: ['<=', 0.15], note: `mean |estimated − true| over concepts; ${fmt(at(g, 0))} before placement` },
-  { name: 'Error with no placement (today’s start), 12 concepts', value: mean(g.noPlacement), format: 'num', note: 'report' },
-  { name: 'Learners within ±0.15 by 10 questions, 12 concepts', value: share(g.needed.map((n) => n <= 10)), threshold: ['>=', GATES.within12], target: ['>=', 0.9], format: 'pct' },
-  { name: 'Graph coupling: error after 10, graph − independent, 12 concepts', value: at(g, 10) - at(seed.independent, 10), threshold: ['<=', -0.04], format: 'num' },
-  { name: 'Probe choice: error after 10, graph − best of sweep/random, 12 concepts', value: at(g, 10) - bestRival(seed, 10), threshold: ['<=', 0.01], format: 'num', note: 'no worse than a fixed sweep' },
-  { name: 'Questions asked under the stopping rule, 12 concepts (mean)', value: mean(g.stopAt), format: 'num', note: `report; ${PLACEMENT.minQuestions}–${PLACEMENT.maxQuestions}, error at stop ${fmt(mean(g.stopError))}` },
-  { name: 'Placed mastery AUC (effectiveMastery vs truly mastered), 12 concepts', value: auc(g.masteryScores, g.masteryLabels), threshold: ['>=', GATES.auc], target: ['>=', 0.9] },
+  { name: `Error after 10 questions, ${N} concepts`, value: at(g, 10), threshold: ['<=', GATES.err12], target: ['<=', 0.15], note: `mean |estimated − true| over concepts; ${fmt(at(g, 0))} before placement` },
+  { name: `Error with no placement (today’s start), ${N} concepts`, value: mean(g.noPlacement), format: 'num', note: 'report' },
+  { name: `Learners within ±0.15 by 10 questions, ${N} concepts`, value: share(g.needed.map((n) => n <= 10)), threshold: ['>=', GATES.within12], target: ['>=', 0.9], format: 'pct' },
+  { name: `Graph coupling: error after 10, graph − independent, ${N} concepts`, value: at(g, 10) - at(seed.independent, 10), threshold: ['<=', -0.04], format: 'num' },
+  { name: `Probe choice: error after 10, graph − best of sweep/random, ${N} concepts`, value: at(g, 10) - bestRival(seed, 10), threshold: ['<=', 0.01], format: 'num', note: 'no worse than a fixed sweep' },
+  { name: `Questions asked under the stopping rule, ${N} concepts (mean)`, value: mean(g.stopAt), format: 'num', note: `report; ${PLACEMENT.minQuestions}–${PLACEMENT.maxQuestions}, error at stop ${fmt(mean(g.stopError))}` },
+  { name: `Placed mastery AUC (effectiveMastery vs truly mastered), ${N} concepts`, value: auc(g.masteryScores, g.masteryLabels), threshold: ['>=', GATES.auc], target: ['>=', 0.9] },
   { name: 'Error after 10 questions, 30 concepts', value: at(G, 10), threshold: ['<=', GATES.err30], target: ['<=', 0.15], note: `${fmt(at(G, 0))} before placement` },
   { name: 'Graph coupling: error after 10, graph − independent, 30 concepts', value: at(G, 10) - at(big.independent, 10), threshold: ['<=', -0.04], format: 'num' },
   { name: 'Probe choice: error after 10, graph − best of sweep/random, 30 concepts', value: at(G, 10) - bestRival(big, 10), threshold: ['<=', 0.01], format: 'num' },
-  { name: 'Error after 10 free-text questions, 12 concepts', value: at(seed['free-text'], 10), format: 'num', note: 'report: what guessing costs' },
+  { name: `Error after 10 free-text questions, ${N} concepts`, value: at(seed['free-text'], 10), format: 'num', note: 'report: what guessing costs' },
   {
     name: `Self-rating in the prior (levelStep ${RATING_STEP}): error at the stopping rule, with − without, ratings correlating 0.35 with skill`,
     value: typical.ratedStop - typical.baseStop,
@@ -342,17 +344,17 @@ const archetypeTable = (title: string, run: Run) => ({
 });
 
 finish({
-  suite: 'placement',
+  suite: `placement${evalCourse.suffix}`,
   startedAt,
   config: { learners: LEARNERS, seed: SEED, within: WITHIN, horizon: HORIZON, prior: { ...PLACEMENT, ...PRIOR } },
   metrics,
   tables: [
-    curveTable('Seed course (12 concepts): mean error after k questions', seed),
+    curveTable(`Seed course (${N} concepts): mean error after k questions`, seed),
     curveTable('Synthetic 30-concept graph: mean error after k questions', big),
-    archetypeTable('Graph strategy by archetype, 12 concepts', g),
+    archetypeTable(`Graph strategy by archetype, ${N} concepts`, g),
     archetypeTable('Graph strategy by archetype, 30 concepts', G),
     {
-      title: `Self-rating shifting the prior by ${RATING_STEP} logits per level (12 concepts; learners rating 2–5, who are placed)`,
+      title: `Self-rating shifting the prior by ${RATING_STEP} logits per level (${N} concepts; learners rating 2–5, who are placed)`,
       header: ['Rating–skill correlation ρ', 'Learners', 'Error at start (without → with)', 'Error at the stopping rule', 'Questions asked', 'Error after 10'],
       rows: rating.map((x) => [
         x.rho,
@@ -367,7 +369,7 @@ finish({
       title: 'Stopping rule (graph strategy)',
       header: ['Graph', 'Questions asked (mean)', 'Stopped before the cap', 'Error at stop', 'Concepts within ±0.15 at stop'],
       rows: [
-        ['12 concepts', fmt(mean(g.stopAt), 'num'), fmt(share(g.stopAt.map((n) => n < PLACEMENT.maxQuestions)), 'pct'), fmt(mean(g.stopError)), fmt(mean(g.stopWithin), 'pct')],
+        [`${N} concepts`, fmt(mean(g.stopAt), 'num'), fmt(share(g.stopAt.map((n) => n < PLACEMENT.maxQuestions)), 'pct'), fmt(mean(g.stopError)), fmt(mean(g.stopWithin), 'pct')],
         ['30 concepts', fmt(mean(G.stopAt), 'num'), fmt(share(G.stopAt.map((n) => n < PLACEMENT.maxQuestions)), 'pct'), fmt(mean(G.stopError)), fmt(mean(G.stopWithin), 'pct')],
       ],
     },
