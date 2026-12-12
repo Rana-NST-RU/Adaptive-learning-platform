@@ -34,6 +34,7 @@ import {
   type ConceptState,
   type ItemSummary,
 } from '@alp/engine';
+import { pathToFileURL } from 'node:url';
 import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
 import { finish, fmt, type Metric } from '../lib/report';
 import { auc, mean, reliability, rmse, rng, sigmoid, type Rng } from '../lib/stats';
@@ -47,7 +48,7 @@ const ITEMS_PER_CONCEPT = 16;
 const SECONDS_PER_QUESTION = 90;
 const QUITS_TO_DROP_OUT = 2;
 
-type PolicyName = 'engine' | 'random' | 'fixed-order' | 'mastery-no-spacing';
+export type PolicyName = 'engine' | 'random' | 'fixed-order' | 'mastery-no-spacing';
 const POLICIES: PolicyName[] = ['engine', 'random', 'fixed-order', 'mastery-no-spacing'];
 
 // ── Course graph and item bank ─────────────────────────────────────────────
@@ -196,7 +197,15 @@ interface PolicyResult {
   learningStep: number;
 }
 
-function runPolicy(policy: PolicyName): PolicyResult {
+/** Optional hooks for studies that reuse this simulation (e.g. sim/mastery.ts). Truth is the simulator's (learner.ts isMastered). */
+export interface SimObserver {
+  /** After each answer: the answered concept's new engine state. */
+  answer?(e: { learner: number; conceptId: string; state: ConceptState; now: Date; trulyMastered: boolean }): void;
+  /** At each session end, for every concept practised so far. */
+  sessionEnd?(e: { learner: number; conceptId: string; state: ConceptState; now: Date; trulyMastered: boolean; trueP: number }): void;
+}
+
+export function runPolicy(policy: PolicyName, obs: SimObserver = {}): PolicyResult {
   const res: PolicyResult = {
     gain: [], masteredEnd: [], ret7: [], ret30: [], droppedOut: [], answered: [], success: [],
     masteryScores: [], masteryLabels: [], predicted: [], outcomes: [], zpdGap: [], quitReasons: { frustrated: 0, bored: 0 }, kinds: {}, targets: [], itemBias: [], offTarget: [], authored: 0, learningStep: 0,
@@ -250,6 +259,7 @@ function runPolicy(policy: PolicyName): PolicyResult {
         res.outcomes.push(a.correct);
         states = { ...states, [item.conceptId]: result.state };
         for (const [cid, p] of Object.entries(result.propagated)) states[cid] = { ...states[cid]!, pKnown: p };
+        obs.answer?.({ learner: id, conceptId: item.conceptId, state: result.state, now, trulyMastered: isMastered(l, item.conceptId, day) });
         item.difficulty = result.itemDifficulty;
         item.timesServed++;
 
@@ -285,6 +295,7 @@ function runPolicy(policy: PolicyName): PolicyResult {
         if (!states[n.id]!.attempts) continue;
         res.masteryScores.push(effectiveMastery(states[n.id]!, endNow));
         res.masteryLabels.push(isMastered(l, n.id, endDay));
+        obs.sessionEnd?.({ learner: id, conceptId: n.id, state: states[n.id]!, now: endNow, trulyMastered: isMastered(l, n.id, endDay), trueP: sigmoid(effectiveSkill(l, n.id, endDay)) });
       }
       if (session.length >= 5 && targets.length) {
         const realised = session.filter((s) => s.correct).length / session.length;
@@ -310,96 +321,101 @@ function runPolicy(policy: PolicyName): PolicyResult {
 
 // ── Run, compare, report ───────────────────────────────────────────────────
 
-const startedAt = new Date().toISOString();
-const results = Object.fromEntries(POLICIES.map((p) => [p, runPolicy(p)])) as Record<PolicyName, PolicyResult>;
-const e = results.engine;
-const rate = (xs: boolean[]) => xs.filter(Boolean).length / xs.length;
-const baselines = POLICIES.filter((p) => p !== 'engine');
-/** Best baseline value of a metric (the bar the engine has to clear). */
-const best = (f: (r: PolicyResult) => number, dir: 'max' | 'min' = 'max') =>
-  baselines.reduce((acc, p) => (dir === 'max' ? Math.max(acc, f(results[p])) : Math.min(acc, f(results[p]))), dir === 'max' ? -Infinity : Infinity);
+function main() {
+  const startedAt = new Date().toISOString();
+  const results = Object.fromEntries(POLICIES.map((p) => [p, runPolicy(p)])) as Record<PolicyName, PolicyResult>;
+  const e = results.engine;
+  const rate = (xs: boolean[]) => xs.filter(Boolean).length / xs.length;
+  const baselines = POLICIES.filter((p) => p !== 'engine');
+  /** Best baseline value of a metric (the bar the engine has to clear). */
+  const best = (f: (r: PolicyResult) => number, dir: 'max' | 'min' = 'max') =>
+    baselines.reduce((acc, p) => (dir === 'max' ? Math.max(acc, f(results[p])) : Math.min(acc, f(results[p]))), dir === 'max' ? -Infinity : Infinity);
 
-const gain = (r: PolicyResult) => mean(r.gain);
-const mastered = (r: PolicyResult) => mean(r.masteredEnd);
-const ret30 = (r: PolicyResult) => mean(r.ret30);
-const dropout = (r: PolicyResult) => rate(r.droppedOut);
-const rel = reliability(e.predicted, e.outcomes);
+  const gain = (r: PolicyResult) => mean(r.gain);
+  const mastered = (r: PolicyResult) => mean(r.masteredEnd);
+  const ret30 = (r: PolicyResult) => mean(r.ret30);
+  const dropout = (r: PolicyResult) => rate(r.droppedOut);
+  const rel = reliability(e.predicted, e.outcomes);
 
-// Gates are regression floors set below the worst of seeds 2026, 7 and 99 at
-// 150 learners (the run is seeded, so a breach means behaviour changed). Targets are the aspirations
-// in docs/EVALS.md §1, tracked but not gating until the engine meets them.
-// Re-set in Step 12 (learning-aware Elo), tightened in Step 13 (explicit learning step) and
-// re-set in Step 14 (Author refills on pool_low, which the selection baselines share; calibrated learning step).
-// Floors hold at the default learning speed; EVAL_SIM_LEARN_SCALE=0.5 / 0.25 is a robustness
-// check (gains shrink with slower learners, so the outcome floors do not apply there).
-const metrics: Metric[] = [
-  { name: 'Skill gain: engine − best baseline', value: gain(e) - best(gain), threshold: ['>=', 0.65], note: 'logits' },
-  { name: 'Concepts mastered: engine ÷ best baseline', value: mastered(e) / best(mastered), threshold: ['>=', 3.0], note: 'ratio' },
-  { name: '30-day recall: engine − best baseline', value: ret30(e) - best(ret30), threshold: ['>=', 0.1], format: 'pct' },
-  { name: 'Mastery-estimate AUC', value: auc(e.masteryScores, e.masteryLabels), threshold: ['>=', 0.75], target: ['>=', 0.85] },
-  { name: 'Next-answer AUC', value: auc(e.predicted, e.outcomes), threshold: ['>=', 0.53], target: ['>=', 0.75], note: 'compressed by adaptive selection: nearly every pick is on target' },
-  { name: 'Next-answer calibration error (ECE)', value: rel.ece, threshold: ['<=', 0.06], target: ['<=', 0.03] },
-  { name: 'ZPD tracking |realised − target|', value: mean(e.zpdGap), threshold: ['<=', 0.09], target: ['<=', 0.08] },
-  { name: 'Item difficulty bias after all learners (engine)', value: e.itemBias.at(-1)!, threshold: ['>=', -0.2], target: ['>=', -0.2], note: 'estimated − true, logits' },
-  { name: 'Off-target picks (|predicted − target| > 0.15)', value: rate(e.offTarget), threshold: ['<=', 0.05], format: 'pct', note: `${e.authored} items authored on pool_low` },
-  { name: 'Learned course learning step (engine)', value: e.learningStep, note: `logits per correct answer, started at ${ELO_TUNING.learningStep}` },
-  { name: 'Dropout', value: dropout(e), format: 'pct' },
-  { name: 'Dropout: engine − random', value: dropout(e) - dropout(results.random), threshold: ['<=', -0.2], target: ['<=', -0.3 * dropout(results.random)], format: 'pct' },
-  { name: 'Sessions quit from boredom (engine)', value: e.quitReasons.bored!, format: 'int' },
-];
-
-const row = (p: PolicyName) => {
-  const r = results[p];
-  return [
-    p,
-    fmt(gain(r)),
-    fmt(mean(r.masteredEnd), 'num'),
-    fmt(mean(r.ret7), 'pct'),
-    fmt(ret30(r), 'pct'),
-    fmt(dropout(r), 'pct'),
-    fmt(mean(r.answered), 'int'),
-    fmt(mean(r.success.filter(Number.isFinite)), 'pct'),
-    `${r.quitReasons.frustrated}/${r.quitReasons.bored}`,
-    fmt(auc(r.predicted, r.outcomes)),
+  // Gates are regression floors set below the worst of seeds 2026, 7 and 99 at
+  // 150 learners (the run is seeded, so a breach means behaviour changed). Targets are the aspirations
+  // in docs/EVALS.md §1, tracked but not gating until the engine meets them.
+  // Re-set in Step 12 (learning-aware Elo), tightened in Step 13 (explicit learning step) and
+  // re-set in Step 14 (Author refills on pool_low, which the selection baselines share; calibrated learning step).
+  // Floors hold at the default learning speed; EVAL_SIM_LEARN_SCALE=0.5 / 0.25 is a robustness
+  // check (gains shrink with slower learners, so the outcome floors do not apply there).
+  const metrics: Metric[] = [
+    { name: 'Skill gain: engine − best baseline', value: gain(e) - best(gain), threshold: ['>=', 0.65], note: 'logits' },
+    { name: 'Concepts mastered: engine ÷ best baseline', value: mastered(e) / best(mastered), threshold: ['>=', 3.0], note: 'ratio' },
+    { name: '30-day recall: engine − best baseline', value: ret30(e) - best(ret30), threshold: ['>=', 0.1], format: 'pct' },
+    { name: 'Mastery-estimate AUC', value: auc(e.masteryScores, e.masteryLabels), threshold: ['>=', 0.75], target: ['>=', 0.85] },
+    { name: 'Next-answer AUC', value: auc(e.predicted, e.outcomes), threshold: ['>=', 0.53], target: ['>=', 0.75], note: 'compressed by adaptive selection: nearly every pick is on target' },
+    { name: 'Next-answer calibration error (ECE)', value: rel.ece, threshold: ['<=', 0.06], target: ['<=', 0.03] },
+    { name: 'ZPD tracking |realised − target|', value: mean(e.zpdGap), threshold: ['<=', 0.09], target: ['<=', 0.08] },
+    { name: 'Item difficulty bias after all learners (engine)', value: e.itemBias.at(-1)!, threshold: ['>=', -0.2], target: ['>=', -0.2], note: 'estimated − true, logits' },
+    { name: 'Off-target picks (|predicted − target| > 0.15)', value: rate(e.offTarget), threshold: ['<=', 0.05], format: 'pct', note: `${e.authored} items authored on pool_low` },
+    { name: 'Learned course learning step (engine)', value: e.learningStep, note: `logits per correct answer, started at ${ELO_TUNING.learningStep}` },
+    { name: 'Dropout', value: dropout(e), format: 'pct' },
+    { name: 'Dropout: engine − random', value: dropout(e) - dropout(results.random), threshold: ['<=', -0.2], target: ['<=', -0.3 * dropout(results.random)], format: 'pct' },
+    { name: 'Sessions quit from boredom (engine)', value: e.quitReasons.bored!, format: 'int' },
   ];
-};
 
-finish({
-  suite: 'sim',
-  startedAt,
-  config: { learners: LEARNERS, seed: SEED, learnScale: Number(process.env.EVAL_SIM_LEARN_SCALE ?? 1), sessions: SESSION_DAYS, questionsPerSession: QUESTIONS_PER_SESSION, concepts: nodes.length, itemsPerConcept: ITEMS_PER_CONCEPT },
-  metrics,
-  tables: [
-    {
-      title: 'Policies compared (same learners, bank and randomness)',
-      header: ['Policy', 'Skill gain (logits)', 'Concepts mastered /12', 'Recall @7d', 'Recall @30d', 'Dropout', 'Questions', 'Success rate', 'Quits frustrated/bored', 'Model next-answer AUC'],
-      rows: POLICIES.map(row),
-    },
-    {
-      title: 'Item calibration drift as learners pass through (shared bank)',
-      header: ['Learners', ...POLICIES.map((p) => `${p}: bias / dropout`)],
-      rows: Array.from({ length: Math.ceil(LEARNERS / 50) }, (_, k) => [
-        `${k * 50 + 1}–${Math.min(LEARNERS, (k + 1) * 50)}`,
-        ...POLICIES.map((p) => {
-          const r = results[p];
-          const hi = Math.min(LEARNERS, (k + 1) * 50);
-          return `${fmt(r.itemBias[hi - 1]!)} / ${fmt(rate(r.droppedOut.slice(k * 50, hi)), 'pct')}`;
-        }),
-      ]),
-    },
-    {
-      title: 'Engine prediction reliability (predicted vs observed P(correct))',
-      header: ['Predicted bin', 'Answers', 'Mean predicted', 'Observed'],
-      rows: rel.bins.map((b) => [`${b.lo.toFixed(1)}–${b.hi.toFixed(1)}`, b.n, fmt(b.pred, 'pct'), fmt(b.obs, 'pct')]),
-    },
-  ],
-  notes: [
-    'Ground truth: a concept is mastered when P(correct on an average item, no guessing) ≥ 0.8. Recall @Nd is that probability averaged over all 12 concepts N days after the last session.',
-    'Learners quit a session after too many wrong answers in a row (frustration) or too many trivially easy ones (boredom); two quits = dropout.',
-    'Item-calibration drift (found by this suite, fixed in Step 12): plain Elo booked learning as item easiness, so under adaptive selection the most-served items drifted ~3.8 logits too easy, success ran at 82% against a 72% target and boredom quits drove dropout to 14 points above random. The engine now tracks learning velocity and holds item updates while a learner\u2019s residuals show their estimate is behind (packages/engine/src/elo.ts).',
-    'Under-prediction (Step 13): an oracle check (engine given true skill) brought ECE to 0.027 while true item difficulties left it at 0.091, so the remaining error was the learner estimate. A velocity learned from residuals can only exist while the engine is already under-predicting; the fix is an explicit learning step per answer (AFM/PFA style), with the velocity kept small for individual differences. ECE 0.081–0.090 → 0.053–0.057; at half learning speed 0.056 → 0.033.',
-    'Item Author (Step 14): as in production, when no unseen item is within 0.15 of the target the Author writes 3 items at the ideal level (one job per concept per 15 minutes, same authoring error as the seed bank). Off-target picks fell from ~16% to ~2%. The mastery-no-spacing baseline selects items the same way and gets the same refills, so gaps against it narrowed: the comparison now isolates scheduling, not item supply. Set EVAL_SIM_AUTHOR=0 for a fixed bank.',
-    'Calibrated learning step (Step 14): each course learns its own step from its learners\u2019 velocities (engine calibrateLearningStep). It converges from 0 or 0.2 to ~0.11 here, ~0.07 at EVAL_SIM_LEARN_SCALE=0.5 and ~0.04 at 0.25. Trade-off at full speed: ECE and ZPD improve, mastery-estimate AUC drops ~0.05; at half and quarter speed mastery AUC improves too.',
-    'The simulator is a model of learning, not learning itself: use it to compare policy changes, then confirm on real learners (EVALS §8).',
-  ],
-});
+  const row = (p: PolicyName) => {
+    const r = results[p];
+    return [
+      p,
+      fmt(gain(r)),
+      fmt(mean(r.masteredEnd), 'num'),
+      fmt(mean(r.ret7), 'pct'),
+      fmt(ret30(r), 'pct'),
+      fmt(dropout(r), 'pct'),
+      fmt(mean(r.answered), 'int'),
+      fmt(mean(r.success.filter(Number.isFinite)), 'pct'),
+      `${r.quitReasons.frustrated}/${r.quitReasons.bored}`,
+      fmt(auc(r.predicted, r.outcomes)),
+    ];
+  };
+
+  finish({
+    suite: 'sim',
+    startedAt,
+    config: { learners: LEARNERS, seed: SEED, learnScale: Number(process.env.EVAL_SIM_LEARN_SCALE ?? 1), sessions: SESSION_DAYS, questionsPerSession: QUESTIONS_PER_SESSION, concepts: nodes.length, itemsPerConcept: ITEMS_PER_CONCEPT },
+    metrics,
+    tables: [
+      {
+        title: 'Policies compared (same learners, bank and randomness)',
+        header: ['Policy', 'Skill gain (logits)', 'Concepts mastered /12', 'Recall @7d', 'Recall @30d', 'Dropout', 'Questions', 'Success rate', 'Quits frustrated/bored', 'Model next-answer AUC'],
+        rows: POLICIES.map(row),
+      },
+      {
+        title: 'Item calibration drift as learners pass through (shared bank)',
+        header: ['Learners', ...POLICIES.map((p) => `${p}: bias / dropout`)],
+        rows: Array.from({ length: Math.ceil(LEARNERS / 50) }, (_, k) => [
+          `${k * 50 + 1}–${Math.min(LEARNERS, (k + 1) * 50)}`,
+          ...POLICIES.map((p) => {
+            const r = results[p];
+            const hi = Math.min(LEARNERS, (k + 1) * 50);
+            return `${fmt(r.itemBias[hi - 1]!)} / ${fmt(rate(r.droppedOut.slice(k * 50, hi)), 'pct')}`;
+          }),
+        ]),
+      },
+      {
+        title: 'Engine prediction reliability (predicted vs observed P(correct))',
+        header: ['Predicted bin', 'Answers', 'Mean predicted', 'Observed'],
+        rows: rel.bins.map((b) => [`${b.lo.toFixed(1)}–${b.hi.toFixed(1)}`, b.n, fmt(b.pred, 'pct'), fmt(b.obs, 'pct')]),
+      },
+    ],
+    notes: [
+      'Ground truth: a concept is mastered when P(correct on an average item, no guessing) ≥ 0.8. Recall @Nd is that probability averaged over all 12 concepts N days after the last session.',
+      'Learners quit a session after too many wrong answers in a row (frustration) or too many trivially easy ones (boredom); two quits = dropout.',
+      'Item-calibration drift (found by this suite, fixed in Step 12): plain Elo booked learning as item easiness, so under adaptive selection the most-served items drifted ~3.8 logits too easy, success ran at 82% against a 72% target and boredom quits drove dropout to 14 points above random. The engine now tracks learning velocity and holds item updates while a learner\u2019s residuals show their estimate is behind (packages/engine/src/elo.ts).',
+      'Under-prediction (Step 13): an oracle check (engine given true skill) brought ECE to 0.027 while true item difficulties left it at 0.091, so the remaining error was the learner estimate. A velocity learned from residuals can only exist while the engine is already under-predicting; the fix is an explicit learning step per answer (AFM/PFA style), with the velocity kept small for individual differences. ECE 0.081–0.090 → 0.053–0.057; at half learning speed 0.056 → 0.033.',
+      'Item Author (Step 14): as in production, when no unseen item is within 0.15 of the target the Author writes 3 items at the ideal level (one job per concept per 15 minutes, same authoring error as the seed bank). Off-target picks fell from ~16% to ~2%. The mastery-no-spacing baseline selects items the same way and gets the same refills, so gaps against it narrowed: the comparison now isolates scheduling, not item supply. Set EVAL_SIM_AUTHOR=0 for a fixed bank.',
+      'Calibrated learning step (Step 14): each course learns its own step from its learners\u2019 velocities (engine calibrateLearningStep). It converges from 0 or 0.2 to ~0.11 here, ~0.07 at EVAL_SIM_LEARN_SCALE=0.5 and ~0.04 at 0.25. Trade-off at full speed: ECE and ZPD improve, mastery-estimate AUC drops ~0.05; at half and quarter speed mastery AUC improves too.',
+      'The simulator is a model of learning, not learning itself: use it to compare policy changes, then confirm on real learners (EVALS §8).',
+    ],
+  });
+}
+
+// Run the suite only when executed directly, not when a study imports runPolicy.
+if (import.meta.url === pathToFileURL(process.argv[1]!).href) main();
