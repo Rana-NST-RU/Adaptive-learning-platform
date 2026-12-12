@@ -17,7 +17,7 @@
 
 import { verifyItem } from '../../../apps/web/src/server/agents/items/verifier';
 import type { DraftItem } from '../../../apps/web/src/server/agents/items/rules';
-import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
+import { DSA_CONCEPTS, isChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
 import { toDraft, wrongKey } from '../lib/seed-draft';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
@@ -43,7 +43,8 @@ const DEFECTS: Record<string, (d: DraftItem) => DraftItem | null> = {
 };
 
 // Spread the sample across concepts deterministically.
-const pool = DSA_CONCEPTS.flatMap((c) => c.items.map((it, i) => ({ c, it, key: `${c.slug}#${i}` })));
+// Multiple-choice items only (the Verifier's short-answer path is checked in integration tests); keys keep the seed index.
+const pool = DSA_CONCEPTS.flatMap((c) => c.items.flatMap((it, i) => (isChoiceItem(it) ? [{ c, it, key: `${c.slug}#${i}` }] : [])));
 const stride = (n: number, offset: number) => Array.from({ length: Math.min(n, pool.length) }, (_, i) => pool[(i * Math.floor(pool.length / n) + offset) % pool.length]!);
 
 type Case = { id: string; label: 'good' | string; draft: DraftItem; concept: (typeof DSA_CONCEPTS)[number] };

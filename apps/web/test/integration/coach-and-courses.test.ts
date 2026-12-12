@@ -10,7 +10,7 @@ import { requestCourse } from '../../src/server/courses/request';
 import { readMemory } from '../../src/server/learner/memory';
 import { endSession, latestReflection, nextStep, sessionReflection, startSession, submitAnswer } from '../../src/server/learner/service';
 import { useFakeClaude } from './agent-harness';
-import { answer, courseId, itemRow, jobsIdle, newLearner, newUser, nextItem, waitFor } from './helpers';
+import { answer, choiceItemsOnly, courseId, itemRow, jobsIdle, newLearner, newUser, nextItem, waitFor } from './helpers';
 
 const fake = useFakeClaude();
 
@@ -36,6 +36,10 @@ async function practise(n: number) {
   }
   return l;
 }
+
+
+// These tests read option ids and option misconceptions (seed short answers are covered in answer-flow and agents tests).
+choiceItemsOnly();
 
 describe('Coach', () => {
   it('session end → reflection stored on the session, memory note kept, built from deterministic evidence', async () => {

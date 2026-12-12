@@ -5,7 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { countTutorTurn, getHint, helpUsed, revealNextHint, submitAnswer } from '../../src/server/learner/service';
 import { db, schema } from '../../src/server/db';
 import { eq, ne } from 'drizzle-orm';
-import { answer, itemRow, newLearner, nextItem, sessionRow, wrongOption } from './helpers';
+import { answer, choiceItemsOnly, itemRow, newLearner, nextItem, sessionRow, wrongOption } from './helpers';
+
+
+// These tests read option ids and option misconceptions (seed short answers are covered in answer-flow and agents tests).
+choiceItemsOnly();
 
 describe('shared hint ladder', () => {
   it('continues where the other caller left off, then reports the ladder used up', async () => {

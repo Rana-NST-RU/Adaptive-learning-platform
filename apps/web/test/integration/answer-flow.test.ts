@@ -7,9 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { calibrateLearningStep } from '@alp/engine';
 import { db, schema } from '../../src/server/db';
 import { endSession, submitAnswer } from '../../src/server/learner/service';
-import { answer, courseId, itemRow, newLearner, nextItem, sessionRow, wrongOption } from './helpers';
+import { answer, choiceItemsOnly, courseId, itemRow, newLearner, nextItem, sessionRow, wrongOption } from './helpers';
 
 const courseStep = async () => (await db.query.courses.findFirst({ where: eq(schema.courses.id, courseId()) }))!.learningStep;
+
+
+// These tests read option ids and option misconceptions (seed short answers are covered in answer-flow and agents tests).
+choiceItemsOnly();
 
 describe('submitAnswer', () => {
   it('grades, persists the attempt and learner state, and calibrates item and course', async () => {
@@ -82,5 +86,22 @@ describe('submitAnswer', () => {
     const { step } = await newLearner();
     expect(Object.keys(step.item).sort()).toEqual(['code', 'codeLanguage', 'format', 'hintCount', 'id', 'options', 'stem']);
     for (const o of step.item.options) expect(Object.keys(o).sort()).toEqual(['id', 'text']);
+  });
+
+  it('grades a seed short answer by the exact rule with no model: any listed spelling counts, ² and ^2 alike (Step 40)', async () => {
+    const seed = (await db.query.items.findFirst({
+      where: and(eq(schema.items.format, 'short_answer'), eq(schema.items.stem, 'What is the time complexity of this code? Answer in Big-O notation.')),
+    }))!;
+    expect(seed).toMatchObject({ answer: 'O(n^2)', options: [], source: 'seed' });
+
+    for (const [response, correct] of [['O(n²)', true], ['quadratic', true], ['O(n)', false]] as const) {
+      const { userId, sessionId } = await newLearner();
+      await db.update(schema.sessions).set({ currentItemId: seed.id }).where(eq(schema.sessions.id, sessionId));
+      const fb = await submitAnswer(userId, sessionId, answer(seed.id, response));
+      expect(fb.correct, response).toBe(correct);
+      expect(fb.correctOptionId).toBeNull();
+      const [attempt] = await db.select().from(schema.attempts).where(eq(schema.attempts.sessionId, sessionId));
+      expect(attempt).toMatchObject({ response, correct, gradedBy: 'rule', misconceptionId: null });
+    }
   });
 });

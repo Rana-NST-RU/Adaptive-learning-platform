@@ -5,15 +5,34 @@
 // Agent-generated items join this bank later and are calibrated the same way.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface SeedItem {
+import { MORE_ITEMS } from './dsa-more-items';
+
+interface SeedItemBase {
   level: 1 | 2 | 3 | 4 | 5;
   stem: string;
   code?: string;
-  /** [text, misconceptionId | null, feedback?] — exactly one has misconception `null` and is the answer. */
-  options: Array<[string, string | null, string?]>;
   explanation: string;
   hints: [string, string];
 }
+
+export interface SeedChoiceItem extends SeedItemBase {
+  /** [text, misconceptionId | null, feedback?] — exactly one has misconception `null` and is the answer. */
+  options: Array<[string, string | null, string?]>;
+}
+
+/**
+ * A short free-text answer (Step 40). With no model key it is graded by exact
+ * match after normalising (agents/grader.ts matchesByRule), so `acceptable`
+ * lists the spellings a learner is likely to type; with a key, the Grader
+ * judges anything else.
+ */
+export interface SeedShortItem extends SeedItemBase {
+  answer: string;
+  acceptable?: string[];
+}
+
+export type SeedItem = SeedChoiceItem | SeedShortItem;
+export const isChoiceItem = (it: SeedItem): it is SeedChoiceItem => 'options' in it;
 
 export interface SeedConcept {
   slug: string;
@@ -34,7 +53,7 @@ export const DSA_COURSE = {
   goal: 'Solve common data-structure and algorithm problems confidently',
 };
 
-export const DSA_CONCEPTS: SeedConcept[] = [
+const BASE_CONCEPTS: SeedConcept[] = [
   {
     slug: 'big-o',
     name: 'Big-O complexity',
@@ -673,3 +692,6 @@ export const DSA_CONCEPTS: SeedConcept[] = [
     ],
   },
 ];
+
+/** The seed course: the original three items per concept, then the Step 40 additions (dsa-more-items.ts), appended so earlier indexes keep their meaning. */
+export const DSA_CONCEPTS: SeedConcept[] = BASE_CONCEPTS.map((c) => ({ ...c, items: [...c.items, ...(MORE_ITEMS[c.slug] ?? [])] }));

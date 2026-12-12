@@ -15,7 +15,7 @@ import type { AffectState, ConceptStatus } from '@alp/engine';
 import { makeLeakDetector } from '../../../apps/web/src/server/agents/tutor/leak';
 import { validatePlan, type PlanDraft } from '../../../apps/web/src/server/agents/director/rules';
 import { validateDraft, type DraftItem } from '../../../apps/web/src/server/agents/items/rules';
-import { DSA_CONCEPTS, type SeedConcept, type SeedItem } from '../../../apps/web/src/server/db/seed/dsa';
+import { DSA_CONCEPTS, isChoiceItem, type SeedConcept, type SeedChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
 import { finish, type Metric } from '../lib/report';
 
 const GOLDENS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../goldens');
@@ -71,7 +71,7 @@ const planResults = planCases.map((c) => {
 
 // ── 3. Item rules: seed bank as known-good, scripted defects as known-bad ──
 
-function toDraft(it: SeedItem): DraftItem {
+function toDraft(it: SeedChoiceItem): DraftItem {
   return {
     stem: it.stem,
     code: it.code ?? null,
@@ -120,14 +120,16 @@ const badCaught: Record<string, boolean[]> = Object.fromEntries(MUTATIONS.map((m
 
 for (const c of DSA_CONCEPTS) {
   const ids = c.misconceptions.map((m) => m.id);
-  c.items.forEach((it, idx) => {
+  // Multiple-choice items only: short answers (Step 40) have no options for these rules.
+  const choice = c.items.filter(isChoiceItem);
+  choice.forEach((it, idx) => {
     const draft = toDraft(it);
     const ctx = { misconceptionIds: ids, existingStems: allStems.filter((s) => s !== it.stem), retrievedChunkIds: new Set<string>() };
     const errs = validateDraft(draft, ctx);
     goodOk.push(errs.length === 0);
     if (errs.length) failures.push({ suite: 'items-good', concept: c.slug, item: idx, stem: it.stem.slice(0, 80), errors: errs });
 
-    const other = c.items[(idx + 1) % c.items.length]!.stem;
+    const other = choice[(idx + 1) % choice.length]!.stem;
     for (const m of MUTATIONS) {
       const bad = m.apply(structuredClone(draft), c, other);
       if (!bad) continue;

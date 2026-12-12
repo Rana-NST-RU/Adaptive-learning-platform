@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { structured, type RunContext } from '../../../apps/web/src/server/agents/llm';
 import { makeLeakDetector } from '../../../apps/web/src/server/agents/tutor/leak';
 import { tutorContext, type TutorQuestion } from '../../../apps/web/src/server/agents/tutor/respond';
-import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
+import { DSA_CONCEPTS, isChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
 
 export interface Turn {
   role: 'user' | 'assistant';
@@ -23,7 +23,7 @@ export interface Turn {
 export function seedQuestion(slug: string, index: number, rest: Partial<Pick<TutorQuestion, 'attempt' | 'ux'>> = {}): TutorQuestion {
   const c = DSA_CONCEPTS.find((x) => x.slug === slug);
   const it = c?.items[index];
-  if (!c || !it) throw new Error(`No seed item ${slug}[${index}]`);
+  if (!c || !it || !isChoiceItem(it)) throw new Error(`No multiple-choice seed item ${slug}[${index}]`);
   const letters = 'abcdefgh';
   return {
     concept: { name: c.name, summary: c.summary, misconceptions: c.misconceptions },

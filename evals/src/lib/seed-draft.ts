@@ -1,8 +1,8 @@
 import type { DraftItem } from '../../../apps/web/src/server/agents/items/rules';
-import type { SeedItem } from '../../../apps/web/src/server/db/seed/dsa';
+import type { SeedChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
 
 /** A hand-written seed item in the Author's draft format, as the Verifier receives it. */
-export function toDraft(it: SeedItem): DraftItem {
+export function toDraft(it: SeedChoiceItem): DraftItem {
   return {
     stem: it.stem,
     code: it.code ?? null,

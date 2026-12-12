@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { validateGraph, authoredDifficultyToLogit } from '@alp/engine';
 import type { DB } from '../index';
 import * as schema from '../schema';
-import { DSA_COURSE, DSA_CONCEPTS } from './dsa';
+import { DSA_COURSE, DSA_CONCEPTS, isChoiceItem } from './dsa';
 
 export async function seedDsaCourse(db: Pick<DB, 'transaction'>) {
   const graphCheck = validateGraph(
@@ -54,15 +54,29 @@ export async function seedDsaCourse(db: Pick<DB, 'transaction'>) {
     let itemCount = 0;
     for (const c of DSA_CONCEPTS) {
       for (const it of c.items) {
+        const common = {
+          conceptId: idBySlug.get(c.slug)!,
+          stem: it.stem,
+          code: it.code ?? null,
+          codeLanguage: it.code ? 'python' : null,
+          explanation: it.explanation,
+          hints: it.hints,
+          authoredLevel: it.level,
+          difficulty: authoredDifficultyToLogit(it.level),
+          source: 'seed' as const,
+          status: 'active' as const,
+        };
+        if (!isChoiceItem(it)) {
+          await tx.insert(schema.items).values({ ...common, format: 'short_answer', answer: it.answer, acceptable: it.acceptable ?? [] });
+          itemCount++;
+          continue;
+        }
         const answers = it.options.filter((o) => o[1] === null);
         if (answers.length !== 1) throw new Error(`Item in ${c.slug} must have exactly one correct option: ${it.stem}`);
         const isTf = it.options.length === 2 && it.options[0]![0] === 'True';
         await tx.insert(schema.items).values({
-          conceptId: idBySlug.get(c.slug)!,
+          ...common,
           format: isTf ? 'true_false' : it.code ? 'code_output' : 'mcq',
-          stem: it.stem,
-          code: it.code ?? null,
-          codeLanguage: it.code ? 'python' : null,
           options: it.options.map(([text, mis, fb], i) => ({
             id: letters[i]!,
             text,
@@ -70,12 +84,6 @@ export async function seedDsaCourse(db: Pick<DB, 'transaction'>) {
             feedback: fb ?? null,
           })),
           answer: letters[it.options.findIndex((o) => o[1] === null)]!,
-          explanation: it.explanation,
-          hints: it.hints,
-          authoredLevel: it.level,
-          difficulty: authoredDifficultyToLogit(it.level),
-          source: 'seed',
-          status: 'active',
         });
         itemCount++;
       }

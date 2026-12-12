@@ -14,6 +14,16 @@ describe('matchesByRule', () => {
     expect(matchesByRule(item, '  Logarithmic! ')).toBe(true);
     expect(matchesByRule(item, 'O(n)')).toBe(false);
   });
+
+  it('reads superscripts and math signs as ASCII, so O(n²) is O(n^2) and never O(n³) or O(n) (Step 40)', () => {
+    const quad = { ...item, answer: 'O(n^2)', acceptable: [] };
+    expect(matchesByRule(quad, 'O(n²)')).toBe(true);
+    expect(matchesByRule(quad, 'O(n³)')).toBe(false);
+    expect(matchesByRule(quad, 'O(n)')).toBe(false);
+    expect(matchesByRule({ ...item, answer: 'n - 1', acceptable: [] }, 'n − 1')).toBe(true);
+    expect(matchesByRule({ ...item, answer: 'O(2^n)', acceptable: [] }, 'O(2ⁿ)')).toBe(true);
+    expect(matchesByRule({ ...item, answer: '10^6', acceptable: [] }, '10⁶')).toBe(true);
+  });
 });
 
 describe('graderPrompt', () => {

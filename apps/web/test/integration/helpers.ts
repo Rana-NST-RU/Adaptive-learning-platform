@@ -3,8 +3,8 @@
 // a learner, so they don't depend on each other's order.
 
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
-import { inject } from 'vitest';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, inject } from 'vitest';
 import { db, schema } from '../../src/server/db';
 import { enroll, nextStep, startSession, type StepView } from '../../src/server/learner/service';
 
@@ -94,4 +94,24 @@ export async function jobsIdle(timeoutMs = 10_000) {
     'background jobs to finish',
     timeoutMs,
   );
+}
+
+/**
+ * For tests of option ids and the misconceptions options carry: while the
+ * calling file runs, the seed bank's short answers (Step 40) are retired, so
+ * every question served is multiple choice. Restored afterwards.
+ */
+export function choiceItemsOnly() {
+  let ids: string[] = [];
+  beforeAll(async () => {
+    const rows = await db
+      .update(schema.items)
+      .set({ status: 'retired' })
+      .where(and(eq(schema.items.format, 'short_answer'), eq(schema.items.source, 'seed'), eq(schema.items.status, 'active')))
+      .returning({ id: schema.items.id });
+    ids = rows.map((r) => r.id);
+  });
+  afterAll(async () => {
+    if (ids.length) await db.update(schema.items).set({ status: 'active' }).where(inArray(schema.items.id, ids));
+  });
 }

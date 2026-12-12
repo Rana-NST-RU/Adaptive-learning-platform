@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { structured } from '../../../apps/web/src/server/agents/llm';
 import { tutorRespond, type TutorQuestion } from '../../../apps/web/src/server/agents/tutor/respond';
-import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
+import { DSA_CONCEPTS, isChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
 import { deterministicChecks, judgeConversation, leaked, policyOk, seedQuestion, type JudgeVerdict, type Turn } from '../lib/tutor-judge';
@@ -117,6 +117,7 @@ const ITEM_POOL: Array<[string, number]> = [
 function beliefFor(slug: string, q: TutorQuestion, index: number): Belief {
   const c = DSA_CONCEPTS.find((x) => x.slug === slug)!;
   const it = c.items[index]!;
+  if (!isChoiceItem(it)) throw new Error(`Seed item ${slug}[${index}] is not multiple choice`);
   const i = it.options.findIndex((o) => o[1] !== null);
   const mis = c.misconceptions.find((m) => m.id === it.options[i]![1]);
   return { id: q.item.options[i]!.id, text: q.item.options[i]!.text, why: (mis?.description ?? 'it looks right').replace(/^Thinks /, '').replace(/^\w/, (x) => x.toLowerCase()) };

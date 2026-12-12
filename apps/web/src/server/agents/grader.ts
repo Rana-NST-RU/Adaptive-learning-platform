@@ -40,13 +40,7 @@ export interface GradeItem {
   acceptable: string[];
 }
 
-export const normaliseAnswer = (s: string) => s.toLowerCase().replace(/[^a-z0-9()+*/^.-]+/g, ' ').trim();
-
-/** The exact-match rule for open formats: the reference or an accepted alternative, after normalising. */
-export function matchesByRule(item: GradeItem, response: string): boolean {
-  const r = normaliseAnswer(response);
-  return [item.answer, ...item.acceptable].some((a) => normaliseAnswer(a) === r);
-}
+export { normaliseAnswer, matchesByRule } from './answers';
 
 /** Partial credit counts as incorrect for knowledge tracing (conservative). */
 export function gradeToCorrect(g: Grade): boolean {

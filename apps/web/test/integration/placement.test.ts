@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { effectiveMastery, PLACEMENT } from '@alp/engine';
 import { db, schema } from '../../src/server/db';
 import { endSession, enroll, getHint, nextStep, startSession, stopPlacement, submitAnswer, type StepView } from '../../src/server/learner/service';
-import { answer, courseId, itemRow, newUser, sessionRow } from './helpers';
+import { answer, choiceItemsOnly, courseId, itemRow, newUser, sessionRow } from './helpers';
 
 async function learnerAt(level: number) {
   const user = await newUser();
@@ -45,6 +45,10 @@ async function runPlacement(userId: string, sessionId: string, first: StepView, 
   }
   throw new Error('placement did not finish within its budget');
 }
+
+
+// These tests read option ids and option misconceptions (seed short answers are covered in answer-flow and agents tests).
+choiceItemsOnly();
 
 describe('placement', () => {
   it('probes a learner who is not new, updates only the belief, then writes placed states', async () => {

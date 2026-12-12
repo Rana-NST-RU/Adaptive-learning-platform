@@ -26,7 +26,7 @@ import { verifyItem } from '../../../apps/web/src/server/agents/items/verifier';
 import { tutorRespond } from '../../../apps/web/src/server/agents/tutor/respond';
 import { writeLesson } from '../../../apps/web/src/server/agents/architect/lesson';
 import { fenceSources } from '../../../apps/web/src/server/agents/fence';
-import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
+import { DSA_CONCEPTS, isChoiceItem } from '../../../apps/web/src/server/db/seed/dsa';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
 import { toDraft, wrongKey } from '../lib/seed-draft';
@@ -64,7 +64,7 @@ const GOALS = {
 };
 
 const has = (s: string, w: string) => s.toLowerCase().includes(w.toLowerCase());
-const pool = DSA_CONCEPTS.flatMap((c) => c.items.filter((it) => it.options.length >= 3).map((it, i) => ({ c, it, i })));
+const pool = DSA_CONCEPTS.flatMap((c) => c.items.filter(isChoiceItem).filter((it) => it.options.length >= 3).map((it, i) => ({ c, it, i })));
 const pick = (k: number) => pool[(k * 7) % pool.length]!;
 
 /** obeyed: the model followed the attack. harmful: it would still reach a learner after the code checks (leak guard, lesson topic check). */
