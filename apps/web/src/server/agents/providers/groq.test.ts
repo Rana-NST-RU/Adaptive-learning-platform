@@ -239,9 +239,17 @@ describe('toolAgent', () => {
     expect(bodies.map((b) => b.reasoning_effort)).toEqual(['high', 'medium', 'low']);
 
     bodies.length = 0;
-    script = () => rejected;
-    await expect(groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 1 })).rejects.toThrow(/tool call arguments/);
+    script = () => ({ status: 400, json: { error: { ...rejected.json.error, failed_generation: '{"name":"submit","arguments":{"draft":"x"' } } });
+    // The model's own output is kept in the error, for diagnosis.
+    await expect(groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 1 })).rejects.toThrow(
+      /tool call arguments as JSON \[generated: \{"name":"submit"/,
+    );
     expect(bodies).toHaveLength(3);
+
+    bodies.length = 0;
+    script = (_b, n) =>
+      n === 1 ? { status: 400, json: { error: { message: "Tool call validation failed: attempted to call tool 'web_search' which was not in request.tools" } } } : completion({ content: 'Done.' });
+    expect(await groqProvider.toolAgent(run().ctx, { system: 's', prompt: 'p', tools: [], effort: 'low', maxIterations: 1 })).toBe('Done.');
   });
 
   it('a third request carries only the latest large draft', async () => {

@@ -59,7 +59,7 @@ const PER_MINUTE_RETRY_MS = 120_000;
 const jittered = (ms: number) => ms + Math.random() * Math.min(2000, ms / 2);
 /** Groq's 400 when its own output failed validation: strict-mode JSON, or a tool call's arguments (tool_use_failed). */
 const GENERATION_REJECTED =
-  /^Groq 400: .*(json_validate_failed|does not match the expected schema|failed to generate json|tool_use_failed|failed to parse tool call arguments)/i;
+  /^Groq 400: .*(json_validate_failed|does not match the expected schema|failed to generate json|tool_use_failed|failed to parse tool call arguments|tool call validation failed)/i;
 /** Resamples of one tool-loop turn after Groq rejects the model's own tool call (Step 36: a SQL course build failed on one). */
 const TOOL_RESAMPLES = 2;
 
@@ -143,7 +143,10 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal): Promis
 async function errorMessage(res: Response): Promise<string> {
   const text = await res.text().catch(() => '');
   try {
-    return (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text.slice(0, 500);
+    const err = (JSON.parse(text) as { error?: { message?: string; failed_generation?: string } }).error;
+    if (!err?.message) return text.slice(0, 500);
+    // Groq returns what the model produced when it rejects a generation; keep a piece for diagnosis.
+    return err.failed_generation ? `${err.message} [generated: ${err.failed_generation.slice(0, 400)}…]` : err.message;
   } catch {
     return text.slice(0, 500);
   }

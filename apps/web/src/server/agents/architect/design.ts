@@ -118,6 +118,21 @@ export async function designCurriculum(run: RunContext, input: DesignInput): Pro
     );
   }
   if (input.web.kind === 'tool') tools.push(input.web.tool);
+  // gpt-oss reaches for a web_search tool it was trained with even when it has
+  // none, and Groq rejects the call (Step 36, a course built from notes). A
+  // stand-in answers instead of failing the build.
+  if (input.web.kind === 'none') {
+    tools.push(
+      betaZodTool({
+        name: 'web_search',
+        description: 'Not available for this course.',
+        inputSchema: z.object({ query: z.string() }),
+        run: traced(run, 'web_search', async () =>
+          material ? 'Web search is off for this course: use search_material to read the learner’s material.' : 'Web search is off: design from your own knowledge.',
+        ),
+      }),
+    );
+  }
   const web = input.web.kind !== 'none';
 
   const outline = material
