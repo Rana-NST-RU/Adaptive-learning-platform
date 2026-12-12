@@ -272,6 +272,20 @@ FSRS schedules each review on the assumption that the learner comes back when it
 - **Delivery** (`mail.ts`) goes through Resend's HTTP API when `RESEND_API_KEY` and `MAIL_FROM` are set. Otherwise the send is only logged, which is what local runs and tests use.
 - **Audit.** Every send is recorded in `reminder_log`, so the pilot can measure whether reminders bring reviews back on time.
 
+### 4.7 Daily goal and streaks (Step 46)
+
+The daily goal from onboarding now counts. The rules are pure (`server/habits/plan.ts`) and `habits/service.ts` reads the learner's answers. No LLM is involved.
+
+- **Practice time** is the sum of answer latencies, each capped at 3 minutes so a tab left open doesn't count, grouped by the learner's local date. Onboarding and the goal picker save the browser time zone.
+- **Today's goal** shows on the dashboard as "N of M min" with a progress bar. The learner can change the goal there (10, 20, 30, 45 or 60 minutes).
+- **Streaks forgive.** A streak counts practised days, one missed day doesn't end it, and two missed days in a row do. Today never counts as a miss while it is still open. A broken streak isn't announced; the dashboard just shows the best streak. When yesterday was the forgiven miss, it says "practise today to keep it going".
+- **Reviews due** are counted across every enrolled course with the engine's `isDue`, with links to the other courses that have reviews due.
+- **The Coach's goal suggestion** is a rule rather than a model call, so it can't invent numbers. It looks at the last 7 finished days:
+  - it suggests one step up after the goal was met on 5 of them;
+  - it suggests a smaller goal when the goal was met on at most 1 of them and the learner's typical practice day is under 60% of the goal;
+  - the learner picks "Make it N min" or "Keep M min".
+  - Setting the goal (including at onboarding) or keeping it stamps `goal_reviewed_at`, so the next suggestion waits at least a week.
+
 ## 5. RAG design
 
 ### 5.1 Sources
@@ -364,7 +378,7 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
 
 | Table | Purpose |
 |---|---|
-| `users`, `learner_profiles` | identity, goals, interests, preferences, long-term agent memory (JSON); review-reminder opt-in, time zone, last reminder, ignored count, unsubscribe token |
+| `users`, `learner_profiles` | identity, goals, interests, preferences, long-term agent memory (JSON); review-reminder opt-in, time zone, last reminder, ignored count, unsubscribe token; when the daily goal was last set or a goal suggestion declined |
 | `reminder_log` | every review reminder sent or failed (due count, provider), for the once-a-day audit and on-time-review measurement |
 | `courses`, `concepts`, `concept_edges` | concept graph (prerequisite / related), objectives, misconception catalogue; per-course calibrated learning step |
 | `enrollments`, `concept_states` | per-learner state: P(known), ability, learning trend and velocity, FSRS card, streaks, misconception counts |

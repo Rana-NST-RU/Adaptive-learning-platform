@@ -32,7 +32,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 |---|---|
 | `/`, `/login`, `/register` | `app/page.tsx`, `components/AuthForm.tsx` |
 | `/onboarding` | `components/Onboarding.tsx`: goal, interests, self-rated level, course pick or build |
-| `/learn` | Dashboard; `components/DashboardActions.tsx` (start, sign out, review-reminder toggle) |
+| `/learn` | Dashboard; `components/DashboardActions.tsx` (start, sign out, review-reminder toggle, goal picker, goal-suggestion buttons), `components/GoalCard.tsx` (today's goal, streak, reviews due across courses) |
 | `/learn/session/[id]` | `components/PracticeSession.tsx`: placement, questions, hints, feedback, modes, plan banner, end card |
 | `/learn/insights` | Knowledge map: `components/KnowledgeMap.tsx` |
 | `/courses/new`, `/courses/[id]/building` | `components/CourseBuilder.tsx`, `components/BuildProgress.tsx` |
@@ -45,7 +45,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | auth | `auth/register`, `auth/login`, `auth/logout` |
 | courses | `courses`, `courses/[id]`, `courses/[id]/enroll`, `courses/build` |
 | sessions | `sessions` (start), `sessions/[id]/next`, `/answer`, `/hint`, `/end`, `/placement` (stop), `/reflection`, `/tutor` (streaming) |
-| other | `learner/overview`, `profile` (also reminder opt-in and time zone) |
+| other | `learner/overview`, `profile` (also reminder opt-in, time zone, daily goal, and `keepGoal` to decline a goal suggestion) |
 | reminders | `cron/reminders` (hourly, Bearer `CRON_SECRET`), `reminders/unsubscribe` (no login, one-click) |
 
 Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`).
@@ -78,11 +78,12 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 | `rag/` | `parse`, `chunk`, `embed` (optional Voyage), `retrieve` (coverage-ranked full text, optional hybrid) |
 | `courses/request.ts` | `requestCourse` (course build entry point) |
 | `reminders/` | Review reminders (Step 45): `plan.ts` (pure rule: due, quiet hours, once a day, back-off), `email.ts` (render), `mail.ts` (Resend via fetch, or log), `send.ts` (DB run, claim, unsubscribe) |
+| `habits/` | Daily goal and streaks (Step 46): `plan.ts` (pure: practice minutes, forgiving streak, goal suggestion), `service.ts` (`habitOverview` for the dashboard) |
 
 The agent pattern: the core takes plain data, has no DB access and is the part the evals run. A thin wrapper loads from the database and stores the result.
 
 ### Database and scripts
-- Migrations: `apps/web/drizzle/` (latest `0006_review_reminders.sql`). Create one with `npm run db:generate -w @alp/web`.
+- Migrations: `apps/web/drizzle/` (latest `0007_daily_goal.sql`). Create one with `npm run db:generate -w @alp/web`.
 - `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`).
 
 ### Tests

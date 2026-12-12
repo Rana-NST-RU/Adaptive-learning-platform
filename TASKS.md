@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 46** (Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 47** (Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -142,11 +142,18 @@ Full details are in `Ranajeet.md`.
   - *Simulator* (`npm run eval:reminders`): with habit-driven learners, reviews on time rise from 21.5% to 31.5%, 38.6% and 52.2% at 15%, 30% and 50% response, with about 8 reminders per learner a month.
   - *To do for go-live (yours):* set `CRON_SECRET`, `APP_URL`, `RESEND_API_KEY` and `MAIL_FROM`, and point a scheduler at the route hourly.
 - [ ] **Step 45b: web push or PWA reminders** (after email): the same rule (`plan.ts`) and log, delivered as a push notification for learners who allow it.
-- [ ] **Step 46: daily goal, streaks and goal setting.** Onboarding already asks for daily minutes; make it count:
+- [x] **Step 46: daily goal, streaks and goal setting.** Onboarding already asks for daily minutes; make it count:
   - progress toward today's goal on the dashboard;
   - streaks that forgive a missed day (avoid shame-driven design);
   - a "you have N reviews due" prompt;
   - the Coach sets goals with the learner (moved here from the extras).
+  - *Done:*
+    - a dashboard goal card: "N of M min" today, from answer latencies capped at 3 minutes each, by local date;
+    - forgiving streaks: one missed day is forgiven, two in a row end the streak, and only the best streak shows after a break;
+    - reviews due across all courses, with links;
+    - a goal picker (10–60 min);
+    - the Coach's goal suggestion: one step up after meeting the goal on 5 of the last 7 days; a smaller goal after meeting it on at most 1 of 7 when a typical day is under 60% of it; "Make it N" or "Keep M"; at most one a week (`goal_reviewed_at`, migration 0007).
+  - *Not done:* the suggestion is a rule, not the Coach model, so it can't misstate numbers. Its wording can move into the Coach once the Step 41 labels make its evals trustworthy.
 - [ ] **Step 47: coding exercises that run.** For DSA, writing code is the real skill.
   - A new item format: write a function, run it against hidden tests in a sandbox (an isolated runner with time and memory limits, no network, for example a container or WASM-based Python/JS), with partial credit from the tests passed.
   - The Author writes the exercises and their tests; the Verifier runs the reference solution against them.
