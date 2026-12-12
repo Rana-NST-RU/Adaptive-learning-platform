@@ -205,7 +205,16 @@ export interface SimObserver {
   sessionEnd?(e: { learner: number; conceptId: string; state: ConceptState; now: Date; trulyMastered: boolean; trueP: number }): void;
 }
 
-export function runPolicy(policy: PolicyName, obs: SimObserver = {}): PolicyResult {
+/** A different study schedule (sim/reminders.ts): learners may study on any day 0…horizon, decided each morning. Default: SESSION_DAYS. */
+export interface SimSchedule {
+  horizon: number;
+  questionsPerSession: number;
+  studyToday(e: { learner: number; day: number; states: Record<string, ConceptState>; now: Date }): boolean;
+}
+
+export function runPolicy(policy: PolicyName, obs: SimObserver = {}, schedule?: SimSchedule): PolicyResult {
+  const days = schedule ? Array.from({ length: schedule.horizon + 1 }, (_, d) => d) : SESSION_DAYS;
+  const perSession = schedule?.questionsPerSession ?? QUESTIONS_PER_SESSION;
   const res: PolicyResult = {
     gain: [], masteredEnd: [], ret7: [], ret30: [], droppedOut: [], answered: [], success: [],
     masteryScores: [], masteryLabels: [], predicted: [], outcomes: [], zpdGap: [], quitReasons: { frustrated: 0, bored: 0 }, kinds: {}, targets: [], itemBias: [], offTarget: [], authored: 0, learningStep: 0,
@@ -228,14 +237,15 @@ export function runPolicy(policy: PolicyName, obs: SimObserver = {}): PolicyResu
     let correctTotal = 0;
     let lastDay = 0;
 
-    for (const day0 of SESSION_DAYS) {
+    for (const day0 of days) {
       if (quits >= QUITS_TO_DROP_OUT) break;
+      if (schedule && !schedule.studyToday({ learner: id, day: day0, states, now: new Date(start + day0 * 86_400_000) })) continue;
       lastDay = day0;
       const session: AttemptSignal[] = [];
       const targets: number[] = [];
       const mood = { wrongStreak: 0, easyStreak: 0 };
 
-      for (let q = 0; q < QUESTIONS_PER_SESSION; q++) {
+      for (let q = 0; q < perSession; q++) {
         const day = day0 + (q * SECONDS_PER_QUESTION) / 86_400;
         const now = new Date(start + day * 86_400_000);
         const ctx: Ctx = { states, session, recentItems, bank, now, minutes: (q * SECONDS_PER_QUESTION) / 60, asked: q, pointer, r, author, learner: id };
@@ -303,7 +313,7 @@ export function runPolicy(policy: PolicyName, obs: SimObserver = {}): PolicyResu
       }
     }
 
-    const end = SESSION_DAYS[SESSION_DAYS.length - 1]! + 0.1;
+    const end = days[days.length - 1]! + 0.1;
     res.gain.push(mean(nodes.map((n) => effectiveSkill(l, n.id, end) - l.initial[n.id]!)));
     res.masteredEnd.push(nodes.filter((n) => isMastered(l, n.id, end)).length);
     res.ret7.push(mean(nodes.map((n) => sigmoid(effectiveSkill(l, n.id, end + 7)))));
