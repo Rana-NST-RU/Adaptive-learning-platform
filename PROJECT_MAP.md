@@ -37,7 +37,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | `/learn/insights` | Knowledge map: `components/KnowledgeMap.tsx` |
 | `/courses/new`, `/courses/[id]/building` | `components/CourseBuilder.tsx`, `components/BuildProgress.tsx` |
 | Tutor and Coach UI | `components/TutorPanel.tsx`, `components/ReflectionCard.tsx` |
-| Client helpers | `lib/api.ts` (fetch wrapper), `lib/md.tsx` (inline markdown), `lib/placement-copy.ts` |
+| Client helpers | `lib/api.ts` (fetch wrapper), `lib/md.tsx` (inline markdown and KaTeX math, `renderTex`; Step 48), `lib/placement-copy.ts` |
 
 ### API (`src/app/api/**/route.ts`)
 | Area | Routes |
@@ -55,7 +55,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 |---|---|
 | `db/schema.ts` | Drizzle schema: users (with `role`), learner_profiles (with reminder settings), reminder_log, courses, concepts, concept_edges, items, enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
 | `db/index.ts` | `db` client |
-| `db/seed/` | DSA seed course (`dsa.ts` data, `dsa-more-items.ts` Step 40 items incl. short answers, `dsa-code-exercises.ts` Step 47 coding exercises, `load.ts` loader) |
+| `db/seed/` | Seed courses: DSA (`dsa.ts` data and item types, `dsa-more-items.ts` Step 40 items incl. short answers, `dsa-code-exercises.ts` Step 47 coding exercises), Probability (`probability.ts`, Step 48), `load.ts` (generic `seedCourse`, `seedDsaCourse`, `seedProbabilityCourse`), `dsa.test.ts` (lint for both banks) |
 | `learner/service.ts` | **Core learner flow:** `enroll`, `startSession`, `nextStep`, `submitAnswer`, `getHint`, `stopPlacement`, end session |
 | `learner/placement.ts` | Placement in production (initial record, probe, save answer, finish) |
 | `learner/repo.ts` | Load and save states, graph, item summaries, `priorFor` |
@@ -72,7 +72,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 | `agents/items/` | Item Author, Verifier, refill `pipeline.ts`, `rules.ts` |
 | `agents/tutor/` | Tutor: `respond.ts` (prompt and tools, no DB), `leak.ts` guard, `tutor.ts` (DB wrapper) |
 | `agents/grader.ts`, `diagnose.ts`, `diagnostician.ts` | Free-text grading; misconception memory notes |
-| `agents/answers.ts` | Exact-match answer rule (`normaliseAnswer`, `matchesByRule`, `containsAnswer`); no imports, so seed lint, item rules and evals share it |
+| `agents/answers.ts` | Exact-match answer rule (`normaliseAnswer`, `matchesByRule`, `containsAnswer`) and number matching (`numericValue`, `sameNumber`, `equalNumbers`, `numbersIn`; Step 48); no imports, so seed lint, item rules and evals share it |
 | `agents/director/` | Learning Director: `decide.ts` (core), `rules.ts` (plan rules), `director.ts` |
 | `agents/coach-reflect.ts`, `coach.ts` | Coach: core with fact checks and fallback; DB wrapper that builds the evidence |
 | `rag/` | `parse`, `chunk`, `embed` (optional Voyage), `retrieve` (coverage-ranked full text, optional hybrid) |
@@ -98,7 +98,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 ## evals: measurement (see docs/EVALS.md)
 | Path | Suite |
 |---|---|
-| `src/sim/learner.ts`, `src/sim/run.ts` | `eval:sim`: simulated-learner study (policies, calibration) |
+| `src/sim/learner.ts`, `src/sim/run.ts` | `eval:sim`: simulated-learner study (policies, calibration); `EVAL_COURSE=probability` runs it on the second course |
 | `src/sim/placement.ts` | `eval:placement`: placement efficiency and the self-rating study |
 | `src/sim/reminders.ts` | `eval:reminders`: review-reminder study (Step 45; not gated): habit-driven learners over 30 days, with and without the production reminder rule; uses `runPolicy`'s optional `SimSchedule` |
 | `src/sim/mastery.ts` | `eval:mastery`: mastery-rule study against the simulator's truth (Step 39; not in CI); reuses `runPolicy` from `run.ts` through its observer |
@@ -107,7 +107,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 | `src/guards/run.ts` | `eval:guards`: leak guard and plan-rule goldens |
 | `src/rag/run.ts` | `eval:rag`: retrieval on labelled queries (needs local Postgres) |
 | `src/llm/{verifier,director,tutor,coach,grader,diagnosis,injection,architect}.ts` | LLM suites (`eval:llm`), quota- and budget-capped; `injection` is the red team (EVALS §10) |
-| `src/lib/` | `budget.ts` (spend, provider, `evalRun`), `report.ts` (gates and targets → `reports/`), `stats.ts`, judges, `seed-draft.ts` (seed item → draft, wrong-key defect) |
+| `src/lib/` | `budget.ts` (spend, provider, `evalRun`), `report.ts` (gates and targets → `reports/`), `stats.ts`, judges, `seed-draft.ts` (seed item → draft, wrong-key defect), `course.ts` (`EVAL_COURSE`: which seed course `sim`, `placement`, `verifier` and `tutor` use; reports get a `-probability` suffix) |
 | `goldens/*.jsonl` | Labelled fixtures for every suite |
 | `reports/` | Latest outputs (git-ignored) |
 

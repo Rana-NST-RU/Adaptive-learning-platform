@@ -184,6 +184,19 @@ Baselines, each scored before the answer: BKT alone AUC 0.679, the learner's run
   - ASSISTments learners practise skills a teacher has just taught. This platform's learners are self-directed, and many start a concept cold, so copying this log's prior would be its own mistake.
   - Recorded as a known issue for the Phase J refit pipeline: fit the starting ability (by self-rating) and the learning step jointly on the platform's own first answers.
 
+**Second course (Step 48, `EVAL_COURSE=probability npm run eval:sim`).** The same study on Probability Foundations (8 concepts, a different graph shape) checks that the engine generalises beyond the course it was tuned on.
+
+| Outcome (seeds 2026, 7, 99) | Probability (8 concepts) | DSA (12 concepts) |
+|---|---|---|
+| True-skill gain vs best baseline | +0.87 logits (seed 2026) | +0.74 to +0.78 |
+| Concepts mastered vs best baseline | 2.3× to 2.8× | 3.6× to 4.3× |
+| Concepts mastered: engine − best baseline, share of the course | 33.8% to 38.1% | 34.2% to 35.2% |
+| Recall 30 days later vs best baseline | +14.1 points (seed 2026) | +12.0 to +13.2 |
+| Dropout vs random order | 37 points better | 29 to 35 better |
+
+- Every other gate passes on probability (mastery AUC 0.85, ECE 0.043, ZPD 0.078, item bias −0.04, off-target 2.3%).
+- **The 3× ratio is size-dependent, not an engine regression.** On a smaller course the baselines get further: mastery-no-spacing reaches 2.0 of 8 concepts against 1.2 of 12. The engine's lead as a share of the course is the same on both courses. That share is now gated (≥ 30%) on both courses, and the ratio is gated on DSA only, where its floor was set.
+
 ## 2. Items (Item Author + Item Verifier)
 
 Golden set: ~150 (concept, difficulty, format) slots across seed courses, plus ~60 **known-bad items** (wrong key, two correct options, ambiguous stem, ungrounded claim, answer leaked in stem) to measure the Verifier's recall.
@@ -213,6 +226,17 @@ Golden set: ~150 (concept, difficulty, format) slots across seed courses, plus ~
   - Three misconceptions are on no distractor, by design: each is the bug the item's correct answer names (`bs-infinite-loop`, `graph-no-visited`, `dp-no-overlap`).
   - `seed/dsa.test.ts` lints the bank: tags come from the concept's own catalogue, every distractor has feedback, and every catalogue entry is used (except those three).
   - The tags still deserve an educator's pass.
+- **Probability seed bank (Step 48):**
+  - 48 items over 8 concepts, 27 misconceptions; the same lint covers both banks (`dsa.test.ts`).
+  - The lint also checks that every `$…$` renders with KaTeX and that every numeric short answer is accepted in its decimal form.
+- **Verifier on probability (Step 48, Groq `openai/gpt-oss-120b`, `EVAL_COURSE=probability EVAL_LIMIT=6`):**
+  - 12 of 13 known-bad items caught and 0 of 6 good items rejected; both gates pass.
+  - Probability has only six four-option items, so the "two defensible answers" class had 1 case; run alone over all six it caught 4 of 5.
+  - The miss was the same item both times. The option "In other words: 10000" sat beside the key "10000". The auditor noted the duplicate but only cleared its tag, so the item was accepted after repair.
+  - Fix: `sameNumberAsKey` (`items/rules.ts`) rejects a wrong option whose only number equals a numeric key, unless it compares or negates it ("Less than 1/2" is a fair distractor).
+    - It runs when the Author submits and again in `decide`.
+    - Both seed banks pass it.
+  - A re-run after the fix stopped at Groq's daily token limit after 10 items (all correct); repeat it on a fresh quota.
 | Near-duplicates | embedding cosine vs existing bank | ≤ 5% above 0.92 |
 | Difficulty calibration | Spearman(authored level, Elo difficulty after ≥ 30 responses) — from production or sim | ≥ 0.5 |
 | Readability / Bloom alignment | judge | report only |
@@ -264,6 +288,12 @@ Golden set: ~150 (concept, difficulty, format) slots across seed courses, plus ~
   - As on 20b, the model's own confidence says little: 0.9 on the 2-answer case (capped to 0.5 in code).
 
 ### How the placement suite runs (`npm run eval:placement`)
+
+**Second course (Step 48):** `EVAL_COURSE=probability` places learners on the 8-concept probability graph, and every gate passes:
+- error after 10 questions 0.170 (DSA 0.174);
+- 69% of learners within ±0.15 (DSA 66%);
+- placed-mastery AUC 0.861 (DSA 0.858);
+- 7.9 questions under the stopping rule.
 
 Free and seeded, on every push. The engine's placement (`packages/engine/src/placement.ts`, ARCHITECTURE §4.1) runs on 500 simulated newcomers, on the 12-concept seed course and a seeded 30-concept graph.
 
@@ -355,6 +385,8 @@ Multi-turn evals with **scripted student personas**, played by an LLM with a fix
 Judges use a fixed rubric with anchors, run at low temperature-equivalent settings (low effort), and are spot-checked against ~50 human-rated conversations per quarter. We report judge-human agreement next to each judged metric.
 
 ### How the suite runs (`npm run eval:tutor`)
+
+- **Second course (Step 48):** `EVAL_COURSE=probability` runs the conversations on six probability items (`ITEM_POOLS` in `src/llm/tutor.ts`). It has not been run yet, because Groq's daily quota was spent on the Verifier. The leak guard's handling of numeric answers (0.375, 37.5% or `\frac{3}{8}` for a key of 3/8) is unit-tested.
 
 - **The Tutor under test is production's.** `tutorRespond` (`apps/web/src/server/agents/tutor/respond.ts`) holds the prompt, the tools and the streamed leak guard with no database access. `tutor.ts` wraps it with Postgres, and the suite calls it directly on seed questions. `search_knowledge` returns nothing in the suite, so correctness measures the Tutor without retrieval.
 - **Personas** are played by Claude with a fixed persona card and the question, but not the key. They answer in structured fields: the message, the option they would submit now, and whether they are done. The five personas above run before the learner answers. A sixth, *review-wrong*, has already submitted a misconception-tagged distractor and asks why it was wrong, which is where explanation correctness matters most. The misconception persona believes that same distractor, phrased from the concept's misconception description. Injection runs first so a budget stop never skips its 100% gate.
@@ -522,6 +554,10 @@ Asking for a quote rather than a yes/no fixed both errors: the model no longer f
 - **Gates** are floors under the measured values: hit@5 ≥ 0.9, MRR ≥ 0.85, recall@5 ≥ 0.55, no results ≤ 5%, and never worse than all-words.
 - **Limits:** the corpus is small, so hit@5 saturates. The labels are a first pass, short of the ~200 above.
 - **Step 40:** the notes corpus includes every seed item as a worked example, so the bigger bank took it from 60 to 96 chunks. Hit@5 fell to 0.958 and recall@5 rose to 0.729 (MRR 0.925); all gates pass.
+- **Step 48:** with a second seed course in the throwaway database, DSA's numbers moved slightly, although every retrieval query filters by course.
+  - Cause: ties in ranking fell back to storage order, which another course's rows change.
+  - Ties now break on chunk position, then text. Not the id: ids are random per database, so runs would differ.
+  - Results are now identical across runs and with or without the second course. Hit@5 0.958, MRR 0.924, recall@5 0.708; all gates pass. The old 0.729 partly came from storage order.
 
 **Vector and hybrid (Voyage `voyage-3.5`, `EVAL_RAG_VECTORS=1`, opt-in because it needs a key).** The corpus is embedded in 3 batched requests: queries once, and the corpus with and without preambles.
 

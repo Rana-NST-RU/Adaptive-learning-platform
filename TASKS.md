@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 48** (Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 49** (Phase I; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -173,10 +173,21 @@ Full details are in `Ranajeet.md`.
     - placement and servers without the runtime skip exercises.
   - *Security review:* `docs/SECURITY.md`. It found and fixed two problems: 5.8 GB written to disk in one 5 s run (the filesystem is now read-only), and hidden inputs readable into visible feedback (now separate runs). An OS CPU limit stops orphaned runs.
   - *Before real users (yours):* run the server as an unprivileged user in a container, or move runs to a separate runner (see SECURITY.md, residual risks).
-- [ ] **Step 48: a second subject and math rendering.**
+- [x] **Step 48: a second subject and math rendering.**
   - Everything so far was tuned on one DSA course. Add a seed course in a different kind of subject (for example algebra or probability) with LaTeX/KaTeX rendering in questions, the tutor and explanations.
   - Run the simulator, placement and agent evals on it to check the engine and agents generalise.
   - Fix anything that assumed code (code blocks, `code_output` items, the Tutor prompt).
+  - *Done:*
+    - Probability Foundations: 8 concepts and 48 items (`seed/probability.ts`), loaded by `db:seed` and the throwaway test database;
+    - KaTeX (trust off, size limits) in lessons, questions, options, hints, feedback, explanations, misconceptions and tutor replies;
+    - typed numbers match by value (`sameNumber`), and the leak guard recognises them;
+    - Author, Tutor and lesson prompts write math in `$…$`;
+    - `EVAL_COURSE=probability` for `sim`, `placement`, `verifier` and `tutor`.
+  - *Found:*
+    - the engine and placement generalise; the simulator's 3× mastered ratio is size-dependent, so a share-of-course gate was added;
+    - the Verifier accepted a same-number twin option, so there is now a deterministic rule;
+    - RAG ties depended on storage order, so they now break deterministically.
+  - *Open:* the tutor suite on probability (`EVAL_COURSE=probability npm run eval:tutor`), which needs a day's Groq quota.
 
 ### Phase I: teacher/admin portal ⬜ (v1 had one; re-add now that the learner loop is solid)
 Groundwork that already exists:

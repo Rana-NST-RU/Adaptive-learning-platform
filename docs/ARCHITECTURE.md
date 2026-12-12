@@ -318,6 +318,22 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
   - an exercise is accepted only when the reference passes every test and the starter code fails at least one.
 - **Serving:** placement never probes with exercises (they take minutes), and practice time counts up to 15 minutes per exercise (3 for other answers).
 
+### 4.9 A second subject and math (Step 48)
+
+- **Two seed courses:** DSA Foundations (12 concepts, with code) and Probability Foundations (8 concepts, no code; `seed/probability.ts`). Both are loaded by one generic loader (`seedCourse` in `seed/load.ts`). Onboarding lists seed courses first, then by title.
+- **Math rendering:** learner-facing text is rendered by `Inline` (`lib/md.tsx`):
+  - it handles `**bold**`, `` `code` ``, `$…$` and `$$…$$`;
+  - math goes through KaTeX with `trust: false`, so `\href`, `\url` and HTML commands are refused;
+  - `maxSize` and `maxExpand` are capped, and formulas over 1000 characters are shown as text;
+  - it covers lessons, stems, options, hints, option feedback, explanations, misconceptions and tutor replies;
+  - a `$` needs a non-space after the opening delimiter and before the closing one, and no digit right after the closing one (pandoc's rule), so "$5 and $10" stays text.
+- **Numbers as answers:** `matchesByRule` also accepts the same number in another form (`numericValue`, `sameNumber` in `agents/answers.ts`):
+  - forms: fractions, decimals, percentages and `\frac{a}{b}`;
+  - a decimal counts when the key rounds to it and it has at least 2 significant digits;
+  - whole-number keys need the exact number.
+  - The Tutor's leak guard uses the same parsing, so "the answer is 0.375" leaks a key of 3/8.
+- **Prompts:** the Item Author, Tutor and lesson writer write math in LaTeX between `$…$`, and never use `$` for money. The Author and Verifier reject a wrong option that gives exactly the key's number (`sameNumberAsKey`) unless it compares or negates it.
+
 ## 5. RAG design
 
 ### 5.1 Sources
@@ -347,6 +363,7 @@ flowchart LR
 
 - **Contextual retrieval:** each chunk gets a short situating preamble before it is embedded and keyword-indexed. This is Anthropic's published technique for reducing retrieval failures.
 - **Hybrid search:** vector similarity plus Postgres full-text, merged with reciprocal-rank fusion. Keyword search catches exact terms (API names, Big-O notation) that embeddings blur. Full-text is ranked by coverage: chunks containing every query word come first, then chunks with some of them. Partial matches are labelled, so broad or paraphrased queries still find material. A strict all-words match missed 62% of the labelled queries ([EVALS.md §7](EVALS.md#7-rag)). Vector hits below cosine similarity 0.35 are dropped, since nearest-neighbour search otherwise returns material for any question, however off-topic; the floor was chosen from measured similarities.
+- **Deterministic order:** ties break on chunk position, then text (never the random id or storage order), so results don't change when another course is loaded (Step 48).
 - **Graph expansion (GraphRAG-lite):** retrieval is scoped to the target concept, then widened along prerequisite and related edges in the concept graph. The graph lives in Postgres and is traversed with recursive CTEs; no separate graph DB is needed.
 - **Embeddings are pluggable:** a provider interface with Voyage AI (Anthropic's recommended embeddings partner) as the default. A local model is the zero-key option, and a full-text-only fallback means the app still works with no embedding provider at all.
 - **Grounding contract:** Author and Tutor outputs cite chunk ids. The Verifier checks every factual claim in an item against the cited chunks, and an ungrounded claim means rejection.
