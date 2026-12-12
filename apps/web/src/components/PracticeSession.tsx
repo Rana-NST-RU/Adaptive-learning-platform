@@ -354,7 +354,7 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
                       }}
                     >
                       <span className="mr-2 font-mono text-sm uppercase muted">{o.id}</span>
-                      {o.text}
+                      <Inline text={o.text} />
                     </button>
                   );
                 })}
@@ -363,7 +363,7 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
 
             {hints.length > 0 && (
               <div className="space-y-1 rounded-lg p-3 text-sm" style={{ background: 'var(--accent-soft)' }}>
-                {hints.map((h, i) => <p key={i}>💡 {h}</p>)}
+                {hints.map((h, i) => <p key={i}>💡 <Inline text={h} /></p>)}
               </div>
             )}
 
@@ -415,14 +415,14 @@ export function PracticeSession({ sessionId }: { sessionId: string }) {
                       : ux?.tone === 'encouraging' ? 'Not quite, and that’s how learning works.' : 'Not quite.'}
                   </p>
                   {feedback.code && <CodeResults code={feedback.code} />}
-                  {!feedback.correct && feedback.optionFeedback && <p className="mt-1 text-sm">{feedback.optionFeedback}</p>}
+                  {!feedback.correct && feedback.optionFeedback && <p className="mt-1 text-sm"><Inline text={feedback.optionFeedback} /></p>}
                   {feedback.misconception && (
-                    <p className="mt-1 text-sm muted">Common mix-up: {feedback.misconception[0]!.toLowerCase() + feedback.misconception.slice(1)}.</p>
+                    <p className="mt-1 text-sm muted">Common mix-up: <Inline text={feedback.misconception[0]!.toLowerCase() + feedback.misconception.slice(1)} />.</p>
                   )}
                 </div>
                 {showExplanation ? (
                   <div className="space-y-2">
-                    <p className="text-sm leading-relaxed">{feedback.explanation}</p>
+                    <p className="text-sm leading-relaxed"><Inline text={feedback.explanation} /></p>
                     {feedback.code && (
                       <>
                         <p className="muted text-sm">One solution:</p>

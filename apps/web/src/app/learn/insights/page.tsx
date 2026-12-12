@@ -4,6 +4,7 @@ import { desc, eq } from 'drizzle-orm';
 import { getUser } from '@/server/auth';
 import { db, schema } from '@/server/db';
 import { learnerOverview } from '@/server/learner/service';
+import { Inline } from '@/lib/md';
 
 const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`);
 
@@ -54,7 +55,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
                 <td className="p-3">{pct(c.pKnown)}</td>
                 <td className="p-3">{c.attempts ? pct(c.recall) : '—'}</td>
                 <td className="p-3">{c.attempts ? `${pct(c.accuracy)} of ${c.attempts}` : '—'}</td>
-                <td className="p-3 muted">{c.misconceptions.join('; ') || '—'}</td>
+                <td className="p-3 muted">{c.misconceptions.length ? <Inline text={c.misconceptions.join('; ')} /> : '—'}</td>
               </tr>
             ))}
           </tbody>

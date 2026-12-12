@@ -1,5 +1,6 @@
 'use client';
 // Streaming Socratic tutor for the current question (server-sent events).
+import { Inline } from '@/lib/md';
 import { useEffect, useRef, useState } from 'react';
 
 interface Msg {
@@ -117,7 +118,7 @@ export function TutorPanel({
             className={`rounded-xl px-3 py-2 text-sm leading-relaxed ${m.role === 'user' ? 'ml-8' : 'mr-8'}`}
             style={{ background: m.role === 'user' ? 'var(--accent-soft)' : 'var(--bg)' }}
           >
-            {m.content || <span className="muted">thinking…</span>}
+            {m.content ? m.role === 'assistant' ? <Inline text={m.content} /> : m.content : <span className="muted">thinking…</span>}
           </div>
         ))}
         <div ref={endRef} />
