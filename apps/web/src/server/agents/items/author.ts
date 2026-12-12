@@ -6,6 +6,10 @@
 //                           agent can fix its own drafts
 //   submit_short_answer  → the same for short-answer items (Step 40), offered
 //                           only when the request asks for some
+//   submit_code_exercise → a Python function to write (Step 47), offered only
+//                           when asked; its reference solution and starter
+//                           code are run against its tests in the sandbox
+//                           before it is accepted
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'server-only';
@@ -14,7 +18,8 @@ import { z } from 'zod';
 import { searchKnowledge } from '../../rag/retrieve';
 import { toolAgent, traced, type RunContext } from '../runtime';
 import { fenceSources } from '../fence';
-import { DraftItem, DraftShortAnswer, validateDraft, validateShortAnswer, type AnyDraft } from './rules';
+import { DraftCodeExercise, DraftItem, DraftShortAnswer, validateCodeExercise, validateDraft, validateShortAnswer, type AnyDraft } from './rules';
+import { verifyExercise } from '../../code/exercise';
 
 export const AUTHOR_SYSTEM = `You are the Item Author on an adaptive learning platform's agent team. You write practice questions for one concept at a time: multiple-choice items, and short-answer items when the request asks for them.
 
@@ -55,13 +60,16 @@ export interface AuthorInput {
   existingStems: string[];
   /** How many of `count` to write as short answers (Step 40). Default 0. */
   shortAnswerCount?: number;
+  /** How many of `count` to write as Python coding exercises (Step 47). Default 0. */
+  codeExerciseCount?: number;
 }
 
 export async function runItemAuthor(run: RunContext, input: AuthorInput): Promise<AnyDraft[]> {
   const accepted: AnyDraft[] = [];
   const shortWanted = Math.min(input.count, Math.max(0, input.shortAnswerCount ?? 0));
-  const quota = { choice: input.count - shortWanted, short: shortWanted };
-  const done = { choice: 0, short: 0 };
+  const codeWanted = Math.min(input.count - shortWanted, Math.max(0, input.codeExerciseCount ?? 0));
+  const quota = { choice: input.count - shortWanted - codeWanted, short: shortWanted, code: codeWanted };
+  const done = { choice: 0, short: 0, code: 0 };
   const retrieved = new Set<string>();
   const misconceptionIds = input.concept.misconceptions.map((m) => m.id);
 
@@ -95,7 +103,7 @@ export async function runItemAuthor(run: RunContext, input: AuthorInput): Promis
     inputSchema: DraftItem,
     run: traced(run, 'submit_item', async (draft: DraftItem) => {
       if (accepted.length >= input.count) return `All ${input.count} items are already submitted. Stop now.`;
-      if (done.choice >= quota.choice) return 'No more multiple-choice items are needed. Write the remaining item(s) with submit_short_answer.';
+      if (done.choice >= quota.choice) return `No more multiple-choice items are needed. Write the remaining item(s) with ${remainingTool()}.`;
       return accept('choice', draft, validateDraft(draft, ctx()));
     }),
   });
@@ -106,21 +114,42 @@ export async function runItemAuthor(run: RunContext, input: AuthorInput): Promis
     inputSchema: DraftShortAnswer,
     run: traced(run, 'submit_short_answer', async (draft: DraftShortAnswer) => {
       if (accepted.length >= input.count) return `All ${input.count} items are already submitted. Stop now.`;
-      if (done.short >= quota.short) return 'No more short-answer items are needed. Write the remaining item(s) with submit_item.';
+      if (done.short >= quota.short) return `No more short-answer items are needed. Write the remaining item(s) with ${remainingTool()}.`;
       return accept('short', draft, validateShortAnswer(draft, ctx()));
     }),
   });
 
+  const codeTool = betaZodTool({
+    name: 'submit_code_exercise',
+    description:
+      'Submit one Python coding exercise: the learner writes the function `entry`, which is run against your tests in a sandbox (Python 3 standard library, no files or network, 5 seconds). Before accepting, your reference solution must pass every test and your starter code must fail at least one. If errors are returned, fix them and submit again.',
+    inputSchema: DraftCodeExercise,
+    run: traced(run, 'submit_code_exercise', async (draft: DraftCodeExercise) => {
+      if (accepted.length >= input.count) return `All ${input.count} items are already submitted. Stop now.`;
+      if (done.code >= quota.code) return `No more coding exercises are needed. Write the remaining item(s) with ${remainingTool()}.`;
+      const errors = validateCodeExercise(draft, ctx());
+      if (!errors.length) errors.push(...(await verifyExercise({ entry: draft.entry, tests: draft.tests }, draft.starter, draft.reference)).problems);
+      return accept('code', draft, errors);
+    }),
+  });
+
+  /** The tool for the kinds still owed. */
+  function remainingTool() {
+    const tools = [done.choice < quota.choice && 'submit_item', done.short < quota.short && 'submit_short_answer', done.code < quota.code && 'submit_code_exercise'].filter(Boolean);
+    return tools.join(' or ') || 'nothing (stop now)';
+  }
+
   function ctx() {
     return { misconceptionIds, existingStems: input.existingStems, retrievedChunkIds: retrieved, acceptedStems: accepted.map((a) => a.stem) };
   }
-  function accept(kind: 'choice' | 'short', draft: AnyDraft, errors: string[]): string {
+  function accept(kind: 'choice' | 'short' | 'code', draft: AnyDraft, errors: string[]): string {
     if (errors.length) return `Not accepted. Fix these and resubmit:\n- ${errors.join('\n- ')}`;
     accepted.push(draft);
     done[kind]++;
     const left = input.count - accepted.length;
     if (left === 0) return `Accepted. All ${input.count} done. Stop now.`;
-    const next = done.short < quota.short && done.choice >= quota.choice ? ' with submit_short_answer' : done.choice < quota.choice && done.short >= quota.short ? ' with submit_item' : '';
+    const owed = remainingTool();
+    const next = owed.includes(' or ') ? '' : ` with ${owed}`;
     return `Accepted (${accepted.length}/${input.count}). Write the next one${next} from a different angle.`;
   }
 
@@ -140,6 +169,9 @@ export async function runItemAuthor(run: RunContext, input: AuthorInput): Promis
     shortWanted
       ? `Write ${shortWanted} of the ${input.count} as short-answer items with submit_short_answer (an answer of a few words: a value, a term, an output or a Big-O), and the rest as multiple-choice items with submit_item.`
       : '',
+    codeWanted
+      ? `Write ${codeWanted} of the ${input.count} as a Python coding exercise with submit_code_exercise: a small function that practises this concept, with a starter, a reference solution and 4–15 tests (1–2 visible examples, the rest hidden edge cases). ${shortWanted ? 'Write the others as described above.' : 'Write the rest as multiple-choice items with submit_item.'}`
+      : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -147,7 +179,7 @@ export async function runItemAuthor(run: RunContext, input: AuthorInput): Promis
   await toolAgent(run, {
     system: AUTHOR_SYSTEM,
     prompt,
-    tools: shortWanted ? [searchTool, listTool, submitTool, shortTool] : [searchTool, listTool, submitTool],
+    tools: [searchTool, listTool, submitTool, ...(shortWanted ? [shortTool] : []), ...(codeWanted ? [codeTool] : [])],
     effort: 'medium',
     maxIterations: 6 + input.count * 3,
     // Room for one turn's reasoning and a draft. Groq counts this allowance

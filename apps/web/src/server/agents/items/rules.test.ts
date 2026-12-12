@@ -3,6 +3,11 @@ import {
   applyRepairs,
   decide,
   decideShortAnswer,
+  exercisesFor,
+  isCodeExercise,
+  isShortAnswer,
+  validateCodeExercise,
+  type DraftCodeExercise,
   levelFromLogit,
   shortAnswersFor,
   shuffledOptions,
@@ -230,5 +235,50 @@ describe('short-answer items (Step 40)', () => {
     expect(shortAnswersFor(3, bank(3, 0))).toBe(1);
     expect(shortAnswersFor(3, bank(4, 2))).toBe(1);
     expect(shortAnswersFor(3, bank(4, 4))).toBe(0);
+  });
+});
+
+describe('coding exercises (Step 47)', () => {
+  const exercise: DraftCodeExercise = {
+    stem: 'Write `total(xs)`: return the sum of the numbers in `xs` without calling sum().',
+    entry: 'total',
+    starter: 'def total(xs):\n    pass\n',
+    reference: 'def total(xs):\n    acc = 0\n    for x in xs:\n        acc = acc + x\n    return acc\n',
+    tests: [
+      { args: [[1, 2]], expected: 3, visible: true },
+      { args: [[]], expected: 0, visible: false },
+      { args: [[-1]], expected: -1, visible: false },
+      { args: [[5, 5]], expected: 10, visible: false },
+    ],
+    explanation: 'Keep a running total and add each number to it: one pass, O(n).',
+    hints: ['Start from zero.', 'Add each number to a running total.'],
+    level: 1,
+    bloom: 'apply',
+    citations: [],
+  };
+  const noCtx = { misconceptionIds: [], existingStems: [], retrievedChunkIds: new Set<string>() };
+
+  it('tells the three draft kinds apart', () => {
+    expect(isCodeExercise(exercise)).toBe(true);
+    expect(isShortAnswer(exercise)).toBe(false);
+  });
+
+  it('accepts a clean draft, and refuses hints or a stem that paste the solution', () => {
+    expect(validateCodeExercise(exercise, noCtx)).toEqual([]);
+    expect(validateCodeExercise({ ...exercise, hints: ['Try: for x in xs:', 'Then acc = acc + x'] }, noCtx)).toEqual([
+      'A hint pastes a line of the reference solution. Hints guide; they never give the code.',
+    ]);
+    expect(validateCodeExercise({ ...exercise, stem: `${exercise.stem} Hint: acc = acc + x` }, noCtx)).toEqual(['The stem contains a line of the reference solution.']);
+    expect(validateCodeExercise(exercise, { ...noCtx, existingStems: [exercise.stem] })[0]).toMatch(/^Too similar to an existing question/);
+  });
+
+  it('asks for one exercise only for a concept with Python code and no exercise yet', () => {
+    const mcq = { format: 'mcq', codeLanguage: null };
+    const snippet = { format: 'code_output', codeLanguage: 'python' };
+    const ex = { format: 'code_exercise', codeLanguage: 'python' };
+    expect(exercisesFor(3, [mcq, snippet])).toBe(1);
+    expect(exercisesFor(3, [mcq])).toBe(0); // not a programming concept
+    expect(exercisesFor(3, [snippet, ex])).toBe(0); // already has one
+    expect(exercisesFor(1, [snippet])).toBe(0); // a single item stays multiple choice
   });
 });

@@ -51,8 +51,43 @@ export const DraftShortAnswer = z.object({
   citations: z.array(z.string()).describe('Ids of knowledge chunks that support the facts in this item'),
 });
 export type DraftShortAnswer = z.infer<typeof DraftShortAnswer>;
-export type AnyDraft = DraftItem | DraftShortAnswer;
-export const isShortAnswer = (d: AnyDraft): d is DraftShortAnswer => !('options' in d);
+
+/**
+ * A coding exercise (Step 47): write a Python function, graded by running its
+ * tests in the sandbox. The submit tool runs the reference solution and the
+ * starter code against the tests before accepting (code/exercise.ts).
+ */
+export const DraftCodeExercise = z.object({
+  stem: z
+    .string()
+    .min(20)
+    .max(1500)
+    .describe('The task: what the function takes and returns, the constraints, and the complexity to aim for. Refer to the function by name in `backticks`.'),
+  entry: z.string().min(1).max(64).describe('The function name, e.g. two_sum'),
+  starter: z.string().min(10).max(2000).describe('Starter code: the signature, a comment on what to return, and `pass`. It must not solve the task.'),
+  reference: z.string().min(10).max(4000).describe('A correct, efficient reference solution in Python 3, standard library only.'),
+  tests: z
+    .array(
+      z.object({
+        args: z.array(z.any()).describe('The positional arguments, as JSON values'),
+        expected: z.any().describe('The return value as JSON (a tuple becomes a list). Whole numbers below 2^53.'),
+        visible: z.boolean().describe('true for the 1–2 example tests shown to the learner; false for hidden tests'),
+      }),
+    )
+    .min(4)
+    .max(15)
+    .describe('4–15 tests: 1–2 visible examples, the rest hidden, including edge cases (empty input, one element, duplicates, negatives) and one larger input that a slow approach would struggle with.'),
+  explanation: z.string().min(20).max(1500).describe('How the reference solution works and why, including its complexity'),
+  hints: z.array(z.string().min(5).max(300)).min(2).max(3).describe('Escalating hints. The first nudges thinking; the last almost gives the method, never the code.'),
+  level: z.number().int().min(1).max(5).describe('Difficulty 1 (recall) … 5 (transfer to a novel problem)'),
+  bloom: z.enum(['remember', 'understand', 'apply', 'analyze', 'evaluate']),
+  citations: z.array(z.string()).describe('Ids of knowledge chunks that support the facts in this item'),
+});
+export type DraftCodeExercise = z.infer<typeof DraftCodeExercise>;
+
+export type AnyDraft = DraftItem | DraftShortAnswer | DraftCodeExercise;
+export const isCodeExercise = (d: AnyDraft): d is DraftCodeExercise => 'tests' in d;
+export const isShortAnswer = (d: AnyDraft): d is DraftShortAnswer => !('options' in d) && !isCodeExercise(d);
 
 export interface ValidationContext {
   misconceptionIds: string[];
@@ -135,6 +170,27 @@ function sharedChecks(d: Pick<DraftItem, 'stem' | 'citations'>, ctx: ValidationC
     }
   }
   return errs;
+}
+
+/** Problems with a coding exercise that need no run (citations, duplicates, hints that paste the solution); the sandbox checks come from verifyExercise. */
+export function validateCodeExercise(d: DraftCodeExercise, ctx: ValidationContext): string[] {
+  const errs: string[] = [];
+  const body = d.reference.split('\n').filter((l) => l.trim() && !/^\s*def\s/.test(l)).map((l) => l.trim());
+  for (const h of d.hints) if (body.some((l) => l.length > 12 && h.includes(l))) errs.push('A hint pastes a line of the reference solution. Hints guide; they never give the code.');
+  if (body.some((l) => l.length > 12 && d.stem.includes(l))) errs.push('The stem contains a line of the reference solution.');
+  return [...errs, ...sharedChecks(d, ctx)];
+}
+
+/**
+ * How many of `count` new items should be coding exercises (Step 47): one, for
+ * a concept whose bank already has Python code (so the course is about
+ * programming) and no exercise yet. One per concept is enough while each
+ * takes minutes; revisit with real usage.
+ */
+export function exercisesFor(count: number, bank: Array<{ format: string; codeLanguage: string | null }>): number {
+  if (count < 2) return 0;
+  const codes = bank.some((b) => b.codeLanguage === 'python' || b.format === 'code_exercise');
+  return codes && !bank.some((b) => b.format === 'code_exercise') ? 1 : 0;
 }
 
 /** Returns a list of problems with a short-answer draft; empty means it is structurally valid. */
