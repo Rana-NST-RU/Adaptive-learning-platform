@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { and, desc, eq } from 'drizzle-orm';
 import { getUser } from '@/server/auth';
+import { hasRole } from '@/server/access';
 import { db, schema } from '@/server/db';
 import { latestReflection, learnerOverview } from '@/server/learner/service';
 import { KnowledgeMap } from '@/components/KnowledgeMap';
@@ -49,6 +50,8 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
           <h1 className="text-2xl font-bold">Welcome back, {user.name.split(' ')[0]}</h1>
         </div>
         <div className="flex items-center gap-2">
+          {hasRole(user, 'teacher') && <Link href="/teach" className="btn btn-ghost">Teaching</Link>}
+          {hasRole(user, 'admin') && <Link href="/admin" className="btn btn-ghost">Admin</Link>}
           <Link href="/courses/new" className="btn btn-ghost">+ New course</Link>
           <Link href={`/learn/insights?course=${course.id}`} className="btn btn-ghost">Insights</Link>
           <SignOutButton />
