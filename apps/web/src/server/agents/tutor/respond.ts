@@ -61,7 +61,7 @@ export function tutorContext(q: TutorQuestion): string {
     `Question: ${q.item.stem}`,
     q.item.code ? `Code:\n${q.item.code}` : '',
     q.item.options.length ? `Options:\n${q.item.options.map((o) => `(${o.id}) ${o.text}`).join('\n')}` : '',
-    `Correct answer (confidential until the learner answers): (${q.item.answer}) ${key?.text ?? q.item.answer}`,
+    `Correct answer (confidential until the learner answers): ${key ? `(${key.id}) ${key.text}` : q.item.answer}`,
     `Explanation: ${q.item.explanation}`,
     q.attempt
       ? `The learner HAS answered: they chose ${chosen ? `(${chosen.id}) ${chosen.text}` : `"${q.attempt.response}"`}, which was ${q.attempt.correct ? 'correct' : 'incorrect'}. You may now discuss the answer openly.`

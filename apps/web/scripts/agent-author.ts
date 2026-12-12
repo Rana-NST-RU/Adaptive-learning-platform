@@ -38,6 +38,7 @@ for (const r of runs.reverse()) {
 const fresh = await db.select().from(schema.items).where(eq(schema.items.conceptId, concept.id)).orderBy(desc(schema.items.createdAt)).limit(res.generated);
 for (const it of fresh) {
   console.log(`\n[${it.status}] (level ${it.authoredLevel}) ${it.stem}`);
+  if (it.format === 'short_answer') console.log(`   answer: ${it.answer}${it.acceptable.length ? `  (also: ${it.acceptable.join(' | ')})` : ''}`);
   it.options.forEach((o) => console.log(`   ${o.id === it.answer ? '✓' : ' '} ${o.id}) ${o.text}${o.misconceptionId ? `  ← ${o.misconceptionId}` : ''}`));
   console.log(`   ${it.verifierNotes?.split('\n')[0]}`);
 }

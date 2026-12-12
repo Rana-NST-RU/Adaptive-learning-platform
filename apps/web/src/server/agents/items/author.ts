@@ -4,6 +4,8 @@
 //   list_existing_items  → avoid duplicates, find untested angles
 //   submit_item          → validated by rules.ts; errors come back so the
 //                           agent can fix its own drafts
+//   submit_short_answer  → the same for short-answer items (Step 40), offered
+//                           only when the request asks for some
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'server-only';
@@ -12,9 +14,9 @@ import { z } from 'zod';
 import { searchKnowledge } from '../../rag/retrieve';
 import { toolAgent, traced, type RunContext } from '../runtime';
 import { fenceSources } from '../fence';
-import { DraftItem, validateDraft } from './rules';
+import { DraftItem, DraftShortAnswer, validateDraft, validateShortAnswer, type AnyDraft } from './rules';
 
-export const AUTHOR_SYSTEM = `You are the Item Author on an adaptive learning platform's agent team. You write multiple-choice practice questions for one concept at a time.
+export const AUTHOR_SYSTEM = `You are the Item Author on an adaptive learning platform's agent team. You write practice questions for one concept at a time: multiple-choice items, and short-answer items when the request asks for them.
 
 What a great item looks like:
 - It tests one learning objective of the concept, at the requested difficulty level (1 = recall, 3 = apply, 5 = transfer to a novel problem).
@@ -24,6 +26,11 @@ What a great item looks like:
 - Hints escalate: the first nudges thinking, the last nearly gives the method, and none reveals the answer.
 - The explanation teaches the idea rather than only restating the answer.
 - Facts come from the knowledge base (cite the chunk ids you used) or are uncontroversial textbook facts. Code must be correct and runnable as shown.
+
+What a great short-answer item looks like:
+- It has exactly one correct answer of a few words: a value, a term, the output of code, or a Big-O. Not "explain why" or "describe".
+- The answer field holds the shortest form; "acceptable" lists other ways to write the same answer ("n^2" for "O(n^2)", "three" for "3"), never a different or partial answer.
+- The stem and hints never contain the answer.
 
 How to work:
 1. Call search_knowledge to ground yourself in the concept, and list_existing_items to see what is already covered.
@@ -46,10 +53,15 @@ export interface AuthorInput {
   targetLevel: number;
   targetMisconceptionId?: string | null;
   existingStems: string[];
+  /** How many of `count` to write as short answers (Step 40). Default 0. */
+  shortAnswerCount?: number;
 }
 
-export async function runItemAuthor(run: RunContext, input: AuthorInput): Promise<DraftItem[]> {
-  const accepted: DraftItem[] = [];
+export async function runItemAuthor(run: RunContext, input: AuthorInput): Promise<AnyDraft[]> {
+  const accepted: AnyDraft[] = [];
+  const shortWanted = Math.min(input.count, Math.max(0, input.shortAnswerCount ?? 0));
+  const quota = { choice: input.count - shortWanted, short: shortWanted };
+  const done = { choice: 0, short: 0 };
   const retrieved = new Set<string>();
   const misconceptionIds = input.concept.misconceptions.map((m) => m.id);
 
@@ -83,18 +95,34 @@ export async function runItemAuthor(run: RunContext, input: AuthorInput): Promis
     inputSchema: DraftItem,
     run: traced(run, 'submit_item', async (draft: DraftItem) => {
       if (accepted.length >= input.count) return `All ${input.count} items are already submitted. Stop now.`;
-      const errors = validateDraft(draft, {
-        misconceptionIds,
-        existingStems: input.existingStems,
-        retrievedChunkIds: retrieved,
-        acceptedStems: accepted.map((a) => a.stem),
-      });
-      if (errors.length) return `Not accepted. Fix these and resubmit:\n- ${errors.join('\n- ')}`;
-      accepted.push(draft);
-      const left = input.count - accepted.length;
-      return left > 0 ? `Accepted (${accepted.length}/${input.count}). Write the next one from a different angle.` : `Accepted. All ${input.count} done. Stop now.`;
+      if (done.choice >= quota.choice) return 'No more multiple-choice items are needed. Write the remaining item(s) with submit_short_answer.';
+      return accept('choice', draft, validateDraft(draft, ctx()));
     }),
   });
+
+  const shortTool = betaZodTool({
+    name: 'submit_short_answer',
+    description: 'Submit one finished short-answer item. It is checked automatically; if errors are returned, fix them and submit again.',
+    inputSchema: DraftShortAnswer,
+    run: traced(run, 'submit_short_answer', async (draft: DraftShortAnswer) => {
+      if (accepted.length >= input.count) return `All ${input.count} items are already submitted. Stop now.`;
+      if (done.short >= quota.short) return 'No more short-answer items are needed. Write the remaining item(s) with submit_item.';
+      return accept('short', draft, validateShortAnswer(draft, ctx()));
+    }),
+  });
+
+  function ctx() {
+    return { misconceptionIds, existingStems: input.existingStems, retrievedChunkIds: retrieved, acceptedStems: accepted.map((a) => a.stem) };
+  }
+  function accept(kind: 'choice' | 'short', draft: AnyDraft, errors: string[]): string {
+    if (errors.length) return `Not accepted. Fix these and resubmit:\n- ${errors.join('\n- ')}`;
+    accepted.push(draft);
+    done[kind]++;
+    const left = input.count - accepted.length;
+    if (left === 0) return `Accepted. All ${input.count} done. Stop now.`;
+    const next = done.short < quota.short && done.choice >= quota.choice ? ' with submit_short_answer' : done.choice < quota.choice && done.short >= quota.short ? ' with submit_item' : '';
+    return `Accepted (${accepted.length}/${input.count}). Write the next one${next} from a different angle.`;
+  }
 
   const focus = input.targetMisconceptionId
     ? input.concept.misconceptions.find((m) => m.id === input.targetMisconceptionId)
@@ -109,6 +137,9 @@ export async function runItemAuthor(run: RunContext, input: AuthorInput): Promis
     focus
       ? `A learner keeps showing the misconception "${focus.id}: ${focus.description}". Every item must give that misconception a tempting distractor and help expose it.`
       : '',
+    shortWanted
+      ? `Write ${shortWanted} of the ${input.count} as short-answer items with submit_short_answer (an answer of a few words: a value, a term, an output or a Big-O), and the rest as multiple-choice items with submit_item.`
+      : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -116,7 +147,7 @@ export async function runItemAuthor(run: RunContext, input: AuthorInput): Promis
   await toolAgent(run, {
     system: AUTHOR_SYSTEM,
     prompt,
-    tools: [searchTool, listTool, submitTool],
+    tools: shortWanted ? [searchTool, listTool, submitTool, shortTool] : [searchTool, listTool, submitTool],
     effort: 'medium',
     maxIterations: 6 + input.count * 3,
     // Room for one turn's reasoning and a draft. Groq counts this allowance

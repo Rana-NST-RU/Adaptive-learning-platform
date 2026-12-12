@@ -120,4 +120,29 @@ describe('tutor leak guard', () => {
       expect(d('Yes, it is tricky: what does the sum do if L moves?')).toBeNull();
     });
   });
+
+  describe('short answers (Step 40: no options, the key is the answer itself)', () => {
+    const open = (learnerMessage?: string) => makeLeakDetector({ answerId: 'O(n^2)', answerText: 'O(n^2)', optionTexts: [], learnerMessage });
+
+    it('catches a stated answer, in any spelling the grader accepts', () => {
+      expect(open()('So the answer is O(n²), because the loops nest.')).toBe('stated the answer');
+      expect(open()('The output would be: o(n^2)')).toBe('stated the answer');
+    });
+
+    it('allows the answer’s symbols in guidance, and a different stated answer', () => {
+      expect(open()('Count the inner loop: is it O(n) per outer step?')).toBeNull();
+      expect(open()('If the answer is O(n), what would the inner loop have to do?')).toBeNull();
+    });
+
+    it('catches agreement only when the learner proposed the answer', () => {
+      expect(open('is it O(n²)?')('Exactly! Nested loops multiply.')).toBe('confirmed the learner’s proposed answer');
+      expect(open('is it O(n)?')('Exactly what I wanted you to check: how often does the inner loop run?')).toBeNull();
+    });
+
+    it('treats keys with regex characters as plain text', () => {
+      const d = makeLeakDetector({ answerId: '[1, 2, 9]', answerText: '[1, 2, 9]', optionTexts: [], learnerMessage: 'maybe (b' });
+      expect(d('The result is [1, 2, 9].')).toBe('stated the answer');
+      expect(d('Pick (b) carefully: trace the list.')).toBeNull();
+    });
+  });
 });

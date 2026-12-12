@@ -16,6 +16,7 @@ export const AGENTS = {
   director: 'You are the Learning Director',
   author: 'You are the Item Author',
   blind: 'You are an expert solving a multiple-choice practice question',
+  blind_open: 'You are an expert answering a short-answer practice question',
   audit: 'You are the Item Verifier',
   coach: 'You are the Coach',
   architect: 'You are the Curriculum Architect',

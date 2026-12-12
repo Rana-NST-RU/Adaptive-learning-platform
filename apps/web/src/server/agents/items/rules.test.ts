@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { applyRepairs, decide, levelFromLogit, shuffledOptions, similarity, validateDraft, type Audit, type BlindSolve, type DraftItem } from './rules';
+import {
+  applyRepairs,
+  decide,
+  decideShortAnswer,
+  levelFromLogit,
+  shortAnswersFor,
+  shuffledOptions,
+  similarity,
+  validateDraft,
+  validateShortAnswer,
+  type Audit,
+  type BlindSolve,
+  type DraftItem,
+  type DraftShortAnswer,
+  type OpenSolve,
+} from './rules';
 
 const good: DraftItem = {
   stem: 'In a sorted array, the sum at the two pointers is less than the target. Which pointer should move?',
@@ -164,5 +179,56 @@ describe('options are shuffled when stored (Step 34)', () => {
     const fb = { ...good, options: good.options.map((o, i) => (i === 1 ? { ...o, feedback: 'Unlike the first option, this ignores the base case.' } : o)) };
     expect(validateDraft(fb, ctx).join()).toMatch(/not by letter or position/);
     expect(validateDraft(good, ctx)).toEqual([]);
+  });
+});
+
+describe('short-answer items (Step 40)', () => {
+  const short: DraftShortAnswer = {
+    stem: 'What is the time complexity of two nested loops that each run n times? Answer in Big-O notation.',
+    code: null,
+    codeLanguage: null,
+    answer: 'O(n^2)',
+    acceptable: ['n^2', 'quadratic'],
+    explanation: 'The inner loop runs n times for each of the n outer iterations, so the body runs n × n times.',
+    hints: ['How many times does the inner loop run per outer iteration?', 'Nested loops multiply.'],
+    level: 2,
+    bloom: 'apply',
+    citations: ['c1'],
+  };
+
+  it('accepts a well-formed short answer', () => {
+    expect(validateShortAnswer(short, ctx)).toEqual([]);
+  });
+
+  it('rejects long answers, redundant spellings, and answers given away by the stem or a hint', () => {
+    expect(validateShortAnswer({ ...short, answer: 'It is quadratic because the loops are nested inside each other' }, ctx).join()).toMatch(/at most 6 words/);
+    expect(validateShortAnswer({ ...short, acceptable: ['O(n²)'] }, ctx).join()).toMatch(/repeat the answer/);
+    expect(validateShortAnswer({ ...short, stem: 'Is the cost O(n^2) or O(n) for nested loops over n items?' }, ctx).join()).toMatch(/stem gives away/);
+    expect(validateShortAnswer({ ...short, hints: ['Think: it is O(n²).', 'Nested loops multiply.'] }, ctx).join()).toMatch(/hint states the answer/);
+  });
+
+  it('shares the citation and duplicate checks with multiple choice', () => {
+    const errs = validateShortAnswer({ ...short, citations: ['nope'], stem: 'What is the time complexity of binary search?' }, ctx);
+    expect(errs.join()).toMatch(/Citation "nope"/);
+    expect(errs.join()).toMatch(/Too similar/);
+  });
+
+  const audit: Audit = { keyCorrect: true, singleBestAnswer: true, grounded: true, distractorsMatchMisconceptions: true, estimatedLevel: 2, issues: [], verdict: 'accept', repairedExplanation: null, retags: [] };
+  const solve: OpenSolve = { reasoning: 'n times n', answer: 'O(n²)', confidence: 0.9, ambiguity: [] };
+
+  it('accepts only when grading credits the blind answer and the audit confirms the key', () => {
+    expect(decideShortAnswer(short, solve, true, audit).accept).toBe(true);
+    const wrong = decideShortAnswer(short, { ...solve, answer: 'O(n)' }, false, audit);
+    expect(wrong.accept).toBe(false);
+    expect(wrong.notes).toMatch(/blind solver answered "O\(n\)"/);
+    expect(decideShortAnswer(short, solve, true, { ...audit, singleBestAnswer: false }).accept).toBe(false);
+  });
+
+  it('asks for one short answer per batch of 2+ until they are about a third of the bank', () => {
+    const bank = (mcq: number, sa: number) => [...Array(mcq).fill({ format: 'mcq' }), ...Array(sa).fill({ format: 'short_answer' })];
+    expect(shortAnswersFor(1, bank(3, 0))).toBe(0);
+    expect(shortAnswersFor(3, bank(3, 0))).toBe(1);
+    expect(shortAnswersFor(3, bank(4, 2))).toBe(1);
+    expect(shortAnswersFor(3, bank(4, 4))).toBe(0);
   });
 });

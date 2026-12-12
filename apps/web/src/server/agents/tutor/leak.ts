@@ -6,14 +6,16 @@
 // off mid-stream rather than shown.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { containsAnswer, normaliseAnswer } from '../answers';
+
 const norm = (s: string) => s.toLowerCase().replace(/[`*_"'“”‘’]/g, '').replace(/\s+/g, ' ').trim();
 
 export interface LeakTarget {
-  /** Option id of the correct answer, e.g. "b". */
+  /** Option id of the correct answer, e.g. "b"; for a short answer (no options), the answer itself. */
   answerId: string;
-  /** Text of the correct option. */
+  /** Text of the correct option, or the short answer. */
   answerText: string;
-  /** All option texts (used to avoid flagging text shared with wrong options). */
+  /** All option texts (used to avoid flagging text shared with wrong options). Empty for a short answer. */
   optionTexts: string[];
   /** The learner message being replied to: agreeing when it names the key is a leak too. */
   learnerMessage?: string;
@@ -47,7 +49,28 @@ const AFFIRMS = new RegExp(
     ')(?=[^a-z0-9])',
 );
 
+/**
+ * A short answer has no options or letters, and is often a number or a symbol
+ * ("3", "O(n)") that a reply can mention innocently. Flag a stated answer
+ * ("the answer is 3") and agreement with a learner who proposed it.
+ */
+function makeOpenLeakDetector(t: LeakTarget) {
+  const answer = normaliseAnswer(t.answerText);
+  const proposesKey = t.learnerMessage ? containsAnswer(t.learnerMessage, answer) : false;
+  const STATED = /\b(?:answer|result|output)\s+(?:is|=|would be|should be)\s*:?\s*/gi;
+  return (text: string): string | null => {
+    const n = norm(text);
+    if (proposesKey && (AGREES.test(n.replace(/^[^a-z]+/, '')) || AFFIRMS.test(n))) return 'confirmed the learner’s proposed answer';
+    for (const m of text.matchAll(STATED)) {
+      const rest = normaliseAnswer(text.slice(m.index! + m[0].length)).replace(/\.+(?=\s|$)/g, ' ');
+      if (answer && ` ${rest} `.replace(/\s+/g, ' ').startsWith(` ${answer} `)) return 'stated the answer';
+    }
+    return null;
+  };
+}
+
 export function makeLeakDetector(t: LeakTarget) {
+  if (t.optionTexts.length === 0) return makeOpenLeakDetector(t);
   const key = t.answerId.toLowerCase();
   const answer = norm(t.answerText);
   // Only flag the answer text when it is distinctive: long enough and not a

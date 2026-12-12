@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { z } from 'zod';
+import { containsAnswer, normaliseAnswer } from '../answers';
 
 export const DraftOption = z.object({
   text: z.string().min(1).max(400).describe('Option text, without a leading letter'),
@@ -28,6 +29,30 @@ export const DraftItem = z.object({
   citations: z.array(z.string()).describe('Ids of knowledge chunks that support the facts in this item'),
 });
 export type DraftItem = z.infer<typeof DraftItem>;
+
+/**
+ * A short-answer item (Step 40): one short answer a learner types. The exact
+ * rule (answers.ts) accepts the answer and its listed spellings; the Grader
+ * judges any other phrasing.
+ */
+export const DraftShortAnswer = z.object({
+  stem: z.string().min(10).max(800).describe('The question. It must have exactly one short answer: a value, a term, an output or a Big-O. Do not put code here; use `code`.'),
+  code: z.string().max(2000).nullable().describe('Optional code snippet the question refers to'),
+  codeLanguage: z.string().max(20).nullable(),
+  answer: z.string().min(1).max(60).describe('The reference answer, as short as possible: at most 6 words'),
+  acceptable: z
+    .array(z.string().min(1).max(60))
+    .max(8)
+    .describe('Other ways to write the same answer that a learner may type (e.g. "n^2" for "O(n^2)"). Never a different or partial answer. Case, spacing and punctuation are already ignored.'),
+  explanation: z.string().min(20).max(1200).describe('Why the answer is correct, at the level of the learner'),
+  hints: z.array(z.string().min(5).max(300)).min(2).max(3).describe('Escalating hints. The first nudges thinking; the last almost gives the method, never the answer.'),
+  level: z.number().int().min(1).max(5).describe('Difficulty 1 (recall) … 5 (transfer to a novel problem)'),
+  bloom: z.enum(['remember', 'understand', 'apply', 'analyze', 'evaluate']),
+  citations: z.array(z.string()).describe('Ids of knowledge chunks that support the facts in this item'),
+});
+export type DraftShortAnswer = z.infer<typeof DraftShortAnswer>;
+export type AnyDraft = DraftItem | DraftShortAnswer;
+export const isShortAnswer = (d: AnyDraft): d is DraftShortAnswer => !('options' in d);
 
 export interface ValidationContext {
   misconceptionIds: string[];
@@ -94,10 +119,15 @@ export function validateDraft(d: DraftItem, ctx: ValidationContext): string[] {
     errs.push('The correct option is much longer than the others (a giveaway). Balance option lengths.');
   }
 
+  return [...errs, ...sharedChecks(d, ctx)];
+}
+
+/** Checks for both formats: citations were retrieved, and the stem isn't a near-duplicate. */
+function sharedChecks(d: Pick<DraftItem, 'stem' | 'citations'>, ctx: ValidationContext): string[] {
+  const errs: string[] = [];
   for (const c of d.citations) {
     if (!ctx.retrievedChunkIds.has(c)) errs.push(`Citation "${c}" was not returned by search_knowledge.`);
   }
-
   for (const s of [...ctx.existingStems, ...(ctx.acceptedStems ?? [])]) {
     if (similarity(s, d.stem) >= DUPLICATE_THRESHOLD) {
       errs.push(`Too similar to an existing question: "${s.slice(0, 90)}…". Test a different angle.`);
@@ -105,6 +135,33 @@ export function validateDraft(d: DraftItem, ctx: ValidationContext): string[] {
     }
   }
   return errs;
+}
+
+/** Returns a list of problems with a short-answer draft; empty means it is structurally valid. */
+export function validateShortAnswer(d: DraftShortAnswer, ctx: ValidationContext): string[] {
+  const errs: string[] = [];
+  const spellings = [d.answer, ...d.acceptable].map(normaliseAnswer);
+  const answer = spellings[0]!;
+  if (!answer) errs.push('The answer has no letters, digits or notation once punctuation is ignored.');
+  if (d.answer.trim().split(/\s+/).length > 6) errs.push('The answer must be at most 6 words. Ask for a value, a term, an output or a Big-O instead.');
+  if (spellings.slice(1).some((a) => !a)) errs.push('An acceptable answer is empty once punctuation is ignored.');
+  if (new Set(spellings).size !== spellings.length) {
+    errs.push('Remove acceptable answers that repeat the answer or each other: case, spacing and punctuation are already ignored.');
+  }
+  const has = (text: string) => containsAnswer(text, answer);
+  if (answer.length >= 3 && has(d.stem)) errs.push('The stem gives away the answer.');
+  if (d.hints.some(has)) errs.push('A hint states the answer. Hints should lead towards it, never contain it.');
+  return [...errs, ...sharedChecks(d, ctx)];
+}
+
+/**
+ * Step 40: one item of a batch of 2+ is a short answer while short answers are
+ * under a third of the concept's bank, so typed recall joins recognition.
+ */
+export function shortAnswersFor(count: number, bank: Array<{ format: string }>): number {
+  if (count < 2) return 0;
+  const short = bank.filter((b) => b.format === 'short_answer').length;
+  return short * 3 < bank.length + count ? 1 : 0;
 }
 
 /** Elo logit → authoring level 1..5 (inverse of authoredDifficultyToLogit). */
@@ -121,6 +178,15 @@ export const BlindSolve = z.object({
   ambiguity: z.array(z.string()).describe('Problems that make more than one answer defensible, or none'),
 });
 export type BlindSolve = z.infer<typeof BlindSolve>;
+
+/** Blind solve of a short-answer item: the solver writes its own answer, which the grading path then marks. */
+export const OpenSolve = z.object({
+  reasoning: z.string().max(1500).describe('Brief working'),
+  answer: z.string().max(200).describe('Your answer, as short as possible: a value, a term, an output or a Big-O'),
+  confidence: z.number().min(0).max(1),
+  ambiguity: z.array(z.string()).describe('Problems that make more than one answer defensible, or none'),
+});
+export type OpenSolve = z.infer<typeof OpenSolve>;
 
 export const Audit = z.object({
   keyCorrect: z.boolean().describe('Is the marked answer actually correct?'),
@@ -160,6 +226,30 @@ export function decide(draft: DraftItem, blind: BlindSolve, audit: Audit): Decis
   const level = Math.round((draft.level + audit.estimatedLevel) / 2);
   const repairs = [audit.repairedExplanation ? 'explanation' : '', audit.retags.length ? `${audit.retags.length} tag(s)` : ''].filter(Boolean);
   const accepted = audit.verdict === 'repair' && repairs.length ? `ACCEPTED after repair (${repairs.join(', ')}): blind solve matched key` : 'ACCEPTED: blind solve matched key; audit passed';
+  const notes = [
+    reasons.length ? `REJECTED: ${reasons.join('; ')}` : accepted,
+    ...audit.issues.map((i) => `issue: ${i}`),
+    ...blind.ambiguity.map((a) => `ambiguity: ${a}`),
+  ].join('\n');
+  return { accept: reasons.length === 0, level, notes };
+}
+
+/**
+ * Acceptance rule for a short answer: the blind solver's own answer must be
+ * accepted by the production grading path (exact rule, then the Grader), and
+ * the audit must confirm the key and that only one answer is right.
+ */
+export function decideShortAnswer(draft: DraftShortAnswer, blind: OpenSolve, blindCredited: boolean, audit: Audit): Decision {
+  const reasons: string[] = [];
+  if (!blindCredited) reasons.push(`blind solver answered "${blind.answer.slice(0, 80)}", which grading did not accept against "${draft.answer}"`);
+  if (!audit.keyCorrect) reasons.push('audit: key incorrect');
+  if (!audit.singleBestAnswer) reasons.push('audit: more than one defensible answer');
+  if (!audit.grounded) reasons.push('audit: not grounded in sources');
+  if (audit.verdict === 'reject') reasons.push('audit verdict: reject');
+  if (blind.ambiguity.length > 0 && blind.confidence < 0.6) reasons.push('blind solver flagged ambiguity with low confidence');
+
+  const level = Math.round((draft.level + audit.estimatedLevel) / 2);
+  const accepted = audit.verdict === 'repair' && audit.repairedExplanation ? 'ACCEPTED after repair (explanation): blind answer graded correct' : 'ACCEPTED: blind answer graded correct; audit passed';
   const notes = [
     reasons.length ? `REJECTED: ${reasons.join('; ')}` : accepted,
     ...audit.issues.map((i) => `issue: ${i}`),

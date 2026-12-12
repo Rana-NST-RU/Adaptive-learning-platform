@@ -12,8 +12,8 @@ import { db, schema } from '../../db';
 import { searchKnowledge } from '../../rag/retrieve';
 import { withAgentRun } from '../runtime';
 import { runItemAuthor } from './author';
-import { verifyItem } from './verifier';
-import { levelFromLogit, shuffledOptions } from './rules';
+import { verifyItem, verifyShortAnswer } from './verifier';
+import { isShortAnswer, levelFromLogit, shortAnswersFor, shuffledOptions } from './rules';
 
 /** Don't keep growing a concept's bank beyond this without a targeted reason. */
 export const MAX_ACTIVE_PER_CONCEPT = 15;
@@ -39,7 +39,7 @@ export async function generateItems(req: GenerateRequest): Promise<GenerateResul
   if (!concept) throw new Error(`Concept ${req.conceptId} not found`);
 
   const existing = await db
-    .select({ stem: schema.items.stem })
+    .select({ stem: schema.items.stem, format: schema.items.format })
     .from(schema.items)
     .where(and(eq(schema.items.conceptId, concept.id), inArray(schema.items.status, ['active', 'flagged'])));
   if (existing.length >= MAX_ACTIVE_PER_CONCEPT && !req.targetMisconceptionId) {
@@ -48,13 +48,14 @@ export async function generateItems(req: GenerateRequest): Promise<GenerateResul
 
   const count = Math.min(5, req.count ?? 3);
   const targetLevel = levelFromLogit(req.idealDifficulty ?? 0);
+  const shortAnswerCount = shortAnswersFor(count, existing);
 
   const drafts = await withAgentRun(
     {
       agent: 'author',
       trigger: req.trigger,
       userId: req.userId,
-      input: { conceptId: concept.id, count, targetLevel, targetMisconceptionId: req.targetMisconceptionId ?? null },
+      input: { conceptId: concept.id, count, shortAnswerCount, targetLevel, targetMisconceptionId: req.targetMisconceptionId ?? null },
     },
     async (run) => {
       const out = await runItemAuthor(run, {
@@ -70,6 +71,7 @@ export async function generateItems(req: GenerateRequest): Promise<GenerateResul
         targetLevel,
         targetMisconceptionId: req.targetMisconceptionId,
         existingStems: existing.map((e) => e.stem),
+        shortAnswerCount,
       });
       return { output: out, summary: `Wrote ${out.length} new question${out.length === 1 ? '' : 's'} on ${concept.name}` };
     },
@@ -85,25 +87,51 @@ export async function generateItems(req: GenerateRequest): Promise<GenerateResul
           draft.citations.includes(s.id),
         )
       : [];
-    const verified = await withAgentRun(
-      { agent: 'verifier', trigger: req.trigger, userId: req.userId, input: { conceptId: concept.id, stem: draft.stem } },
-      async (run) => {
-        const v = await verifyItem(run, draft, concept, sources);
-        return {
-          output: v,
-          summary: v.decision.accept ? `Verified a new ${concept.name} question` : `Rejected a flawed ${concept.name} question`,
-        };
-      },
-    );
+    const verifierRun = { agent: 'verifier' as const, trigger: req.trigger, userId: req.userId, input: { conceptId: concept.id, stem: draft.stem } };
+    const summary = (ok: boolean) => (ok ? `Verified a new ${concept.name} question` : `Rejected a flawed ${concept.name} question`);
+    const common = {
+      conceptId: concept.id,
+      stem: draft.stem,
+      code: draft.code,
+      codeLanguage: draft.codeLanguage,
+      bloom: draft.bloom,
+      citations: draft.citations,
+      source: 'agent' as const,
+      createdBy: `agent:author`,
+    };
+
+    if (isShortAnswer(draft)) {
+      const verified = await withAgentRun(verifierRun, async (run) => {
+        const v = await verifyShortAnswer(run, draft, concept, sources);
+        return { output: v, summary: summary(v.decision.accept) };
+      });
+      const d = verified.draft;
+      await db.insert(schema.items).values({
+        ...common,
+        format: 'short_answer',
+        answer: d.answer,
+        acceptable: d.acceptable,
+        explanation: d.explanation,
+        hints: d.hints,
+        authoredLevel: verified.decision.level,
+        difficulty: authoredDifficultyToLogit(verified.decision.level),
+        status: verified.decision.accept ? 'active' : 'rejected',
+        verifierNotes: verified.decision.notes,
+      });
+      if (verified.decision.accept) accepted++;
+      continue;
+    }
+
+    const verified = await withAgentRun(verifierRun, async (run) => {
+      const v = await verifyItem(run, draft, concept, sources);
+      return { output: v, summary: summary(v.decision.accept) };
+    });
     const d = verified.draft;
     const options = shuffledOptions(d.options, d.stem);
     const answerIndex = options.findIndex((o) => o.correct);
     await db.insert(schema.items).values({
-      conceptId: concept.id,
+      ...common,
       format: d.options.length === 2 ? 'true_false' : d.code ? 'code_output' : 'mcq',
-      stem: d.stem,
-      code: d.code,
-      codeLanguage: d.codeLanguage,
       options: options.map((o, i) => ({
         id: letters[i]!,
         text: o.text,
@@ -115,12 +143,8 @@ export async function generateItems(req: GenerateRequest): Promise<GenerateResul
       hints: d.hints,
       authoredLevel: verified.decision.level,
       difficulty: authoredDifficultyToLogit(verified.decision.level),
-      bloom: d.bloom,
-      citations: d.citations,
-      source: 'agent',
       status: verified.decision.accept ? 'active' : 'rejected',
       verifierNotes: verified.decision.notes,
-      createdBy: `agent:author`,
     });
     if (verified.decision.accept) accepted++;
   }
