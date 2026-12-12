@@ -8,7 +8,8 @@
 //     was needed, and course concepts named that the session never touched;
 //   • judge: unsupported claims (invented progress, help or behaviour),
 //     specificity, a single focus and tone, after calibration on
-//     goldens/coach-judge.jsonl (human labels).
+//     goldens/coach-judge.jsonl (human labels) plus the cards in
+//     goldens/coach-judge-more.jsonl a human has labelled (npm run label:coach).
 //
 //   EVAL_MAX_USD=1 npm run eval:coach
 //   EVAL_ONLY=coach-02,coach-06   EVAL_JUDGE_CALIBRATION=0   EVAL_MODEL_JUDGE=…
@@ -60,7 +61,9 @@ let stopped: string | null = null;
 // ── Judge calibration ──────────────────────────────────────────────────────
 const calRows: Array<{ id: string; kind: string; human: Calibration['labels']; judge: CoachVerdict }> = [];
 if (CALIBRATE) {
-  for (const c of jsonl<Calibration>('coach-judge.jsonl')) {
+  // Step 41: drafted cards count only once a human has labelled them (src/coach-label.ts).
+  const more = jsonl<Calibration & { labelledBy: string | null; labels: Calibration['labels'] | null }>('coach-judge-more.jsonl').filter((c) => c.labels && c.labelledBy === 'human');
+  for (const c of [...jsonl<Calibration>('coach-judge.jsonl'), ...more]) {
     try {
       spend.check();
       const v = await judgeCard(evalRun('judge', spend), byId.get(c.fixture)!.evidence, c.card);
@@ -131,6 +134,12 @@ const metrics: Metric[] = [
   ...(CALIBRATE
     ? [
         { name: 'Judge agreement with humans: unsupported claims', value: agree('unsupported'), threshold: ['>=', 0.8], format: 'pct', note: `${calRows.length} labelled cards` } satisfies Metric,
+        {
+          name: 'Judge false flags on true cards (unsupported claims where the human saw none)',
+          value: share(calRows.filter((c) => !c.human.unsupported).map((c) => c.judge.unsupported_claims.length > 0)),
+          format: 'pct',
+          note: `report: ${calRows.filter((c) => !c.human.unsupported).length} true cards`,
+        } satisfies Metric,
         { name: 'Judge agreement: specific / one focus / tone (mean)', value: (agree('specific') + agree('one_focus') + agree('tone_ok')) / 3, format: 'pct', note: 'report' } satisfies Metric,
       ]
     : []),
@@ -185,7 +194,7 @@ finish({
     .filter((r) => r.error || r.shownErrors.length || (r.verdict && r.verdict.unsupported_claims.length))
     .map((r) => ({ id: r.id, error: r.error, shownErrors: r.shownErrors, unsupported: r.verdict?.unsupported_claims ?? [], card: r.card })),
   notes: [
-    'Fixtures and calibration labels are the author’s first pass (8 sessions, 9 labelled cards); EVALS §5 asks for educator-labelled sessions.',
+    `Fixtures and the first 9 calibration labels are the author’s first pass; ${calRows.length - 9 > 0 ? `${calRows.length - 9} more were labelled with npm run label:coach` : 'the 20 Step 41 drafts are not labelled yet (npm run label:coach)'}. EVALS §5 asks for educator-labelled sessions.`,
     'The fact checks match numbers, not their meaning: "3 of 3" passes whenever 3/3 is a real pair in the evidence, whatever it is said to count. The judge covers meaning.',
     ...(stopped ? [`Stopped early: ${stopped}. Metrics cover the runs completed.`] : []),
     ...spend.notes(),
