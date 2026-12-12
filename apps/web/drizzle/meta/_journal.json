@@ -64,6 +64,13 @@
       "when": 1797113958814,
       "tag": "0008_code_exercises",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797119214796,
+      "tag": "0009_role_changes",
+      "breakpoints": true
     }
   ]
 }

@@ -67,6 +67,20 @@ export const users = pgTable('users', {
   createdAt: createdAt(),
 });
 
+/**
+ * Every role change (Step 49), from the admin page (changedBy is the admin) or
+ * the CLI that makes the first admin (changedBy null, via 'cli').
+ */
+export const roleChanges = pgTable('role_changes', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  fromRole: text('from_role', { enum: ['learner', 'teacher', 'admin'] }).notNull(),
+  toRole: text('to_role', { enum: ['learner', 'teacher', 'admin'] }).notNull(),
+  changedBy: uuid('changed_by').references(() => users.id, { onDelete: 'set null' }),
+  via: text('via', { enum: ['portal', 'cli'] }).notNull(),
+  createdAt: createdAt(),
+});
+
 export interface LearnerMemoryNote {
   at: string;
   source: 'coach' | 'tutor' | 'diagnostician' | 'learner';
