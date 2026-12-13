@@ -4,6 +4,7 @@ import 'server-only';
 import { and, eq, gte } from 'drizzle-orm';
 import { isDue } from '@alp/engine';
 import { db, schema } from '../db';
+import { visibleCourses } from '../learner/visibility';
 import { localTime, safeTimeZone } from '../reminders/plan';
 import { dailyProgress, minutesByDay, streak, suggestGoal, type DailyProgress, type GoalSuggestion, type Streak } from './plan';
 
@@ -34,7 +35,7 @@ export async function habitOverview(userId: string, now: Date = new Date()): Pro
       .select({ memory: schema.conceptStates.memory, courseId: schema.courses.id, title: schema.courses.title })
       .from(schema.conceptStates)
       .innerJoin(schema.concepts, eq(schema.concepts.id, schema.conceptStates.conceptId))
-      .innerJoin(schema.courses, and(eq(schema.courses.id, schema.concepts.courseId), eq(schema.courses.status, 'ready')))
+      .innerJoin(schema.courses, and(eq(schema.courses.id, schema.concepts.courseId), visibleCourses(userId)))
       .innerJoin(schema.enrollments, and(eq(schema.enrollments.userId, schema.conceptStates.userId), eq(schema.enrollments.courseId, schema.concepts.courseId)))
       .where(eq(schema.conceptStates.userId, userId)),
   ]);

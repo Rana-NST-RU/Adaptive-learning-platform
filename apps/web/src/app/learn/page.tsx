@@ -10,13 +10,14 @@ import { reminderSettings } from '@/server/reminders/send';
 import { ReflectionCard } from '@/components/ReflectionCard';
 import { GoalCard } from '@/components/GoalCard';
 import { habitOverview } from '@/server/habits/service';
+import { visibleCourses } from '@/server/learner/visibility';
 
 export default async function LearnPage({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
   const user = await requireActivePage();
   const enrolled = await db
     .select({ id: schema.courses.id, title: schema.courses.title })
     .from(schema.enrollments)
-    .innerJoin(schema.courses, and(eq(schema.courses.id, schema.enrollments.courseId), eq(schema.courses.status, 'ready')))
+    .innerJoin(schema.courses, and(eq(schema.courses.id, schema.enrollments.courseId), visibleCourses(user.id)))
     .where(eq(schema.enrollments.userId, user.id))
     .orderBy(desc(schema.enrollments.createdAt));
   if (enrolled.length === 0) redirect('/onboarding');

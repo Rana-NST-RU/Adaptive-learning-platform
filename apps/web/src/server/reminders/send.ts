@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { and, eq, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { isDue } from '@alp/engine';
 import { db, schema } from '../db';
+import { visibleCourses } from '../learner/visibility';
 import { reminderEmail } from './email';
 import { sendMail } from './mail';
 import { planReminder, REMINDERS, wasIgnored, type ReminderDecision } from './plan';
@@ -45,7 +46,7 @@ export async function sendDueReminders(now: Date = new Date()): Promise<Reminder
       .select({ memory: schema.conceptStates.memory, lastSeenAt: schema.conceptStates.lastSeenAt, concept: schema.concepts.name, course: schema.courses.title })
       .from(schema.conceptStates)
       .innerJoin(schema.concepts, eq(schema.concepts.id, schema.conceptStates.conceptId))
-      .innerJoin(schema.courses, eq(schema.courses.id, schema.concepts.courseId))
+      .innerJoin(schema.courses, and(eq(schema.courses.id, schema.concepts.courseId), visibleCourses(p.userId)))
       .innerJoin(schema.enrollments, and(eq(schema.enrollments.userId, schema.conceptStates.userId), eq(schema.enrollments.courseId, schema.concepts.courseId)))
       .where(eq(schema.conceptStates.userId, p.userId));
     const due = states.filter((s) => isDue(s.memory, now)).sort((a, b) => new Date(a.memory!.due).getTime() - new Date(b.memory!.due).getTime());

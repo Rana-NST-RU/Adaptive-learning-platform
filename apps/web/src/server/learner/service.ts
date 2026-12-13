@@ -199,7 +199,9 @@ export async function startSession(userId: string, courseId: string): Promise<St
   const enrolled = await db.query.enrollments.findFirst({
     where: and(eq(schema.enrollments.userId, userId), eq(schema.enrollments.courseId, courseId)),
   });
-  if (!enrolled) throw new HttpError(403, 'Not enrolled in this course');
+  // Enrolled and still allowed: leaving a class closes a teacher's course, but keeps the progress (Step 54).
+  const open = enrolled && (await db.query.courses.findFirst({ where: and(eq(schema.courses.id, courseId), visibleCourses(userId)), columns: { id: true } }));
+  if (!open) throw new HttpError(403, 'Not enrolled in this course');
 
   // Close any session left open.
   await db
