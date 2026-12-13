@@ -12,6 +12,8 @@ async function register(page: Page, name: string): Promise<string> {
   await page.getByLabel('Name').fill(name);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel('Birth month').selectOption({ label: 'March' });
+  await page.getByLabel('Birth year').fill('1990');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL(/\/onboarding$/);
   return email;

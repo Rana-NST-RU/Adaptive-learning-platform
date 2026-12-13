@@ -67,7 +67,7 @@ const stoppedBy = (page: Promise<unknown>) =>
 const adminPage = () => stoppedBy(AdminPage({ searchParams: Promise.resolve({}) }));
 const teachPage = () => stoppedBy(TeachPage());
 
-let learner: { id: string }, teacherA: { id: string }, teacherB: { id: string }, admin: { id: string };
+let learner: { id: string; email: string }, teacherA: { id: string; email: string }, teacherB: { id: string; email: string }, admin: { id: string; email: string };
 let courseA: { id: string }, courseB: { id: string };
 
 beforeAll(async () => {
@@ -116,8 +116,8 @@ describe('a teacher', () => {
 describe('an admin', () => {
   it('sees every user and every course', async () => {
     await signIn(admin.id);
-    const users = await ids(await get());
-    for (const u of [learner, teacherA, teacherB, admin]) expect(users).toContain(u.id);
+    // The list pages at 50, and the shared test database has more users than that: search for each.
+    for (const u of [learner, teacherA, teacherB, admin]) expect(await ids(await get(`http://app.test/api/admin/users?q=${encodeURIComponent(u.email)}`))).toEqual([u.id]);
     const courses = await ids(await teachCourses());
     expect(courses).toEqual(expect.arrayContaining([courseA.id, courseB.id]));
     expect(await adminPage()).toBe('rendered');
@@ -154,7 +154,7 @@ describe('an admin', () => {
     expect((await put(admin.id, 'learner')).status).toBe(403);
     expect((await put(randomUUID(), 'teacher')).status).toBe(404);
     expect((await put('not-a-uuid', 'teacher')).status).toBe(400);
-    await expect(setRole(learner.id, 'admin', { via: 'portal', actor: { id: admin.id, email: '', name: '', role: 'admin' } })).rejects.toThrow(/command line/);
+    await expect(setRole(learner.id, 'admin', { via: 'portal', actor: { id: admin.id, email: '', name: '', role: 'admin', birthYear: null, birthMonth: null, consent: 'ok' } })).rejects.toThrow(/command line/);
     const roles = await db.select({ id: schema.users.id, role: schema.users.role }).from(schema.users);
     expect(roles.find((r) => r.id === otherAdmin.id)!.role).toBe('admin');
     expect(roles.find((r) => r.id === learner.id)!.role).toBe('learner');
