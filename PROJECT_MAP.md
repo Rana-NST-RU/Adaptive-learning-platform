@@ -70,7 +70,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 | `curriculum/` | Step 54: `service.ts` (owner or admin; cycle-checked prerequisites, order respects prerequisites, split, material links, publish, Author re-run against the teacher's budget; audited in `course_edits`) |
 | `review/` | Step 53: `reasons.ts` (why a question is queued, pure), `service.ts` (queue, approve, retire, edit, write; owner-scoped, admin all; audited in `item_reviews`) |
 | `cohorts/` | Step 51: `codes.ts` (join codes, pure), `service.ts` (open, join, confirm with school consent, remove, close, leave; `cohortForTeacher` scope); Step 52: `progress.ts` (`classProgress`, `learnerProgress`; read-only, course-scoped); Step 55: `actions.ts` (focus goals, `teacherFocusFor`, reset placement, teacher notes; `teacher_actions` audit) |
-| `admin/console.ts` | Admin console data (Step 56): `courseBuilds`, `runLog` (metadata only), `runHealth`, `runTrace` (audited), `usage`, `jobQueue`, `requeueJob`, `flagsView`, `setFlag`, `adminLog`, `evalReports` |
+| `admin/console.ts` | Admin console data (Step 56): `courseBuilds`, `runLog` (metadata only), `runHealth`, `runTrace` (audited), `usage`, `jobQueue`, `requeueJob`, `flagsView`, `setFlag`, `adminLog`, `evalReports`, `reviewPrecision` (EVALS §8) |
 | `flags.ts` | Runtime feature flags (Step 56): `currentFlags` (5 s cache), `agentFlags`, `FLAG_OPTIONS` |
 | `agents/prices.ts` | Model prices, `estimateUsd`, `providerOfModel` (shared with the evals' spend caps) |
 | `admin/roles.ts`, `portal/scope.ts` | Portal data (Step 49): `listUsers`, `setRole` (portal limits, `role_changes` audit); `portalCourses` (a teacher's own, or all for an admin). Imported only by portal routes and pages |
@@ -140,6 +140,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 - `docs/EVALS.md`: measurement and all results.
 - `docs/RESEARCH.md`: options and sources.
 - `docs/SECURITY.md`: the code sandbox's security review (Step 47).
+- `docs/TEACHER_GUIDE.md`: a short guide for teachers (Phase I).
 - `TASKS.md`: roadmap.
 - `CONVENTIONS.md`: rules.
 - `HANDOFF.md` (git-ignored): current state.

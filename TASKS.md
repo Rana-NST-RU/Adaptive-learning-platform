@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase I wrap-up** (the "Throughout" items: a short teacher guide, EVALS review-queue precision; then Phase J, starting with accounts; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, accounts** (email verification, password reset, session expiry and revocation, auth rate limits; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -189,7 +189,7 @@ Full details are in `Ranajeet.md`.
     - RAG ties depended on storage order, so they now break deterministically.
   - *Open:* the tutor suite on probability (`EVAL_COURSE=probability npm run eval:tutor`), which needs a day's Groq quota.
 
-### Phase I: teacher/admin portal ⬜ (v1 had one; re-add now that the learner loop is solid)
+### Phase I: teacher/admin portal ✅ (v1 had one; re-add now that the learner loop is solid)
 Groundwork that already exists:
 - `users.role` is `learner | teacher | admin` (default `learner`), enforced since Step 49;
 - `items.source` and the concept source can be `teacher`;
@@ -363,11 +363,19 @@ Groundwork that already exists:
     - costs are list-price estimates (cached input at the full rate);
     - flags are cached for 5 seconds per server process;
     - "skipped" runs from switched-off agents count in the run health table.
-- [ ] Throughout:
+- [x] Throughout:
   - integration tests for every portal route (fake Claude, throwaway database);
   - e2e browser tests for the teacher flows (create cohort → learner joins → dashboard shows progress → review an item);
   - a short teacher guide in the docs;
   - update ARCHITECTURE (roles, portal data flows) and EVALS (review-queue precision: share of flagged items a teacher actually changes).
+  - *Done:*
+    - `access.test.ts` now fails if any portal route handler isn't imported by an integration test (all 28 are);
+    - `curriculum.e2e.ts` ends with the teacher approving an Author question from their review queue (`classes.e2e.ts` already covers create → join → progress);
+    - `docs/TEACHER_GUIDE.md`;
+    - ARCHITECTURE §4.10 portal data-flow table;
+    - EVALS §8 review-queue precision, computed live by `reviewPrecision` on `/admin/evals` (first decision per Author or seed question over 90 days; integration test, mutation-checked).
+    - The new test caught a `Date` passed into a raw SQL template (`db.execute`), which the driver rejects; it now passes an ISO string.
+  - *Open:* no precision target until real teachers use the queue.
 
 ### Phase J: production readiness ⬜
 - [ ] **Accounts:** email verification, password reset, session expiry and revocation, rate limiting on auth routes; optionally Google or school SSO.

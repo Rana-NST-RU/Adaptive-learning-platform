@@ -605,8 +605,11 @@ Asking for a quote rather than a yes/no fixed both errors: the model no longer f
 | Affect transitions (frustrated → flow within N items) | is recovery mode working |
 | Session completion, D1/D7/D30 return | engagement |
 | Item flag rate, retired-item rate | content quality in the wild |
+| Review-queue precision: share of queued questions a reviewer changes (edits or retires) rather than approves as is | is the review queue (Step 53) sending teachers real problems or wasting their time |
 | Calibration (Brier) trend per learner | metacognition improving |
 | Cost per learner-hour; p95 next-question latency (no-LLM path < 300 ms) | sustainability and UX |
+
+**Review-queue precision** (Phase I, live on `/admin/evals`, from `reviewPrecision` in `server/admin/console.ts`): over the last 90 days, it takes the first review decision on each Author or seed question (approve, edit or retire, from the `item_reviews` audit; teachers' own questions are left out). Precision is the share that was edited or retired. A low value means the queue's reasons (unreviewed, Verifier doubts, difficulty drift, unpicked distractors) flag questions that were fine, so the thresholds in `review/reasons.ts` should tighten. A value near 100% with a long queue means problems wait for review. "Save and approve" counts as an edit. There's no target yet, because no real teachers have used it.
 
 An **A/B harness** lets policy variants (ZPD target, hint policy, Director on/off) be assigned per learner behind flags, with outcomes logged per variant.
 

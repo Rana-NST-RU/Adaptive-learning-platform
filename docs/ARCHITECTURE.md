@@ -346,6 +346,17 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
   - The admin page (`/admin`) only moves people between learner and teacher. It can't change an admin or the admin's own role, so nobody can lock out the last admin from a browser.
   - Every change, from the page or the shell, is written to `role_changes` (from, to, who, via) in the same transaction.
 
+**Portal data flows (Steps 49–56).** Who reads and writes what, and where it is recorded:
+
+| Actor | Reads | Writes | Audit |
+|---|---|---|---|
+| Teacher, own classes (`cohortForTeacher`) | class progress and one learner's drill-down for the class's course (`peekStates`, read-only; no chats, memory, email or birth date) | confirm or remove members (school consent), close the class; focus goals, placement restart, notes into learner memory (write-only) | `consents`, `teacher_actions` |
+| Teacher, own courses (`curriculum`, `review`) | the course map, material, questions and the review queue | concept edits, publishing, Author re-runs (teacher's budget); approve, edit, retire and write questions (the Author's checks apply) | `course_edits`, `item_reviews` |
+| Admin | everything a teacher sees, in all courses and classes; the agent-run log (metadata); usage; job queue; flags; eval reports | roles (learner and teacher only), job re-queue, flags | `role_changes`, `admin_actions` (including every trace opened) |
+| Learner | their own data ("Your data"), the teacher's focus card, teacher notes | joining and leaving classes, deleting memory notes and the account | `consents`, `cohort_members` |
+
+A teacher's or admin's writes reach the agents only through checked paths: focus goals go through the Director's plan rules (§4.16), notes are fenced as data, and questions pass the Author's validators.
+
 ### 4.11 Privacy, consent and retention (Step 50)
 
 - **Age:** sign-up asks for the birth month and year only. The age rule (`server/privacy/age.ts`, pure) takes the youngest age those allow.
