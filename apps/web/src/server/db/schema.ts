@@ -151,8 +151,24 @@ export const courses = pgTable('courses', {
   status: text('status', { enum: ['building', 'ready', 'failed'] }).notNull().default('ready'),
   /** Learning step (logits per correct answer), calibrated online from this course's learners (engine/elo.ts). */
   learningStep: real('learning_step').notNull().default(0.07),
+  /** A teacher's own course can be used for classes once published (Step 54); null while it's a draft. */
+  publishedAt: timestamp('published_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
+
+/** Every change a teacher or admin makes to a course's curriculum (Step 54). */
+export const courseEdits = pgTable(
+  'course_edits',
+  {
+    id: id(),
+    courseId: uuid('course_id').notNull().references(() => courses.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action', { enum: ['rename', 'reorder', 'split', 'add_edge', 'remove_edge', 'link_material', 'publish', 'rerun_author'] }).notNull(),
+    detail: jsonb('detail').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('course_edits_course').on(t.courseId, t.createdAt)],
+);
 
 export interface Misconception {
   id: string;
