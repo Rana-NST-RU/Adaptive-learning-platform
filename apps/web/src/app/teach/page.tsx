@@ -61,7 +61,12 @@ export default async function TeachPage() {
           </ul>
         )}
       </section>
-      <p className="muted text-sm">Your learners’ progress is coming next.</p>
+      <p className="text-sm">
+        <Link href="/teach/review" className="underline">
+          Question review
+        </Link>{' '}
+        <span className="muted">: check the Author’s questions, fix or retire weak ones, and write your own.</span>
+      </p>
     </main>
   );
 }
