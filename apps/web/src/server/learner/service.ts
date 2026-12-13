@@ -707,6 +707,9 @@ export function conceptViewsOf(
 }
 
 export async function learnerOverview(userId: string, courseId: string) {
+  // Phase J review: only a course this learner may see (it reads the concept map and mix-ups).
+  if (!(await db.query.courses.findFirst({ where: and(eq(schema.courses.id, courseId), visibleCourses(userId)), columns: { id: true } })))
+    throw new HttpError(404, 'Course not available');
   const { concepts, nodes } = await loadGraph(courseId);
   const states = await loadStates(userId, nodes.map((n) => n.id));
   const signals = await recentSignals(userId);

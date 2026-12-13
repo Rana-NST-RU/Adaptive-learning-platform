@@ -28,6 +28,8 @@ export const LIMITS = {
   resetEmail: { bucket: 'reset_email', max: 3, windowMs: 60 * MIN },
   resetIp: { bucket: 'reset_ip', max: 30, windowMs: 60 * MIN },
   verifyUser: { bucket: 'verify_user', max: 3, windowMs: 60 * MIN },
+  /** Wrong class codes per account: codes are 40 bits, so this keeps guessing hopeless. */
+  joinFail: { bucket: 'join_fail', max: 10, windowMs: 60 * MIN },
 } satisfies Record<string, Limit>;
 
 export async function attempts(limit: Limit, key: string, now = new Date()): Promise<number> {
