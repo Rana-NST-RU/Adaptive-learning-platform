@@ -5,6 +5,8 @@ import { requireRolePage } from '@/server/access';
 import { HttpError } from '@/server/auth';
 import { cohortDetail } from '@/server/cohorts/service';
 import { classProgress } from '@/server/cohorts/progress';
+import { cohortGoals } from '@/server/cohorts/actions';
+import { ClearFocusButton, FocusForm } from '@/components/TeacherActions';
 import { ProgressGrid } from '@/components/ClassProgress';
 import { Inline } from '@/lib/md';
 import { CloseCohortButton, MemberActions } from '@/components/CohortActions';
@@ -19,7 +21,7 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
     if (e instanceof HttpError && e.status === 404) notFound();
     throw e;
   });
-  const progress = await classProgress(user, cohort.id);
+  const [progress, goals] = await Promise.all([classProgress(user, cohort.id), cohortGoals(user, cohort.id)]);
   const needsLook = progress.learners.filter((l) => l.stuck.length);
   const waiting = cohort.members.filter((m) => m.status === 'pending');
   const members = cohort.members.filter((m) => m.status === 'active');
@@ -61,6 +63,29 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {!cohort.closedAt && (
+        <section className="card space-y-3 p-5">
+          <h2 className="text-lg font-semibold">Focus</h2>
+          {goals.length === 0 ? (
+            <p className="muted text-sm">No focus set: the learner model chooses what each learner practises.</p>
+          ) : (
+            <ul className="space-y-1 text-sm" data-testid="focus-list">
+              {goals.map((g) => (
+                <li key={g.id} className="flex items-center justify-between gap-2">
+                  <span>
+                    {g.learner ?? 'Whole class'}: {g.concepts.join(', ')}
+                    {g.deadline ? ` · by ${g.deadline}` : ''}
+                  </span>
+                  <ClearFocusButton cohortId={cohort.id} goalId={g.id} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <FocusForm cohortId={cohort.id} userId={null} concepts={progress.concepts} />
+          <p className="muted text-sm">Learners see the focus on their dashboard, and their session plans keep to it (or to what it needs first).</p>
         </section>
       )}
 

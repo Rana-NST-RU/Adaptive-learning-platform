@@ -10,6 +10,7 @@ import { reminderSettings } from '@/server/reminders/send';
 import { ReflectionCard } from '@/components/ReflectionCard';
 import { GoalCard } from '@/components/GoalCard';
 import { habitOverview } from '@/server/habits/service';
+import { teacherFocusFor } from '@/server/cohorts/actions';
 import { visibleCourses } from '@/server/learner/visibility';
 
 export default async function LearnPage({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
@@ -24,12 +25,14 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
   const wanted = (await searchParams).course;
   const courseId = enrolled.find((c) => c.id === wanted)?.id ?? enrolled[0]!.id;
   const course = (await db.query.courses.findFirst({ where: eq(schema.courses.id, courseId) }))!;
-  const [o, reflection, reminders, habits] = await Promise.all([
+  const [o, reflection, reminders, habits, focus] = await Promise.all([
     learnerOverview(user.id, course.id),
     latestReflection(user.id, course.id),
     reminderSettings(user.id),
     habitOverview(user.id),
+    teacherFocusFor(user.id, course.id),
   ]);
+  const focusNames = focus ? o.concepts.filter((c) => focus.conceptIds.includes(c.id)) : [];
 
   const cal = o.calibration;
   const calText =
@@ -83,6 +86,17 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
       </section>
 
       <GoalCard h={habits} courseId={course.id} />
+
+      {focusNames.length > 0 && (
+        <section className="card p-5" data-testid="teacher-focus">
+          <h2 className="mb-1 font-semibold">Your teacher’s focus</h2>
+          <p className="text-sm">
+            {focusNames.map((c) => `${c.name}${c.status === 'mastered' ? ' ✓' : ''}`).join(', ')}
+            {focus?.deadline ? ` · by ${new Date(`${focus.deadline}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : ''}
+          </p>
+          <p className="muted text-sm">Your sessions keep to these, or to what they need first.</p>
+        </section>
+      )}
 
       {reflection && (
         <section className="card p-5">

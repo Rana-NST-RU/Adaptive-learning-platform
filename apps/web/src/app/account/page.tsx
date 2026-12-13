@@ -33,7 +33,10 @@ export default async function AccountPage() {
               <li key={n.at} className="flex items-start justify-between gap-3" data-testid="memory-note">
                 <span>
                   {n.note}
-                  <span className="muted block text-xs">{new Date(n.at).toLocaleDateString('en-GB')}</span>
+                  <span className="muted block text-xs">
+                    {n.source === 'teacher' ? 'From your teacher · ' : ''}
+                    {new Date(n.at).toLocaleDateString('en-GB')}
+                  </span>
                 </span>
                 <DeleteNoteButton at={n.at} />
               </li>
