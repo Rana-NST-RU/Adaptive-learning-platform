@@ -4,10 +4,13 @@ import { z } from 'zod';
 import { requireRolePage } from '@/server/access';
 import { HttpError } from '@/server/auth';
 import { cohortDetail } from '@/server/cohorts/service';
+import { classProgress } from '@/server/cohorts/progress';
+import { ProgressGrid } from '@/components/ClassProgress';
+import { Inline } from '@/lib/md';
 import { CloseCohortButton, MemberActions } from '@/components/CohortActions';
 
 // One class for its teacher (Step 51): the join code, learners waiting to be
-// confirmed, and the members. Progress per learner comes in Step 52.
+// confirmed, the members, and their progress on the class's course (Step 52).
 export default async function ClassPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireRolePage('teacher');
   const id = z.uuid().safeParse((await params).id);
@@ -16,6 +19,8 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
     if (e instanceof HttpError && e.status === 404) notFound();
     throw e;
   });
+  const progress = await classProgress(user, cohort.id);
+  const needsLook = progress.learners.filter((l) => l.stuck.length);
   const waiting = cohort.members.filter((m) => m.status === 'pending');
   const members = cohort.members.filter((m) => m.status === 'active');
 
@@ -59,6 +64,77 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
         </section>
       )}
 
+      {progress.learners.length > 0 && (
+        <>
+          <section className="card space-y-3 p-5">
+            <h2 className="text-lg font-semibold">Needs a look</h2>
+            {needsLook.length === 0 ? (
+              <p className="muted text-sm">Nobody looks stuck right now.</p>
+            ) : (
+              <ul className="space-y-1 text-sm" data-testid="needs-look">
+                {needsLook.map((l) => (
+                  <li key={l.userId}>
+                    <Link href={`/teach/classes/${cohort.id}/learners/${l.userId}`} className="underline">
+                      {l.name}
+                    </Link>
+                    : {l.stuck.join('; ')}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section className="card space-y-3 p-5">
+            <h2 className="text-lg font-semibold">Mastery by concept</h2>
+            <ProgressGrid cohortId={cohort.id} concepts={progress.concepts} learners={progress.learners} />
+          </section>
+          <section className="card space-y-3 p-5">
+            <h2 className="text-lg font-semibold">Common mix-ups</h2>
+            {progress.misconceptions.length === 0 ? (
+              <p className="muted text-sm">None seen yet.</p>
+            ) : (
+              <ul className="space-y-1 text-sm">
+                {progress.misconceptions.map((m) => (
+                  <li key={`${m.concept}:${m.description}`}>
+                    <strong>{m.learners}</strong> {m.learners === 1 ? 'learner' : 'learners'} · {m.concept}: <Inline text={m.description} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section className="card overflow-x-auto p-5">
+            <h2 className="mb-3 text-lg font-semibold">Activity</h2>
+            <table className="w-full text-left text-sm">
+              <thead className="muted">
+                <tr>
+                  <th className="p-2">Learner</th>
+                  <th className="p-2">Mastered</th>
+                  <th className="p-2">Placement</th>
+                  <th className="p-2">Last practised</th>
+                  <th className="p-2">Last 7 days</th>
+                  <th className="p-2">Streak</th>
+                </tr>
+              </thead>
+              <tbody>
+                {progress.learners.map((l) => (
+                  <tr key={l.userId} style={{ borderTop: '1px solid var(--line)' }}>
+                    <td className="p-2">{l.name}</td>
+                    <td className="p-2">
+                      {l.mastered} of {progress.concepts.length}
+                    </td>
+                    <td className="p-2">{l.placement === 'done' ? 'placed' : l.placement === 'none' ? 'not started' : l.placement}</td>
+                    <td className="p-2">
+                      {l.lastPractised ? new Date(l.lastPractised).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'never'}
+                    </td>
+                    <td className="p-2">{l.minutesLast7Days} min</td>
+                    <td className="p-2">{l.streak} days</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
+
       <section className="card space-y-3 p-5">
         <h2 className="text-lg font-semibold">Learners ({members.length})</h2>
         {members.length === 0 ? (
@@ -67,7 +143,9 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
           <ul className="space-y-2">
             {members.map((m) => (
               <li key={m.userId} className="flex items-center justify-between">
-                <span>{m.name}</span>
+                <Link href={`/teach/classes/${cohort.id}/learners/${m.userId}`} className="underline">
+                  {m.name}
+                </Link>
                 {!cohort.closedAt && <MemberActions cohortId={cohort.id} userId={m.userId} name={m.name} status="active" />}
               </li>
             ))}
