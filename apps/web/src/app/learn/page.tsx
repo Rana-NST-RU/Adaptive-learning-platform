@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { and, desc, eq } from 'drizzle-orm';
 import { hasRole, requireActivePage } from '@/server/access';
 import { ResendVerification } from '@/components/AccountForms';
+import { aiAllowance } from '@/server/agents/runtime';
 import { db, schema } from '@/server/db';
 import { latestReflection, learnerOverview } from '@/server/learner/service';
 import { KnowledgeMap } from '@/components/KnowledgeMap';
@@ -16,6 +17,7 @@ import { visibleCourses } from '@/server/learner/visibility';
 
 export default async function LearnPage({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
   const user = await requireActivePage();
+  const allowance = await aiAllowance(user.id);
   const enrolled = await db
     .select({ id: schema.courses.id, title: schema.courses.title })
     .from(schema.enrollments)
@@ -62,6 +64,14 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
           <SignOutButton />
         </div>
       </header>
+
+      {allowance.exhausted && (
+        <section className="card p-4 text-sm" data-testid="ai-limit" role="status">
+          {allowance.exhausted === 'user'
+            ? 'You’ve used today’s AI help. Practice, hints and worked explanations carry on as usual; the tutor and newly written questions are back tomorrow.'
+            : 'The AI assistants have reached today’s limit for everyone. Practice, hints and worked explanations carry on as usual; the tutor is back tomorrow.'}
+        </section>
+      )}
 
       {!user.emailVerified && (
         <section className="card flex flex-wrap items-center justify-between gap-3 p-4 text-sm" data-testid="verify-banner">
