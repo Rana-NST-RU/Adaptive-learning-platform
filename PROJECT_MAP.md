@@ -83,7 +83,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod; `handler
 | `learner/memory-prompt.ts` | `memoryLines`: memory as prompt lines for the Tutor, Coach and Director; teacher notes fenced as data |
 | `learner/visibility.ts` | Which courses a learner may see (seed, their own agent-built ones, and their open classes' courses; used by `enroll`, `startSession`, the dashboard, insights, habits and reminders) |
 | `conductor/index.ts` | Non-LLM orchestrator: events → deduplicated jobs → agent handlers |
-| `agents/runtime.ts` | `withAgentRun`: tracing, budgets (per user and, Step 56, server-wide), the admin flag gate; `agentsOn()` (flag-aware check used by pages and routes) |
+| `agents/runtime.ts` | `withAgentRun`: tracing, budgets (per user, capped at a share of the server-wide one, and server-wide), the admin flag gate; `agentsOn()` (flag-aware check used by pages and routes); `aiAllowance()` (Phase J cost limits) |
 | `agents/llm.ts` | `structured()` calls, agent resolution |
 | `agents/providers/` | Provider registry: Groq (preferred) and Anthropic |
 | `agents/register.ts` | Wires agents into the Conductor's job queue; registers nothing without an LLM key |
@@ -110,7 +110,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
-- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget); `accounts.test.ts` (sessions, verification, reset, rate limits); `security.test.ts` (Phase J review: course scoping, join-code limit, upload cap, cross-site refusal, private links).
+- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget); `accounts.test.ts` (sessions, verification, reset, rate limits); `security.test.ts` (Phase J review: course scoping, join-code limit, upload cap, cross-site refusal, private links); `cost-limits.test.ts` (budget share, build and tutor limits).
 - Browser (end to end): `apps/web/test/e2e/` (`*.e2e.ts`, `npm run test:e2e`); `run.ts` makes the throwaway database and blanks model keys; config in `apps/web/playwright.config.ts`.
   - Each run gets a throwaway database (`test/throwaway-db.ts`, `global-setup.ts`).
   - Agents run against a fake Claude over HTTP (`fake-claude.ts`, `agent-harness.ts`).

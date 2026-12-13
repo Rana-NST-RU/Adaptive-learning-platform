@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, per-user cost limits** (rate limits on tutor messages and course builds, a friendly in-app message at the limit; per-user and global token budgets already exist; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, engine versioning** (stamp stored learner states and placement beliefs with the engine and parameter version; deterministic recompute or migration when constants change; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -409,11 +409,19 @@ Groundwork that already exists:
     - unit `csrf.test.ts` (guard and route scan);
     - integration `security.test.ts` (9). Removing any of the 7 fixes fails a test. The first SSRF fix missed literal IPs (Node skips the lookup for them), and the tests caught it.
   - *Open:* security headers (CSP), the unsubscribe-on-GET trade-off, and wider per-route rate limits.
-- [ ] **Per-user cost limits:**
+- [x] **Per-user cost limits:**
   - a per-user daily token budget alongside the global `ALP_DAILY_TOKEN_BUDGET`;
   - a rate limit on tutor messages and course builds;
   - a friendly in-app message when the limit is reached;
   - one heavy user must not use up the budget for everyone.
+  - *Done:*
+    - the per-user budget is capped at `ALP_USER_BUDGET_SHARE` (default 0.25) of `ALP_GLOBAL_DAILY_TOKEN_BUDGET`;
+    - `aiAllowance()`;
+    - course builds: one at a time, none past the budget, 3 a day, all checked before the upload is read and counted only when the build starts;
+    - tutor: 15 messages per 5 minutes;
+    - a `/learn` status card when the user's or server's allowance is used up.
+  - *Tests:* integration `cost-limits.test.ts` (4). Removing the share cap, the server-exhausted state, the one-at-a-time rule, the budget check, the daily build limit or the tutor burst limit, or counting a build before the upload is read, each fails a test.
+  - *Open:* the dashboard card has no browser test (it reads the tested `aiAllowance`); budgets reset at the server's midnight, not the learner's.
 - [ ] **Engine versioning:**
   - stamp stored learner states and placement beliefs with the engine and parameter version;
   - when constants change (a placement refit, mastery thresholds, learning step), recompute or migrate existing learners' states deterministically from their attempts, with a dry-run diff before applying.

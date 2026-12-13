@@ -533,6 +533,17 @@ The findings and fixes are in `docs/SECURITY.md` ("API security review"). Design
 - **Every API route goes through `handler()`** (`server/http.ts`), which refuses cross-site state changes (`server/csrf.ts`) before running anything, as well as mapping errors.
 - **Course reads by id** use `visibleCourses` (or ownership) everywhere a learner can name a course.
 
+### 4.20 Per-user cost limits (Phase J)
+
+- **Budgets:** `userDailyBudget()` is `ALP_DAILY_TOKEN_BUDGET`, capped at the user's share of `ALP_GLOBAL_DAILY_TOKEN_BUDGET` (`ALP_USER_BUDGET_SHARE`, default 0.25), so one heavy user can't use up the server-wide budget. `withAgentRun` enforces both (§4.17), and runs over either are recorded as `skipped`.
+- **`aiAllowance(userId)`** reports tokens used today, the user's budget, and whether the user's or the server's budget is exhausted. It drives refusals and the dashboard message.
+- **Course builds** (`api/courses/build`), checked before the upload is read:
+  - one build at a time per user (409 naming the course);
+  - none past the user's or server's budget (429);
+  - 3 a day (`build_day`), counted only once the upload parsed and the build starts.
+- **Tutor messages:** a burst limit of 15 per 5 minutes per learner (`tutor_burst`, 429) on top of the token budget. Past the budget, the existing stream error says the tutor is back tomorrow.
+- **In-app message:** `/learn` shows a status card when the user's or the server's allowance is used up: practice, hints and worked explanations carry on, and the tutor and newly written questions return tomorrow (budgets reset at the server's midnight).
+
 ## 5. RAG design
 
 ### 5.1 Sources
@@ -616,7 +627,7 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
 - **Layers:** `agents/providers/` holds the vendor adapters and `agents/llm.ts` the three call shapes, with no database access; `agents/runtime.ts` adds tracing and budgets on top. Agent cores that take plain data (e.g. the Director's `decidePlan` in `director/decide.ts`) can therefore run in the eval harness without Postgres.
 - **Observability:** every run writes an `agent_runs` row: agent, input digest, tool calls, output, tokens, cost, latency, status, and a trace id. A per-learner activity feed shows learners what the agents did for them.
 - **Safety and cost guards:**
-  - per-learner daily token budget (`ALP_DAILY_TOKEN_BUDGET`) and an optional server-wide one (`ALP_GLOBAL_DAILY_TOKEN_BUDGET`, Step 56)
+  - per-learner daily token budget (`ALP_DAILY_TOKEN_BUDGET`, capped at `ALP_USER_BUDGET_SHARE` of the server-wide one) and an optional server-wide one (`ALP_GLOBAL_DAILY_TOKEN_BUDGET`, Step 56); build and tutor-message limits (§4.20)
   - admin feature flags: agents off, one provider only, web search off (Step 56, §4.17)
   - per-agent max iterations
   - timeouts

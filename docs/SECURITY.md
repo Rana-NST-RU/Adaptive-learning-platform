@@ -29,7 +29,7 @@ All 53 API route files were read for authorisation on every resource id, input v
 - Content-Security-Policy and other security headers;
 - a "your password changed" email;
 - the unsubscribe link works on GET, so a mail scanner that opens links can turn reminders off (harmless but annoying);
-- per-route rate limits beyond sign-in, join codes and emailed links (Phase J "per-user cost limits").
+- per-route rate limits beyond sign-in, join codes, emailed links, course builds and tutor messages (the last two added under "per-user cost limits").
 
 ## Accounts and sign-in (Phase J)
 
