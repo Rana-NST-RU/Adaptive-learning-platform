@@ -201,7 +201,7 @@ describe('leaving, removal and closing', () => {
     const teacher = await person('teacher');
     const [own] = await db
       .insert(schema.courses)
-      .values({ slug: `it-${randomUUID()}`, title: `Class course ${randomUUID()}`, description: 'x', ownerId: teacher.id, source: 'teacher' })
+      .values({ slug: `it-${randomUUID()}`, title: `Class course ${randomUUID()}`, description: 'x', ownerId: teacher.id, source: 'teacher', publishedAt: new Date() })
       .returning();
     const c = await openClass(teacher.id, own!.id);
     const adult = await person('learner', 25);
