@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 50** (Phase I, student privacy and consent; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 51** (Phase I, cohorts; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -212,12 +212,33 @@ Groundwork that already exists:
     - integration `access.test.ts` (9): signed out, learner, teacher and admin on every route and page; promotion effective on the next request; the audit log; the portal limits; a command-line demotion; search escaping;
     - e2e `portal.e2e.ts`: a 404 for the learner, promotion on the admin page, then `/teach` opens.
   - *Moved to Step 51:* the cohort version of "a teacher sees only their own" (cohorts don't exist yet; the same scoping is tested on courses).
-- [ ] **Step 50: student privacy and consent** (must land before any school or class use).
+- [x] **Step 50: student privacy and consent** (must land before any school or class use).
   - Schools mean minors and student records (FERPA, COPPA, GDPR for children).
   - Age at sign-up; parental or school consent flows for under-13s, or under-16s where GDPR applies.
   - What teachers can see is explained to learners, who consent when joining a cohort.
   - Data-processing terms for schools; minimise what's stored; tutor chats and memory notes covered by retention and deletion.
   - Get a legal review before a real school pilot; the code makes the policy enforceable, it doesn't replace the review.
+  - *Your choices:* a consent gate at 16 everywhere (13–15: a parent's emailed link; under 13: only a school, through its class); tutor chats kept 180 days.
+  - *Done:*
+    - birth month and year at sign-up (no day; migration 0010);
+    - `consents` table (parent or school, notice version, the parent's token hashed);
+    - under-16s without consent get 403 from every learner route and are sent to `/consent` from every learner page, but can still sign out, ask for approval, download their data and delete their account;
+    - the parent's page `/consent/parent` approves, declines, or later withdraws;
+    - `grantSchoolConsent` is ready for Step 51;
+    - `/privacy` notice, with what teachers can and can't see (`server/privacy/notice.ts`);
+    - "Your data" (`/account`): delete memory notes, download everything as JSON, delete the account with a password;
+    - daily retention (`/api/cron/retention`, `npm run retention -w @alp/web`): chats and agent inputs/outputs after 180 days, unapproved under-16 accounts after 30;
+    - teachers and admins must be 18 or over;
+    - draft school terms in `docs/SCHOOL_DATA_TERMS.md`.
+  - *Tests:*
+    - unit: age rule (9);
+    - integration `privacy.test.ts` (11; mutation-checked);
+    - e2e `privacy.e2e.ts`: a 14-year-old waits, the parent approves, onboarding opens, the data download works.
+  - *Before a school pilot (yours):*
+    - the legal review (open questions at the end of SCHOOL_DATA_TERMS.md);
+    - schedule `/api/cron/retention` daily;
+    - set up Resend so parent emails actually send.
+  - *In Step 51:* class joining records school consent and shows the teacher-visibility notice; deleting a school's class data when its agreement ends.
 - [ ] **Step 51: cohorts (classes).**
   - Schema and migration: `cohorts` (teacher, course, name, join code) and `cohort_members`.
   - A teacher creates a cohort for a course and shares a join code; a learner joins with the code (one more onboarding option, with the Step 50 consent).

@@ -346,6 +346,36 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
   - The admin page (`/admin`) only moves people between learner and teacher. It can't change an admin or the admin's own role, so nobody can lock out the last admin from a browser.
   - Every change, from the page or the shell, is written to `role_changes` (from, to, who, via) in the same transaction.
 
+### 4.11 Privacy, consent and retention (Step 50)
+
+- **Age:** sign-up asks for the birth month and year only. The age rule (`server/privacy/age.ts`, pure) takes the youngest age those allow.
+  - One threshold everywhere: under 16 needs consent.
+  - Ages 13–15: a parent's emailed link is enough.
+  - Under 13: only a school can consent, because the learner's answers and chats go to third-party AI providers, where COPPA asks for more than an email.
+  - Accounts from before Step 50 have no birth date and are treated as adults.
+- **The gate:**
+  - `getUser` adds `consent: 'ok' | 'parent' | 'school'` (`privacy/state.ts`, which reads granted `consents`).
+  - `requireUser()` refuses pending accounts with 403. Only routes that pass `pendingOk` let them through: asking for consent, downloading, deleting the account and deleting memory notes.
+  - Learner pages use `requireActivePage()`, which redirects pending accounts to `/consent`.
+  - A parent's approval never covers an under-13; a school's covers anyone.
+- **Parent flow (`privacy/consent.ts`):**
+  - the learner enters a parent's email, which must differ from theirs, at most 3 a day;
+  - a 32-byte token is emailed and stored only as its SHA-256 hash;
+  - the link approves within 14 days, and later withdraws, which pauses the account again;
+  - with no mail provider, development logs the link instead.
+- **School flow:** `grantSchoolConsent(learner, teacher)` records a school consent with the teacher's id. Step 51 calls it when a learner joins a class.
+- **Notice:** `privacy/notice.ts` is the single source for `/privacy`, the parent's page and (Step 51) the class-joining consent, including what teachers can and can't see. Each consent stores `NOTICE_VERSION`.
+- **Learner rights (`privacy/data.ts`, `/account`):**
+  - export everything as JSON, without password hashes or tokens;
+  - delete one memory note;
+  - delete the account with a password. The foreign keys cascade, and jobs naming the user are removed. Courses they built stay, without an owner. Admins can't delete themselves.
+- **Retention (`privacy/retention.ts`):** daily via `/api/cron/retention` (the shared `server/cron.ts` guard):
+  - tutor messages older than 180 days are deleted;
+  - agent runs that old keep counts and summaries but lose their input, output and tool calls;
+  - under-16 accounts unapproved after 30 days are deleted.
+- **Staff:** `setRole` refuses teacher or admin for anyone under 18.
+- **Draft school terms:** `docs/SCHOOL_DATA_TERMS.md`, with open questions for the legal review.
+
 ## 5. RAG design
 
 ### 5.1 Sources
