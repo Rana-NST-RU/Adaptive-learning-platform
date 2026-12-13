@@ -2,11 +2,16 @@ import 'server-only';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { HttpError } from './auth';
+import { crossSiteRefusal } from './csrf';
 
-/** Wrap a route handler: JSON errors, Zod validation messages, no stack leaks. */
+/** Wrap a route handler: cross-site refusal, JSON errors, Zod validation messages, no stack leaks. */
 export function handler<A extends unknown[]>(fn: (...args: A) => Promise<unknown>) {
   return async (...args: A) => {
     try {
+      if (args[0] instanceof Request) {
+        const refused = crossSiteRefusal(args[0]);
+        if (refused) return NextResponse.json({ error: 'Cross-site request refused' }, { status: 403 });
+      }
       const out = await fn(...args);
       return out instanceof Response ? out : NextResponse.json(out ?? { ok: true });
     } catch (e) {
