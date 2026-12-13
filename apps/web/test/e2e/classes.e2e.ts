@@ -62,6 +62,13 @@ test('an under-13 joins a class and starts once the teacher confirms them', asyn
     await page.getByRole('link', { name: 'Year 6 Probability' }).click();
     await page.getByRole('button', { name: 'Confirm Robin Small' }).click();
     await expect(page.getByRole('heading', { name: 'Learners (1)' })).toBeVisible();
+    // Step 52: the class's progress, and the drill-down.
+    await expect(page.getByTestId('progress-grid')).toContainText('Sample spaces');
+    await expect(page.getByTestId('needs-look')).toContainText('Robin Small: hasn’t started');
+    await page.getByTestId('progress-grid').getByRole('link', { name: 'Robin Small' }).click();
+    await expect(page.getByRole('heading', { name: 'Robin Small' })).toBeVisible();
+    await expect(page.getByText(/Mastered 0 of 8 · placement in progress/)).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Bayes’ rule' })).toBeVisible();
 
     await signIn(page, child);
     await expect(page).toHaveURL(/\/learn$/); // confirming enrolled them in the class's course
