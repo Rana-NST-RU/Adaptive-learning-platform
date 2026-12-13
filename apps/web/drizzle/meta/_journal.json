@@ -78,6 +78,13 @@
       "when": 1797168445330,
       "tag": "0010_privacy_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797170504201,
+      "tag": "0011_cohorts",
+      "breakpoints": true
     }
   ]
 }

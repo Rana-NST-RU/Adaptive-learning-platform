@@ -202,6 +202,44 @@ export const enrollments = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.courseId] })],
 );
 
+/**
+ * Classes (Step 51). A teacher opens a cohort on one course and shares its
+ * join code. Closing it (the school's agreement ends) removes every member.
+ */
+export const cohorts = pgTable(
+  'cohorts',
+  {
+    id: id(),
+    teacherId: uuid('teacher_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    courseId: uuid('course_id').notNull().references(() => courses.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    joinCode: text('join_code').notNull().unique(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('cohorts_teacher').on(t.teacherId)],
+);
+
+/**
+ * Who is in a class. An under-16 waits ('pending') until the teacher confirms
+ * them, which records the school's consent (consentId); that consent is
+ * withdrawn when the membership ends. agreedNotice is the privacy-notice
+ * version the learner accepted when joining.
+ */
+export const cohortMembers = pgTable(
+  'cohort_members',
+  {
+    cohortId: uuid('cohort_id').notNull().references(() => cohorts.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: ['pending', 'active'] }).notNull(),
+    consentId: uuid('consent_id').references(() => consents.id, { onDelete: 'set null' }),
+    agreedNotice: text('agreed_notice').notNull(),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.cohortId, t.userId] }), index('cohort_members_user').on(t.userId)],
+);
+
 export const conceptStates = pgTable(
   'concept_states',
   {
