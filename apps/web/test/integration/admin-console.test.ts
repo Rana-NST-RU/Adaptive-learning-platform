@@ -7,13 +7,13 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../../src/server/db';
 import { startUserSession, type CurrentUser } from '../../src/server/auth';
 import { agentsOn, BudgetExceededError, withAgentRun } from '../../src/server/agents/runtime';
 import { webSearchFor } from '../../src/server/agents/websearch';
-import { courseBuilds, evalReports, requeueJob, usage } from '../../src/server/admin/console';
+import { courseBuilds, evalReports, requeueJob, reviewPrecision, usage } from '../../src/server/admin/console';
 import { clearFlagCache } from '../../src/server/flags';
 import { sendDueReminders } from '../../src/server/reminders/send';
 import { GET as flagsGet, PUT as flagsPut } from '../../src/app/api/admin/flags/route';
@@ -240,6 +240,64 @@ describe('admin console', () => {
       expect(audit).toMatchObject({ adminId: admin.id, detail: { kind: 'admin_test', attempts: 3, error: 'it broke' } });
     } finally {
       await db.delete(schema.jobs).where(eq(schema.jobs.kind, 'admin_test'));
+    }
+  });
+
+  it('measures review-queue precision from first decisions on Author and seed questions', async () => {
+    const reviewer = await newUser();
+    const [concept] = await db.select({ id: schema.concepts.id }).from(schema.concepts).where(eq(schema.concepts.courseId, courseId())).limit(1);
+    const item = async (source: 'agent' | 'seed' | 'teacher') =>
+      (
+        await db
+          .insert(schema.items)
+          .values({
+            conceptId: concept!.id,
+            format: 'true_false',
+            stem: uniq('Review metric'),
+            options: [],
+            answer: 'true',
+            explanation: 'x',
+            source,
+            status: 'retired',
+          })
+          .returning()
+      )[0]!;
+    const decide = (itemId: string, action: 'create' | 'approve' | 'edit' | 'retire', daysAgo = 0) =>
+      db.insert(schema.itemReviews).values({ itemId, userId: reviewer.id, action, after: {}, createdAt: new Date(Date.now() - daysAgo * 86_400_000 - 1000) });
+    const before = await reviewPrecision(90);
+    const ids: string[] = [];
+    try {
+      const [approvedThenEdited, edited, retired, untouched, teachers, old] = await Promise.all([
+        item('agent'),
+        item('seed'),
+        item('agent'),
+        item('agent'),
+        item('teacher'),
+        item('agent'),
+      ]);
+      ids.push(...[approvedThenEdited, edited, retired, untouched, teachers, old].map((i) => i.id));
+      await decide(approvedThenEdited.id, 'approve', 1);
+      await decide(approvedThenEdited.id, 'edit'); // only the first decision counts
+      await decide(edited.id, 'edit');
+      await decide(retired.id, 'retire');
+      await decide(untouched.id, 'create');
+      await decide(teachers.id, 'retire'); // a teacher's own question isn't the queue's doing
+      await decide(old.id, 'edit', 120); // outside the window
+      const after = await reviewPrecision(90);
+      expect({
+        decided: after.decided - before.decided,
+        edited: after.edited - before.edited,
+        retired: after.retired - before.retired,
+        approved: after.approved - before.approved,
+      }).toEqual({
+        decided: 3,
+        edited: 1,
+        retired: 1,
+        approved: 1,
+      });
+      expect(after.precision).toBeCloseTo((after.edited + after.retired) / after.decided, 9);
+    } finally {
+      await db.delete(schema.items).where(inArray(schema.items.id, ids));
     }
   });
 

@@ -34,6 +34,19 @@ describe('portal guards', () => {
     expect(src(rel)).toMatch(/await requireRolePage\('(teacher|admin)'\)/);
   });
 
+  // Phase I: every portal route handler has an integration test (fake LLM, throwaway database).
+  it('has an integration test importing every portal route handler', () => {
+    const itDir = path.resolve(import.meta.dirname, '../../test/integration');
+    const imported = new Set<string>();
+    for (const f of readdirSync(itDir).filter((n) => n.endsWith('.test.ts')))
+      for (const [, names, route] of readFileSync(path.join(itDir, f), 'utf8').matchAll(/import \{([^}]*)\} from '\.\.\/\.\.\/src\/app\/([^']+)\/route'/g))
+        for (const n of names!.split(',')) imported.add(`${route} ${n.trim().split(/\s+as\s+/)[0]}`);
+    const missing = ROUTES.flatMap((rel) =>
+      [...src(rel).matchAll(/export const (GET|POST|PUT|PATCH|DELETE) = handler/g)].map(([, m]) => `${path.dirname(rel)} ${m}`),
+    ).filter((h) => !imported.has(h));
+    expect(missing).toEqual([]);
+  });
+
   it('keeps portal data helpers out of learner routes and pages', () => {
     const portal = new Set([...ROUTES, ...PAGES]);
     const leaks = files(app)

@@ -1,6 +1,7 @@
 // The course editor in a real browser (Step 54): a teacher's own draft course
 // can't be used for a class; the teacher renames a concept, is stopped from
 // making a prerequisite loop, reorders, publishes, and then opens a class on it.
+// Then (Phase I) they approve the Author's question from their review queue.
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import postgres from 'postgres';
@@ -62,6 +63,24 @@ test('a teacher edits and publishes their course, then opens a class on it', asy
     await page.getByLabel('Course').selectOption({ label: title });
     await page.getByRole('button', { name: 'Open class' }).click();
     await expect(page.getByText(/Class opened\. Its join code is/)).toBeVisible();
+
+    // The review queue shows the Author's unreviewed question in the teacher's own course.
+    const stem = `What is one half of 8? (${title})`;
+    const options = [
+      { id: 'a', text: 'Four', misconceptionId: null, feedback: 'Yes: 8 ÷ 2.' },
+      { id: 'b', text: 'Two', misconceptionId: null, feedback: 'That is a quarter.' },
+      { id: 'c', text: 'Sixteen', misconceptionId: null, feedback: 'That doubles it.' },
+      { id: 'd', text: 'Six', misconceptionId: null, feedback: 'That takes away 2.' },
+    ];
+    await sql`insert into items (concept_id, format, stem, options, answer, explanation, hints, source, verifier_notes)
+      values (${ids[0]!}, 'mcq', ${stem}, ${sql.json(options)}, 'a', 'Half of 8 is 8 ÷ 2 = 4.', ${sql.json(['Split 8 into two equal groups.'])}, 'agent', 'ACCEPTED: blind solve matched key')`;
+    await page.goto('/teach/review');
+    await page.getByTestId('review-queue').getByRole('link', { name: stem }).click();
+    await expect(page.getByRole('heading', { name: 'Review a question' })).toBeVisible();
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(page.getByText(/^approve by Ted Teacher/)).toBeVisible();
+    await page.goto('/teach/review');
+    await expect(page.getByRole('link', { name: stem })).toHaveCount(0);
   } finally {
     await sql.end();
   }
