@@ -302,9 +302,27 @@ export const items = pgTable(
     verifierNotes: text('verifier_notes'),
     citations: jsonb('citations').$type<string[]>().notNull().default([]),
     createdBy: text('created_by'), // agent run id or user id
+    /** When a teacher or admin last approved or edited it (Step 53); its statistics are judged from then on. */
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
   },
   (t) => [index('items_concept_status').on(t.conceptId, t.status)],
+);
+
+/** Every human action on a question (Step 53): what it was before and after. */
+export const itemReviews = pgTable(
+  'item_reviews',
+  {
+    id: id(),
+    itemId: uuid('item_id').notNull().references(() => items.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action', { enum: ['create', 'approve', 'edit', 'retire'] }).notNull(),
+    before: jsonb('before'),
+    after: jsonb('after'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('item_reviews_item').on(t.itemId, t.createdAt)],
 );
 
 // ── Sessions & attempts ────────────────────────────────────────────────────
