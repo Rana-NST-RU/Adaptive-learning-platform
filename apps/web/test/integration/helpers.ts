@@ -15,7 +15,8 @@ export const probCourseId = () => inject('probCourseId');
 export async function newUser() {
   const [user] = await db
     .insert(schema.users)
-    .values({ email: `it-${randomUUID()}@test.local`, name: 'Integration learner', passwordHash: 'not-a-real-hash' })
+    // Verified, as most existing tests assume; accounts.test.ts makes unverified ones.
+    .values({ email: `it-${randomUUID()}@test.local`, name: 'Integration learner', passwordHash: 'not-a-real-hash', emailVerifiedAt: new Date() })
     .returning();
   return user!;
 }

@@ -63,7 +63,7 @@ async function signUp(age: number, name = 'Pat Young') {
 const tokenFrom = (text: string) => decodeURIComponent(/token=([^\s]+)/.exec(text)![1]!);
 const asCurrent = async (id: string): Promise<CurrentUser> => {
   const u = (await db.query.users.findFirst({ where: eq(schema.users.id, id) }))!;
-  return { id: u.id, email: u.email, name: u.name, role: u.role, birthYear: u.birthYear, birthMonth: u.birthMonth, consent: 'ok' };
+  return { id: u.id, email: u.email, name: u.name, role: u.role, birthYear: u.birthYear, birthMonth: u.birthMonth, consent: 'ok', emailVerified: true };
 };
 
 describe('sign-up', () => {

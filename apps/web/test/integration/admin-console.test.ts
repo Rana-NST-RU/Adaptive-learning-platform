@@ -230,7 +230,7 @@ describe('admin console', () => {
       expect(clash).toMatchObject({ status: 409, body: { error: 'The same job is already queued or running' } });
       await db.delete(schema.jobs).where(eq(schema.jobs.id, live!.id));
 
-      await requeueJob({ ...admin, consent: 'ok' } as CurrentUser, failed!.id); // the route also wakes the queue; the service alone leaves it queued
+      await requeueJob({ ...admin, consent: 'ok', emailVerified: true } as CurrentUser, failed!.id); // the route also wakes the queue; the service alone leaves it queued
       const row = await db.query.jobs.findFirst({ where: eq(schema.jobs.id, failed!.id) });
       expect(row).toMatchObject({ status: 'queued', attempts: 0, error: null });
       const [audit] = await db

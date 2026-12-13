@@ -154,7 +154,7 @@ describe('an admin', () => {
     expect((await put(admin.id, 'learner')).status).toBe(403);
     expect((await put(randomUUID(), 'teacher')).status).toBe(404);
     expect((await put('not-a-uuid', 'teacher')).status).toBe(400);
-    await expect(setRole(learner.id, 'admin', { via: 'portal', actor: { id: admin.id, email: '', name: '', role: 'admin', birthYear: null, birthMonth: null, consent: 'ok' } })).rejects.toThrow(/command line/);
+    await expect(setRole(learner.id, 'admin', { via: 'portal', actor: { id: admin.id, email: '', name: '', role: 'admin', birthYear: null, birthMonth: null, consent: 'ok', emailVerified: true } })).rejects.toThrow(/command line/);
     const roles = await db.select({ id: schema.users.id, role: schema.users.role }).from(schema.users);
     expect(roles.find((r) => r.id === otherAdmin.id)!.role).toBe('admin');
     expect(roles.find((r) => r.id === learner.id)!.role).toBe('learner');

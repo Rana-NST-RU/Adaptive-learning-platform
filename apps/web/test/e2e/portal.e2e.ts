@@ -30,6 +30,7 @@ test('an admin promotes a learner to teacher; until then the portal is a 404 for
     await page.context().clearCookies();
     const ada = await register(page, 'Admin Ada');
     await sql`update users set role = 'admin' where email = ${ada}`;
+    await sql`update users set email_verified_at = now() where email = ${tess}`; // only confirmed addresses can become teachers (Phase J)
 
     await page.goto(`/admin?q=${encodeURIComponent(tess)}`);
     await expect(page.getByRole('heading', { name: 'Users and roles' })).toBeVisible();
