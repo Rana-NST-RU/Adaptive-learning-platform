@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 53** (Phase I, item review queue and teacher-authored items; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 54** (Phase I, course and curriculum editing; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -282,11 +282,26 @@ Groundwork that already exists:
     - integration `class-progress.test.ts` (6: same numbers as the learner's insights, nothing written, course-only answers, stuck and common mix-ups, scope, drill-down). Dropping the course filter, writing states, or showing waiting members each fails a test;
     - e2e `classes.e2e.ts` checks the grid, "needs a look" and the drill-down.
   - *Open:* the page computes per request (fine for a class; cache or batch for very large classes).
-- [ ] **Step 53: item review queue and teacher-authored items.**
+- [x] **Step 53: item review queue and teacher-authored items.**
   - Questions written by the Author or flagged by the Verifier, or with high disagreement or suspicious statistics (difficulty drift, a distractor nobody picks), go to a review queue.
   - The teacher approves, edits (key, distractors, misconception tags, explanation) or retires each one.
   - Teachers write their own questions (`source: 'teacher'`), and they still pass the Verifier's structural checks.
   - Edits are audited.
+  - *Default chosen (no question needed):* teachers review their own courses; admins review every course, including the ready-made ones.
+  - *Done:*
+    - migration 0012 (`items.reviewed_at`/`reviewed_by`, `item_reviews`);
+    - `server/review/reasons.ts` (flagged, rejected, unreviewed Author question, Verifier doubts, drift ≥ 0.9 logits after 20 answers, a dead distractor after 30 answers since the last review) and `service.ts`;
+    - routes `api/teach/review` and `api/teach/items[/id]`;
+    - pages `/teach/review`, `/teach/review/[id]` and `/teach/review/new`, linked from `/teach`;
+    - edits keep option ids; approving a drift moves the written level;
+    - coding exercises are approve/retire only.
+  - *Tests:*
+    - unit `reasons.test.ts` (5);
+    - integration `review.test.ts` (9). Removing the scope, the "since review" window or the structural checks each fails tests;
+    - e2e `review.e2e.ts`: an admin writes a question, sees the checks' message, fixes it, edits, retires; the history shows all three. It caught a server page calling a client-only helper.
+  - *Open:*
+    - "high disagreement" uses the Verifier's own notes; learner-vs-key disagreement (many confident wrong answers on one option) isn't measured separately;
+    - editing the key doesn't regrade past answers.
 - [ ] **Step 54: course and curriculum editing.**
   - The teacher reviews and edits an Architect-built course: rename, reorder or split concepts, add or remove prerequisite edges (with a cycle check), and link or unlink source material.
   - Publish the course to a cohort.

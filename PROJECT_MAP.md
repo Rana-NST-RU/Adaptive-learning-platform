@@ -39,6 +39,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | Tutor and Coach UI | `components/TutorPanel.tsx`, `components/ReflectionCard.tsx` |
 | `/privacy`, `/consent`, `/consent/parent`, `/account` | Privacy (Step 50): the notice; where an under-16 waits and asks a parent; the parent's approve/decline/withdraw page (token link, no sign-in); "Your data" (memory notes, download, delete account). Client parts in `components/PrivacyActions.tsx` |
 | `/admin` (admins), `/teach` (teachers and admins), `/teach/classes/[id]` | Portal pages (Step 49): users and roles with `components/RoleButton.tsx`; the teacher's classes (open one, Step 51) and courses; one class: join code, confirm waiting under-16s, remove, close, and its progress (Step 52: needs a look, mastery grid, common mix-ups, activity; `components/ClassProgress.tsx`); `/teach/classes/[id]/learners/[userId]` one learner's drill-down. Guarded by `requireRolePage` |
+| `/teach/review`, `/teach/review/[id]`, `/teach/review/new?concept=` | Question review (Step 53): the queue, one question (why it's queued, answers per option, Verifier notes, edit, approve, retire, history), writing a question. `components/QuestionEditor.tsx`, `components/ConceptPicker.tsx` |
 | `/classes` | The learner's classes (Step 51): join with a code (the join form is also on `/consent`), leave. Client parts in `components/CohortActions.tsx` |
 | Client helpers | `lib/api.ts` (fetch wrapper), `lib/md.tsx` (inline markdown and KaTeX math, `renderTex`; Step 48), `lib/placement-copy.ts` |
 
@@ -52,6 +53,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | reminders | `cron/reminders` (hourly, Bearer `CRON_SECRET`), `reminders/unsubscribe` (no login, one-click) |
 | privacy (Step 50) | `consent/request` (POST parent email), `consent/parent` (POST token + decision, no login), `me` (DELETE account), `me/export` (GET JSON download), `me/memory` (DELETE a note), `cron/retention` (daily, Bearer `CRON_SECRET`) |
 | portal (Step 49) | `admin/users` (GET, `?q=`), `admin/users/[id]/role` (PUT learner/teacher), `teach/courses` (GET, scoped), `teach/cohorts` (GET, POST open), `teach/cohorts/[id]` (GET, DELETE close), `teach/cohorts/[id]/members/[userId]` (POST confirm, DELETE remove), `teach/cohorts/[id]/progress` (GET), `teach/cohorts/[id]/learners/[userId]` (GET); each starts with `requireRole` |
+| review (Step 53) | `teach/review` (GET queue), `teach/items` (POST write), `teach/items/[id]` (GET, PUT edit, POST approve/retire); each starts with `requireRole` |
 | classes (Step 51) | `cohorts` (GET mine), `cohorts/join` (POST code + agreed), `cohorts/[id]` (DELETE leave); open to accounts waiting for approval |
 
 Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`); role guards in `src/server/access.ts` (`hasRole`, `requireRole`, `requireRolePage`; `access.test.ts` checks every portal file uses them).
@@ -59,10 +61,11 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 ### Server (`src/server`)
 | Path | What |
 |---|---|
-| `db/schema.ts` | Drizzle schema: users (with `role`, birth month and year), consents, role_changes (audit), cohorts, cohort_members, learner_profiles (with reminder settings), reminder_log, courses, concepts, concept_edges, items, enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
+| `db/schema.ts` | Drizzle schema: users (with `role`, birth month and year), consents, role_changes (audit), cohorts, cohort_members, learner_profiles (with reminder settings), reminder_log, courses, concepts, concept_edges, items (with `reviewed_at`/`reviewed_by`), item_reviews (audit), enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
 | `db/index.ts` | `db` client |
 | `privacy/` | Step 50: `age.ts` (pure age and consent rules, retention constants), `state.ts` (`consentState`), `consent.ts` (parent email flow, `grantSchoolConsent`), `notice.ts` (privacy notice and teacher visibility), `data.ts` (export, memory-note and account deletion), `retention.ts` (daily job) |
 | `cron.ts` | Shared `CRON_SECRET` guard for scheduled routes |
+| `review/` | Step 53: `reasons.ts` (why a question is queued, pure), `service.ts` (queue, approve, retire, edit, write; owner-scoped, admin all; audited in `item_reviews`) |
 | `cohorts/` | Step 51: `codes.ts` (join codes, pure), `service.ts` (open, join, confirm with school consent, remove, close, leave; `cohortForTeacher` scope); Step 52: `progress.ts` (`classProgress`, `learnerProgress`; read-only, course-scoped) |
 | `admin/roles.ts`, `portal/scope.ts` | Portal data (Step 49): `listUsers`, `setRole` (portal limits, `role_changes` audit); `portalCourses` (a teacher's own, or all for an admin). Imported only by portal routes and pages |
 | `db/seed/` | Seed courses: DSA (`dsa.ts` data and item types, `dsa-more-items.ts` Step 40 items incl. short answers, `dsa-code-exercises.ts` Step 47 coding exercises), Probability (`probability.ts`, Step 48), `load.ts` (generic `seedCourse`, `seedDsaCourse`, `seedProbabilityCourse`), `dsa.test.ts` (lint for both banks) |
@@ -94,12 +97,12 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 The agent pattern: the core takes plain data, has no DB access and is the part the evals run. A thin wrapper loads from the database and stores the result.
 
 ### Database and scripts
-- Migrations: `apps/web/drizzle/` (latest `0011_cohorts.sql`). Create one with `npm run db:generate -w @alp/web`.
+- Migrations: `apps/web/drizzle/` (latest `0012_item_review.sql`). Create one with `npm run db:generate -w @alp/web`.
 - `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`), `scripts/set-role.ts` (`npm run user:role -w @alp/web -- <email> <role>`: the only way to make an admin; Step 49), `scripts/run-retention.ts` (`npm run retention -w @alp/web`; Step 50).
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
-- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view).
+- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review).
 - Browser (end to end): `apps/web/test/e2e/` (`*.e2e.ts`, `npm run test:e2e`); `run.ts` makes the throwaway database and blanks model keys; config in `apps/web/playwright.config.ts`.
   - Each run gets a throwaway database (`test/throwaway-db.ts`, `global-setup.ts`).
   - Agents run against a fake Claude over HTTP (`fake-claude.ts`, `agent-harness.ts`).

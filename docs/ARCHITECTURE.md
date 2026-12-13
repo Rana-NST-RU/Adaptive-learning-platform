@@ -412,6 +412,24 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
   - never started.
 - **Activity:** minutes per local day (`habits/plan.ts` `minutesByDay`, the learner's time zone), the last 7 days, and the current streak counted on this course only.
 
+### 4.14 Question review and teacher-written questions (Step 53)
+
+- **Scope:** a teacher reviews and writes questions only in courses they own. An admin does it in every course, including the ready-made ones, where an edit reaches every learner. Anything else gets a 404.
+- **The queue** (`review/reasons.ts`, pure). Retired questions never appear. A question is queued when it is:
+  - `flagged`;
+  - `rejected` by the Verifier, which a person can overrule by approving or editing it;
+  - written by the Author and never reviewed;
+  - accepted by the Verifier with doubts (`issue:`/`ambiguity:` lines, or "after repair") and never reviewed;
+  - drifting: the calibrated difficulty is a level or more (0.9 logits) from the written level, after 20+ answers;
+  - carrying a dead distractor: a wrong option nobody picked in 30+ answers since the last review.
+- **Actions** (`review/service.ts`):
+  - **approve** makes it active and sets `reviewed_at`/`reviewed_by`. Statistics then count only answers after that, and an accepted drift moves `authored_level` to how it plays;
+  - **retire** stops learners getting it;
+  - **edit** (choice and short answer) runs the Author's `DraftItem`/`DraftShortAnswer` and `validateDraft`/`validateShortAnswer`, including the duplicate check against the concept's other questions. It keeps option ids and their number, so past answers still point to the same options, then saves as reviewed and active;
+  - **write** a new question: the same checks, options shuffled like the Author's, `source: 'teacher'`, live at once.
+  - Coding exercises can be approved or retired, not edited (their tests need the sandbox).
+- **Audit:** every action writes `item_reviews`: who, what, and a snapshot of the question before and after. The question page shows the history.
+
 ## 5. RAG design
 
 ### 5.1 Sources
