@@ -28,6 +28,10 @@ export const LIMITS = {
   resetEmail: { bucket: 'reset_email', max: 3, windowMs: 60 * MIN },
   resetIp: { bucket: 'reset_ip', max: 30, windowMs: 60 * MIN },
   verifyUser: { bucket: 'verify_user', max: 3, windowMs: 60 * MIN },
+  /** Tutor messages per learner: a burst limit on top of the daily token budget (Phase J). */
+  tutorBurst: { bucket: 'tutor_burst', max: 15, windowMs: 5 * MIN },
+  /** Course builds started per account per day: each one is the most expensive thing the agents do. */
+  buildDay: { bucket: 'build_day', max: 3, windowMs: 24 * 60 * MIN },
   /** Wrong class codes per account: codes are 40 bits, so this keeps guessing hopeless. */
   joinFail: { bucket: 'join_fail', max: 10, windowMs: 60 * MIN },
 } satisfies Record<string, Limit>;

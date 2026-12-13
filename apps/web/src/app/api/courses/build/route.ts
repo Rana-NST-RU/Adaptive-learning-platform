@@ -3,7 +3,10 @@
 import { z } from 'zod';
 import { requireUser, HttpError } from '@/server/auth';
 import { handler } from '@/server/http';
-import { agentsOn } from '@/server/agents/runtime';
+import { agentsOn, aiAllowance } from '@/server/agents/runtime';
+import { and, eq } from 'drizzle-orm';
+import { db, schema } from '@/server/db';
+import { check, LIMITS, record } from '@/server/ratelimit';
 import { MAX_UPLOAD_BYTES, parseFile, parseUrl, ParseError } from '@/server/rag/parse';
 import { requestCourse, type CourseSource } from '@/server/courses/request';
 
@@ -12,9 +15,23 @@ const Fields = z.object({
   url: z.union([z.literal(''), z.url()]).optional(),
 });
 
+/**
+ * Phase J cost limits, checked before reading the upload: one build at a time,
+ * not past today’s AI budget, and 3 builds a day (counted once the build starts).
+ */
+async function buildAllowed(userId: string) {
+  const building = await db.query.courses.findFirst({ where: and(eq(schema.courses.ownerId, userId), eq(schema.courses.status, 'building')) });
+  if (building) throw new HttpError(409, `“${building.title}” is still being built. You can start another once it’s ready.`);
+  const allowance = await aiAllowance(userId);
+  if (allowance.exhausted === 'global') throw new HttpError(429, 'The AI assistants have reached today’s limit for everyone. Try building tomorrow; practice works as usual.');
+  if (allowance.exhausted === 'user') throw new HttpError(429, 'You’ve used today’s AI allowance. Course building opens again tomorrow; practice works as usual.');
+  await check(LIMITS.buildDay, userId, 'You can build 3 courses a day. Try again tomorrow.');
+}
+
 export const POST = handler(async (req: Request) => {
   const user = await requireUser();
   if (!(await agentsOn())) throw new HttpError(503, 'Course building needs the AI agents, which are not configured on this server.');
+  await buildAllowed(user.id);
   // Phase J review: refuse oversized bodies before reading them (3 files of 15 MB plus the form).
   const length = Number(req.headers.get('content-length'));
   if (!length) throw new HttpError(411, 'Upload size unknown');
@@ -37,5 +54,6 @@ export const POST = handler(async (req: Request) => {
     throw e;
   }
 
+  await record(LIMITS.buildDay, user.id);
   return requestCourse(user.id, goal, sources);
 });

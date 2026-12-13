@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { requireUser, HttpError } from '@/server/auth';
 import { handler, body } from '@/server/http';
 import { agentsOn, BudgetExceededError } from '@/server/agents/runtime';
+import { LIMITS, take } from '@/server/ratelimit';
 import { runTutor, tutorHistory } from '@/server/agents/tutor/tutor';
 
 const Input = z.object({ itemId: z.uuid(), message: z.string().trim().min(1).max(2000) });
@@ -17,6 +18,7 @@ export const POST = handler(async (req: Request, ctx: { params: Promise<{ id: st
   if (!(await agentsOn())) throw new HttpError(503, 'The AI tutor is not configured on this server.');
   const sessionId = z.uuid().parse((await ctx.params).id);
   const { itemId, message } = await body(req, Input);
+  await take(LIMITS.tutorBurst, user.id, 'You’re asking quickly. Have a go at the question, then ask again in a few minutes.');
 
   const enc = new TextEncoder();
   const stream = new ReadableStream({
