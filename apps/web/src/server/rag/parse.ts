@@ -1,6 +1,7 @@
 // Turn uploads and URLs into plain text for chunking.
 import 'server-only';
 import { extractText, getDocumentProxy } from 'unpdf';
+import { BlockedUrlError, safeGet } from '../net';
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const MAX_TEXT_CHARS = 400_000; // ~100k tokens per document
@@ -26,14 +27,17 @@ export async function parseFile(name: string, type: string, bytes: Uint8Array): 
 /** Fetch a public web page and reduce it to readable text with headings kept as markdown. */
 export async function parseUrl(url: string): Promise<{ title: string; text: string }> {
   const u = new URL(url);
-  if (!/^https?:$/.test(u.protocol)) throw new ParseError('Only http(s) URLs are supported');
-  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(u.hostname) || u.hostname.endsWith('.local')) {
-    throw new ParseError('Private network addresses are not allowed');
+  // Phase J: resolved addresses are checked at connect time, redirects re-checked, size capped (server/net.ts).
+  let res;
+  try {
+    res = await safeGet(url, { maxBytes: MAX_UPLOAD_BYTES });
+  } catch (e) {
+    if (e instanceof BlockedUrlError) throw new ParseError(e.message);
+    throw new ParseError(`Could not fetch ${url}`);
   }
-  const res = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'AdaptiveLearningPlatform/2.0 (+course builder)' } });
-  if (!res.ok) throw new ParseError(`Could not fetch ${url} (HTTP ${res.status})`);
-  const type = res.headers.get('content-type') ?? '';
-  const buf = new Uint8Array(await res.arrayBuffer());
+  if (res.status < 200 || res.status >= 300) throw new ParseError(`Could not fetch ${url} (HTTP ${res.status})`);
+  const type = res.contentType;
+  const buf = res.body;
   if (type.includes('pdf')) return { title: u.pathname.split('/').pop() || u.hostname, text: await parseFile('page.pdf', 'application/pdf', buf) };
   const html = new TextDecoder().decode(buf.slice(0, MAX_UPLOAD_BYTES));
   const title = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim() || u.hostname;
