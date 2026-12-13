@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 56** (Phase I, admin console; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase I wrap-up** (the "Throughout" items: a short teacher guide, EVALS review-queue precision; then Phase J, starting with accounts; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -341,12 +341,28 @@ Groundwork that already exists:
     - the Director and Tutor LLM evals weren't re-run after the prompt changes (Groq quota);
     - a deadline is shown to the learner and the Director but doesn't change scheduling;
     - reset placement keeps old concept states until placement finishes.
-- [ ] **Step 56: admin console.**
+- [x] **Step 56: admin console.**
   - Users and roles; courses and their build status; the agent-run log (traces, failures, retries).
   - Token and cost use by agent, provider, day and user, against the global and per-user budgets.
   - The job-queue state and re-queueing failed jobs.
   - Feature flags: providers, web search, reminders.
   - Eval history (see Phase J).
+  - *Your choices:* admins can open one run's full trace, and each opening is recorded (the privacy notice says so); flags are switched in the console, audited, and only narrow what the environment allows.
+  - *Done:*
+    - migration 0015 (`feature_flags`, `admin_actions`, an `agent_runs` time index);
+    - `server/admin/console.ts`, `server/flags.ts`, `agents/prices.ts` (shared with the evals);
+    - `ALP_GLOBAL_DAILY_TOKEN_BUDGET`, and the flag gate in `withAgentRun`. `agentsOn()` replaces `agentsEnabled()` in pages, routes and services;
+    - routes `api/admin/runs`, `runs/[id]`, `jobs/[id]`, `flags`;
+    - pages under `/admin` with a shared nav.
+  - *Tests:*
+    - integration `admin-console.test.ts` (7). Removing the metadata-only log, the trace audit, the re-queue status check, the flag gate, the global budget, the web-search flag, the reminders flag or provider narrowing each fails a test;
+    - e2e `admin-console.e2e.ts`;
+    - `access.test.ts` covers the new files (+12).
+  - *Open:*
+    - "eval history" shows only the latest report per suite (stored history is Phase J);
+    - costs are list-price estimates (cached input at the full rate);
+    - flags are cached for 5 seconds per server process;
+    - "skipped" runs from switched-off agents count in the run health table.
 - [ ] Throughout:
   - integration tests for every portal route (fake Claude, throwaway database);
   - e2e browser tests for the teacher flows (create cohort → learner joins → dashboard shows progress → review an item);

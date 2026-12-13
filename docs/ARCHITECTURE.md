@@ -457,6 +457,36 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
 - **Reset placement:** rewrites the enrolment's placement with `initialPlacement`, at least at `PLACEMENT_MIN_LEVEL`, so the next session starts with placement questions. Returns 409 if the learner hasn't started or the course is too small. Concept states are kept, and placement overwrites them on finish.
 - **Teacher notes:** at most 500 characters, appended to learner memory with `source: 'teacher'`. `learner/memory-prompt.ts` (`memoryLines`) renders memory for the Tutor, Coach and Director, wrapping teacher notes in a random fence tag after a line saying they are data, not instructions. Notes are write-only for teachers: the drill-down's progress data never includes memory, but the action log repeats the teacher's own note text. The learner sees the note on `/account` as "From your teacher" and can delete it.
 
+### 4.17 Admin console (Step 56)
+
+- **Pages:** `/admin` with a shared layout and navigation: users and roles (Step 49), courses, agent runs, usage, jobs, flags and evals. Every page and every `api/admin/*` route checks the admin role (`access.test.ts`). Data comes from `server/admin/console.ts`.
+- **Courses:** every course with its source, status (building, ready or failed), draft or published, concept and active-question counts, and its latest build job (status, attempts, error).
+- **Agent runs** (your choice: "open one, audited"):
+  - the log shows metadata only: time, agent, trigger, model, status, latency, error (first 300 characters), tokens, estimated cost, the learner's name, and tool names with ok or failed. It never shows input, output, the learner-facing summary or tool inputs. Filters: agent and status, with "Older runs" paging;
+  - a per-agent health table covers the last 24 hours: runs, failed, skipped and median latency;
+  - opening one run (`/admin/runs/[id]`, linked without prefetch) shows the full input, output, tool calls and error. Each opening is recorded in `admin_actions` (`view_trace`). The privacy notice now says so (version `2026-12-13.2`).
+- **Usage and budgets:**
+  - tokens and estimated cost by UTC day and provider, and by agent over 14 days;
+  - the top 10 users today against the per-user budget, and today's total against the server-wide budget.
+  - Prices live in `agents/prices.ts`, shared with the evals' spend caps. The provider comes from the model name. Cached input is billed at the full rate, so Claude costs are an upper bound; unknown models are shown as unpriced tokens.
+- **Global budget:** `ALP_GLOBAL_DAILY_TOKEN_BUDGET` (unset means none). `withAgentRun` checks it before the per-user budget; when reached, the run is recorded as `skipped` and raises `BudgetExceededError`, so callers fall back to the question bank.
+- **Job queue:** counts per kind and status, running jobs whose lease ran out, and the 50 newest failed jobs.
+  - **Re-queue** applies to failed jobs only: it resets attempts and the error and runs the job now, then the route wakes the queue.
+  - It returns 409 if the job isn't failed, or if the same dedupe slot already has a queued or running job (the unique index). Each re-queue is recorded.
+- **Feature flags** (your choice: "switch in console"; `feature_flags` table, `server/flags.ts`, cached for 5 seconds):
+  - `agents` on or off;
+  - `provider`: auto, groq or anthropic;
+  - `web_search` on or off;
+  - `reminders` on or off.
+  - Flags only narrow what the environment allows:
+    - `provider` restricts `providerNameFor`. A provider without a key means no agents.
+    - Agents off makes `agentsOn()` false, so the pages hide AI features and the build and tutor routes return 503. `withAgentRun` records a `skipped` run and raises `BudgetExceededError` (the same soft fallback as a spent budget).
+    - Web search off sets `run.webSearch = false`, and `webSearchFor` returns `none`.
+    - Reminders off makes `sendDueReminders` return `switchedOff`.
+  - Evals don't read flags (the LLM layer stays free of database access); `agentsEnabled(gate?)` takes them as an argument.
+  - Each change is recorded with from and to. The page shows what the environment provides (available providers, whether web search and mail are configured, the budgets) but never key values.
+- **Evals:** the latest report of each suite, read from `evals/reports/*.json` (or `ALP_EVAL_REPORTS_DIR`): its time, gates passed and failing gate names. Stored history and drift alerts are Phase J.
+
 ## 5. RAG design
 
 ### 5.1 Sources
@@ -540,7 +570,8 @@ Mastery shown to the learner = P(known) × current retrievability, so mastery de
 - **Layers:** `agents/providers/` holds the vendor adapters and `agents/llm.ts` the three call shapes, with no database access; `agents/runtime.ts` adds tracing and budgets on top. Agent cores that take plain data (e.g. the Director's `decidePlan` in `director/decide.ts`) can therefore run in the eval harness without Postgres.
 - **Observability:** every run writes an `agent_runs` row: agent, input digest, tool calls, output, tokens, cost, latency, status, and a trace id. A per-learner activity feed shows learners what the agents did for them.
 - **Safety and cost guards:**
-  - per-learner daily token budget
+  - per-learner daily token budget (`ALP_DAILY_TOKEN_BUDGET`) and an optional server-wide one (`ALP_GLOBAL_DAILY_TOKEN_BUDGET`, Step 56)
+  - admin feature flags: agents off, one provider only, web search off (Step 56, §4.17)
   - per-agent max iterations
   - timeouts
   - tool inputs validated with Zod before execution
