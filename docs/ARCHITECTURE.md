@@ -387,7 +387,7 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
   - under 16: `pending` until the teacher confirms them (your choice). Confirming calls `grantSchoolConsent` in the same transaction and enrols them. This applies even to a 13–15-year-old a parent already approved: the teacher still confirms the child is in the class.
 - **Ending:** leaving, removal and closing all go through `endMembership`, which withdraws the consent that membership created.
   - Retention deletes a paused under-16 only 30 days after the latest withdrawal (or sign-up), so leaving by mistake can be undone by rejoining.
-  - Enrolments and progress stay with the learner. So a learner who leaves a class on a teacher's own course can still practise it from their dashboard; whether that should close is for Step 54 (publishing courses to classes).
+  - Enrolments and progress stay with the learner. Since Step 54 (your choice), a learner who leaves a class on a teacher's own course loses access to it: the dashboard, insights, `startSession`, habits and reminders all join on `visibleCourses`. Rejoining restores everything.
 - **Course access:** `visibleCourses` also covers the course of any open class the learner is an active member of. `enroll` uses the same rule, so a teacher's own course opens to their class and closes when the class does.
 - **Teacher scope:** `cohortForTeacher` gives a 404 for a class the teacher doesn't run (admins see all). The class page shows learners' names only, with no emails or birth dates. Progress per learner comes in Step 52.
 
@@ -429,6 +429,23 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
   - **write** a new question: the same checks, options shuffled like the Author's, `source: 'teacher'`, live at once.
   - Coding exercises can be approved or retired, not edited (their tests need the sandbox).
 - **Audit:** every action writes `item_reviews`: who, what, and a snapshot of the question before and after. The question page shows the history.
+
+### 4.15 Course and curriculum editing (Step 54)
+
+- **Scope:** `curriculum/service.ts` lets the course owner edit, or an admin edit any course. Others get a 404, learners a 403. The course must be `ready`.
+- **Draft until published** (your choice): a teacher's own course can't be picked for a class (`cohortCourseChoices`) until `published_at` is set. Migration 0013 marks courses already used by a class as published. Edits after publishing apply live.
+- **Concept map edits:**
+  - **Rename:** name and summary.
+  - **Reorder:** must list every concept once and keep each prerequisite before what needs it, otherwise a 400 naming the pair.
+  - **Add a prerequisite:** checked with the engine's `topoSort` (a loop gives a 400). If the new prerequisite came later, the order is rewritten in topological order.
+  - **Remove a prerequisite.**
+- **Split:**
+  - a new concept goes right after the original, needs it, and gets a copy of its mix-up catalogue;
+  - it takes the chosen questions and material, which must belong to the original;
+  - learners keep their progress on the original, and the new concept starts from their prior.
+- **Material:** sets `chunks.concept_id` for this concept, within the course. The Author and Tutor search a concept's own chunks first.
+- **More questions:** queues the Author (`pool_low` with the teacher as the user, so it counts against the teacher's daily budget). Refused with 503 when agents are off, 429 over budget or within the 15-minute cooldown, and 409 while a run is queued or running.
+- **Audit:** `course_edits` records every change (action, who, detail); the editor shows the recent ones.
 
 ## 5. RAG design
 

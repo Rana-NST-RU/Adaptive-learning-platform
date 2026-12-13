@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 54** (Phase I, course and curriculum editing; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 55** (Phase I, teacher actions on learners; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -302,10 +302,25 @@ Groundwork that already exists:
   - *Open:*
     - "high disagreement" uses the Verifier's own notes; learner-vs-key disagreement (many confident wrong answers on one option) isn't measured separately;
     - editing the key doesn't regrade past answers.
-- [ ] **Step 54: course and curriculum editing.**
+- [x] **Step 54: course and curriculum editing.**
   - The teacher reviews and edits an Architect-built course: rename, reorder or split concepts, add or remove prerequisite edges (with a cycle check), and link or unlink source material.
   - Publish the course to a cohort.
   - Re-run the Author for a concept on demand, within budget.
+  - *Your choices:* a teacher's own course is a draft for classes until published; a learner who leaves a class loses access to a teacher's course but keeps their progress.
+  - *Done:*
+    - migration 0013 (`courses.published_at`, `course_edits`; courses already used by a class are marked published);
+    - `server/curriculum/service.ts`;
+    - routes `api/teach/courses/[id]` and `api/teach/concepts/[id]`;
+    - editor `/teach/courses/[id]` (linked from `/teach`, with draft/published shown);
+    - enrolments are gated by `visibleCourses` on the dashboard, insights, `startSession`, habits and reminders.
+  - *Tests:*
+    - integration `curriculum.test.ts` (7). Removing the loop check, the owner check, the draft rule or the leave rule each fails a test;
+    - `cohorts.test.ts` publishes its teacher course;
+    - e2e `curriculum.e2e.ts`: the draft is missing from the class form; a loop is refused; rename; a reorder is refused; publish; open a class on it.
+  - *Open:*
+    - a session already open when a learner leaves can still be answered until it ends;
+    - "split" doesn't move learners' progress (the new concept starts from the prior);
+    - no undo except editing back (the audit has the details).
 - [ ] **Step 55: teacher actions on learners.**
   - Assign focus concepts or a deadline goal to a cohort or a learner. This feeds the Director as a constraint, checked by the plan rules.
   - Reset placement for a learner.
