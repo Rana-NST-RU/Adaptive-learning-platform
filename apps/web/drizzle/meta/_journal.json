@@ -99,6 +99,13 @@
       "when": 1797184000231,
       "tag": "0013_course_editing",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797184734769,
+      "tag": "0014_teacher_actions",
+      "breakpoints": true
     }
   ]
 }

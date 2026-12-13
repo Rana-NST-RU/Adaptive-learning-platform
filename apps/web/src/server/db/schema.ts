@@ -112,7 +112,8 @@ export const roleChanges = pgTable('role_changes', {
 
 export interface LearnerMemoryNote {
   at: string;
-  source: 'coach' | 'tutor' | 'diagnostician' | 'learner';
+  /** 'teacher' (Step 55): written by the learner's teacher; agents see it fenced as data. */
+  source: 'coach' | 'tutor' | 'diagnostician' | 'learner' | 'teacher';
   note: string;
 }
 
@@ -254,6 +255,43 @@ export const cohortMembers = pgTable(
     approvedAt: timestamp('approved_at', { withTimezone: true }),
   },
   (t) => [primaryKey({ columns: [t.cohortId, t.userId] }), index('cohort_members_user').on(t.userId)],
+);
+
+/**
+ * A teacher's focus for a class or one learner in it (Step 55): concepts to
+ * work on, optionally by a date. The Director's plan rules honour it.
+ */
+export const teacherGoals = pgTable(
+  'teacher_goals',
+  {
+    id: id(),
+    cohortId: uuid('cohort_id').notNull().references(() => cohorts.id, { onDelete: 'cascade' }),
+    /** Null: the whole class. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    conceptIds: jsonb('concept_ids').$type<string[]>().notNull(),
+    /** Last day of the goal (YYYY-MM-DD), or null for no deadline. */
+    deadline: text('deadline'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    clearedAt: timestamp('cleared_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('teacher_goals_cohort').on(t.cohortId)],
+);
+
+/** What teachers did to learners (Step 55): goals, placement resets and notes, with who and when. */
+export const teacherActions = pgTable(
+  'teacher_actions',
+  {
+    id: id(),
+    cohortId: uuid('cohort_id').notNull().references(() => cohorts.id, { onDelete: 'cascade' }),
+    /** The learner, or null for a class-wide action. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    teacherId: uuid('teacher_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action', { enum: ['set_goal', 'clear_goal', 'reset_placement', 'note'] }).notNull(),
+    detail: jsonb('detail').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('teacher_actions_cohort').on(t.cohortId, t.createdAt)],
 );
 
 export const conceptStates = pgTable(
