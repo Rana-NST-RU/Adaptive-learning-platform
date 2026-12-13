@@ -22,7 +22,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // ── Teacher side ───────────────────────────────────────────────────────────
 
-/** Courses a teacher can open a class on: ready ones that are ready-made or theirs (any ready course for an admin). */
+/** Courses a teacher can open a class on: ready ones that are ready-made or theirs and published (Step 54); any ready course for an admin. */
 export async function cohortCourseChoices(user: CurrentUser) {
   return db
     .select({ id: schema.courses.id, title: schema.courses.title })
@@ -30,7 +30,7 @@ export async function cohortCourseChoices(user: CurrentUser) {
     .where(
       and(
         eq(schema.courses.status, 'ready'),
-        user.role === 'admin' ? undefined : sql`(${schema.courses.ownerId} is null or ${schema.courses.ownerId} = ${user.id})`,
+        user.role === 'admin' ? undefined : sql`(${schema.courses.ownerId} is null or (${schema.courses.ownerId} = ${user.id} and ${schema.courses.publishedAt} is not null))`,
       ),
     )
     .orderBy(asc(schema.courses.title));

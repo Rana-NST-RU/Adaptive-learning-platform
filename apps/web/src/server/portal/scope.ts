@@ -15,6 +15,7 @@ export async function portalCourses(user: CurrentUser) {
       source: schema.courses.source,
       status: schema.courses.status,
       ownerId: schema.courses.ownerId,
+      publishedAt: schema.courses.publishedAt,
     })
     .from(schema.courses)
     .where(user.role === 'admin' ? undefined : eq(schema.courses.ownerId, user.id))
