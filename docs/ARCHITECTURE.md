@@ -391,6 +391,27 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
 - **Course access:** `visibleCourses` also covers the course of any open class the learner is an active member of. `enroll` uses the same rule, so a teacher's own course opens to their class and closes when the class does.
 - **Teacher scope:** `cohortForTeacher` gives a 404 for a class the teacher doesn't run (admins see all). The class page shows learners' names only, with no emails or birth dates. Progress per learner comes in Step 52.
 
+### 4.13 Class progress (Step 52)
+
+- **`cohorts/progress.ts`:**
+  - `classProgress(teacher, cohortId)`: the concept × learner grid, who needs a look, the class's common mix-ups, placement, activity and streak;
+  - `learnerProgress(teacher, cohortId, userId)`: one learner's drill-down.
+  - Both start with `cohortForTeacher` (404 outside the teacher's classes).
+- **Same numbers:**
+  - Grid cells are `effectiveMastery` and `statusOf`, as on the learner's map.
+  - The drill-down's table comes from `conceptViewsOf`, which was extracted from `learnerOverview`, so it is literally the learner's insights code.
+  - Integration tests compare the two.
+- **Read-only:** `repo.ts` `peekStates` returns missing states from the prior without inserting them (`loadStates` now wraps it and inserts). A teacher looking at a learner who hasn't started writes nothing.
+- **Scope** (the privacy notice):
+  - active members only; waiting under-16s aren't shown;
+  - answers on the class's course concepts only, so activity, streak and affect ignore other courses;
+  - names only. No emails, birth dates, tutor chats or memory notes. So the Diagnostician's per-learner notes are left out: the class view shows each mix-up's description (the Diagnostician's wording for mix-ups it found).
+- **Needs a look:** the engine's `detectAffect` on this course's practice answers from the last 14 days, when it reads frustrated, confused or disengaged, plus:
+  - the same mix-up seen 2+ times on a concept (the learner's own "watch out for" counts);
+  - no practice for 7+ days;
+  - never started.
+- **Activity:** minutes per local day (`habits/plan.ts` `minutesByDay`, the learner's time zone), the last 7 days, and the current streak counted on this course only.
+
 ## 5. RAG design
 
 ### 5.1 Sources

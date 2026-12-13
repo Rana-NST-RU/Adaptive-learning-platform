@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 52** (Phase I, teacher dashboard for class progress; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 53** (Phase I, item review queue and teacher-authored items; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -263,13 +263,25 @@ Groundwork that already exists:
     - a learner who leaves a class on a teacher's own course keeps their enrolment in it (Step 54 decides);
     - join attempts aren't rate-limited (40-bit codes, sign-in needed);
     - no teacher guide yet (see "Throughout").
-- [ ] **Step 52: teacher dashboard for class progress.**
+- [x] **Step 52: teacher dashboard for class progress.**
   - Per cohort, a concept × learner grid of mastery (reusing `effectiveMastery`, the same numbers as the learner's knowledge map).
   - Who is stuck: struggling or disengaged affect, repeated misconceptions.
   - The cohort's most common misconceptions, with the Diagnostician's notes.
   - Placement results, activity and streaks.
   - A per-learner drill-down that mirrors the learner's own insights page.
   - Privacy: teachers see only their cohort's learners, and only for that course.
+  - *Done:*
+    - `server/cohorts/progress.ts` (`classProgress`, `learnerProgress`);
+    - routes `api/teach/cohorts/[id]/progress` and `api/teach/cohorts/[id]/learners/[userId]`;
+    - the class page gains "Needs a look", "Mastery by concept", "Common mix-ups" and "Activity";
+    - drill-down `/teach/classes/[id]/learners/[userId]`;
+    - `conceptViewsOf` is shared with the learner's insights, and `peekStates` reads without writing;
+    - "needs a look" means affect frustrated, confused or disengaged (14 days), a mix-up seen 2+ times, 7+ days idle, or not started.
+  - *Changed from the plan:* the Diagnostician's per-learner notes aren't shown, because the privacy notice promises teachers never see the assistants' notes. The mix-up descriptions are shown instead (the Diagnostician's wording for mix-ups it found).
+  - *Tests:*
+    - integration `class-progress.test.ts` (6: same numbers as the learner's insights, nothing written, course-only answers, stuck and common mix-ups, scope, drill-down). Dropping the course filter, writing states, or showing waiting members each fails a test;
+    - e2e `classes.e2e.ts` checks the grid, "needs a look" and the drill-down.
+  - *Open:* the page computes per request (fine for a class; cache or batch for very large classes).
 - [ ] **Step 53: item review queue and teacher-authored items.**
   - Questions written by the Author or flagged by the Verifier, or with high disagreement or suspicious statistics (difficulty drift, a distractor nobody picks), go to a review queue.
   - The teacher approves, edits (key, distractors, misconception tags, explanation) or retires each one.
