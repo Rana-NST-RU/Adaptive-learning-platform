@@ -62,9 +62,12 @@ function toState(r: typeof schema.conceptStates.$inferSelect): ConceptState {
   };
 }
 
-/** Load states for every concept, creating missing ones from the prior. */
-export async function loadStates(userId: string, conceptIds: string[]): Promise<Record<string, ConceptState>> {
-  if (conceptIds.length === 0) return {};
+/**
+ * States for every concept without writing anything: missing ones come from the
+ * prior, exactly as loadStates would create them (the teacher's view, Step 52).
+ */
+export async function peekStates(userId: string, conceptIds: string[]): Promise<{ states: Record<string, ConceptState>; fresh: ConceptState[] }> {
+  if (conceptIds.length === 0) return { states: {}, fresh: [] };
   const rows = await db
     .select()
     .from(schema.conceptStates)
@@ -72,15 +75,22 @@ export async function loadStates(userId: string, conceptIds: string[]): Promise<
   const states: Record<string, ConceptState> = Object.fromEntries(rows.map((r) => [r.conceptId, toState(r)]));
 
   const missing = conceptIds.filter((id) => !states[id]);
-  if (missing.length) {
-    const profile = await db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, userId) });
-    const prior = priorFor(profile?.selfRatedLevel ?? 2);
-    const fresh = missing.map((id) => newConceptState(id, prior));
+  if (!missing.length) return { states, fresh: [] };
+  const profile = await db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, userId) });
+  const prior = priorFor(profile?.selfRatedLevel ?? 2);
+  const fresh = missing.map((id) => newConceptState(id, prior));
+  for (const s of fresh) states[s.conceptId] = s;
+  return { states, fresh };
+}
+
+/** Load states for every concept, creating missing ones from the prior. */
+export async function loadStates(userId: string, conceptIds: string[]): Promise<Record<string, ConceptState>> {
+  const { states, fresh } = await peekStates(userId, conceptIds);
+  if (fresh.length) {
     await db
       .insert(schema.conceptStates)
       .values(fresh.map((s) => ({ userId, conceptId: s.conceptId, pKnown: s.pKnown, ability: s.ability })))
       .onConflictDoNothing();
-    for (const s of fresh) states[s.conceptId] = s;
   }
   return states;
 }

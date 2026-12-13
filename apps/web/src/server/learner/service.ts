@@ -24,6 +24,8 @@ import {
   placementEstimates,
   placementUpdate,
   type AffectEstimate,
+  type ConceptNode,
+  type ConceptState,
   type NextAction,
   type UxPolicy,
 } from '@alp/engine';
@@ -669,13 +671,17 @@ export async function getHint(userId: string, sessionId: string, itemId: string)
 
 // ── Overview (open learner model) ──────────────────────────────────────────
 
-export async function learnerOverview(userId: string, courseId: string) {
-  const { concepts, nodes } = await loadGraph(courseId);
-  const states = await loadStates(userId, nodes.map((n) => n.id));
-  const signals = await recentSignals(userId);
-  const now = new Date();
-
-  const conceptViews = nodes.map((n) => {
+/**
+ * The per-concept numbers on the learner's insights page. The teacher's
+ * drill-down (Step 52) uses the same function, so both see the same numbers.
+ */
+export function conceptViewsOf(
+  concepts: Awaited<ReturnType<typeof loadGraph>>['concepts'],
+  nodes: ConceptNode[],
+  states: Record<string, ConceptState>,
+  now: Date,
+) {
+  return nodes.map((n) => {
     const s = states[n.id]!;
     const c = concepts.find((x) => x.id === n.id)!;
     return {
@@ -696,6 +702,15 @@ export async function learnerOverview(userId: string, courseId: string) {
         .map(([id]) => c.misconceptions.find((m) => m.id === id)?.description ?? id),
     };
   });
+}
+
+export async function learnerOverview(userId: string, courseId: string) {
+  const { concepts, nodes } = await loadGraph(courseId);
+  const states = await loadStates(userId, nodes.map((n) => n.id));
+  const signals = await recentSignals(userId);
+  const now = new Date();
+
+  const conceptViews = conceptViewsOf(concepts, nodes, states, now);
 
   const [{ total }] = await db.select({ total: count() }).from(schema.attempts).where(eq(schema.attempts.userId, userId));
   const activity = await db
