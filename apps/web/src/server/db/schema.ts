@@ -67,8 +67,56 @@ export const users = pgTable('users', {
   /** Asked at sign-up since Step 50 (month and year only, no day): under-16s need consent. Null for older accounts. */
   birthYear: integer('birth_year'),
   birthMonth: integer('birth_month'),
+  /** When the owner proved the address (Phase J). Unverified accounts get no emails except the verification itself and can't become teachers. */
+  emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
+
+/**
+ * One signed-in browser (Phase J). The session cookie's JWT carries this id;
+ * a session ends when it is revoked (sign out, password change or reset,
+ * "sign out everywhere"), passes its absolute expiry, or sits idle too long.
+ */
+export const authSessions = pgTable(
+  'auth_sessions',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    userAgent: text('user_agent'),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('auth_sessions_user').on(t.userId)],
+);
+
+/** Single-use emailed links (Phase J): verify an address, reset a password. Only a hash of the token is stored. */
+export const emailTokens = pgTable(
+  'email_tokens',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['verify', 'reset'] }).notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('email_tokens_user').on(t.userId, t.kind)],
+);
+
+/** Attempts counted for rate limits on sign-in, sign-up and emailed links (Phase J); pruned daily. */
+export const rateEvents = pgTable(
+  'rate_events',
+  {
+    id: id(),
+    bucket: text('bucket').notNull(),
+    key: text('key').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('rate_events_lookup').on(t.bucket, t.key, t.at)],
+);
 
 /**
  * Consent for a learner under 16 (Step 50): from a parent by email (ages
