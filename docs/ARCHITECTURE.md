@@ -376,6 +376,21 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
 - **Staff:** `setRole` refuses teacher or admin for anyone under 18.
 - **Draft school terms:** `docs/SCHOOL_DATA_TERMS.md`, with open questions for the legal review.
 
+### 4.12 Classes (Step 51)
+
+- **Tables:** `cohorts` (teacher, course, name, unique `join_code`, `closed_at`) and `cohort_members` (`pending` or `active`, the `consent_id` it created, `agreed_notice`). Migration 0011.
+- **Codes** (`cohorts/codes.ts`): 8 characters from 32 letters and digits without look-alikes (40 bits), shown as `ABCD-EFGH`; typing ignores case, spaces and dashes.
+- **Opening:** a teacher opens a class on a ready course that is ready-made or theirs. An admin can open one on any ready course.
+- **Joining** (`cohorts/service.ts` `joinCohort`, open to waiting accounts):
+  - the learner must tick that they've read what the teacher will see (`TEACHER_CAN_SEE`);
+  - 16 and over: active at once, and enrolled in the course;
+  - under 16: `pending` until the teacher confirms them (your choice). Confirming calls `grantSchoolConsent` in the same transaction and enrols them. This applies even to a 13–15-year-old a parent already approved: the teacher still confirms the child is in the class.
+- **Ending:** leaving, removal and closing all go through `endMembership`, which withdraws the consent that membership created.
+  - Retention deletes a paused under-16 only 30 days after the latest withdrawal (or sign-up), so leaving by mistake can be undone by rejoining.
+  - Enrolments and progress stay with the learner. So a learner who leaves a class on a teacher's own course can still practise it from their dashboard; whether that should close is for Step 54 (publishing courses to classes).
+- **Course access:** `visibleCourses` also covers the course of any open class the learner is an active member of. `enroll` uses the same rule, so a teacher's own course opens to their class and closes when the class does.
+- **Teacher scope:** `cohortForTeacher` gives a 404 for a class the teacher doesn't run (admins see all). The class page shows learners' names only, with no emails or birth dates. Progress per learner comes in Step 52.
+
 ## 5. RAG design
 
 ### 5.1 Sources

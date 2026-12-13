@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 51** (Phase I, cohorts; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 52** (Phase I, teacher dashboard for class progress; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -239,10 +239,30 @@ Groundwork that already exists:
     - schedule `/api/cron/retention` daily;
     - set up Resend so parent emails actually send.
   - *In Step 51:* class joining records school consent and shows the teacher-visibility notice; deleting a school's class data when its agreement ends.
-- [ ] **Step 51: cohorts (classes).**
+- [x] **Step 51: cohorts (classes).**
   - Schema and migration: `cohorts` (teacher, course, name, join code) and `cohort_members`.
   - A teacher creates a cohort for a course and shares a join code; a learner joins with the code (one more onboarding option, with the Step 50 consent).
   - Learners see which cohorts they're in and can leave one.
+  - *Your choices:* the teacher confirms each under-16 who joins (their confirmation is the school's consent); leaving, removal or closing the class withdraws it, and the account pauses, then is deleted 30 days later with no other approval.
+  - *Done:*
+    - migration 0011 (`cohorts`, `cohort_members`);
+    - `server/cohorts/` (`codes.ts`, `service.ts`);
+    - teacher routes `api/teach/cohorts…` (open, list, detail, confirm, remove, close) and pages `/teach` (classes) and `/teach/classes/[id]`;
+    - learner routes `api/cohorts…` (mine, join, leave), open to waiting accounts;
+    - `/classes`, plus the join form on `/consent` and a link from onboarding and `/learn`;
+    - joining shows what teachers can and can't see and needs a tick;
+    - `visibleCourses` and `enroll` include an open class's course;
+    - retention waits 30 days after a withdrawal;
+    - the school terms now describe closing a class.
+  - *Tests:*
+    - unit: codes (2);
+    - integration `cohorts.test.ts` (8; breaking the teacher scope or the withdrawal fails 2 each);
+    - e2e `classes.e2e.ts`: a teacher opens a class, an 11-year-old joins from the waiting page, the teacher confirms, the child is in the course, leaving pauses them.
+  - *Done from Step 49:* "a teacher sees only their own" for classes.
+  - *Open:*
+    - a learner who leaves a class on a teacher's own course keeps their enrolment in it (Step 54 decides);
+    - join attempts aren't rate-limited (40-bit codes, sign-in needed);
+    - no teacher guide yet (see "Throughout").
 - [ ] **Step 52: teacher dashboard for class progress.**
   - Per cohort, a concept × learner grid of mastery (reusing `effectiveMastery`, the same numbers as the learner's knowledge map).
   - Who is stuck: struggling or disengaged affect, repeated misconceptions.

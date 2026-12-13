@@ -42,7 +42,8 @@
 
 - **Within their own class and course only** (Steps 51–52): the learner's name, mastery by concept, right and wrong answers with the misconceptions behind them, placement results, activity and streaks.
 - **Never:** tutor chats, the assistants' memory notes, email addresses, birth dates, or other courses.
-- Learners see this list and agree to it when they join a class, and can leave a class at any time.
+- Learners see this list and agree to it when they join a class (the notice version is stored with the membership), and can leave a class at any time.
+- **A learner under 16 joins only when the teacher confirms them** in the class. That confirmation is the school's consent, recorded with the teacher's name. A join code alone isn't enough, so a leaked code can't approve a stranger.
 
 ## 5. Retention and deletion
 
@@ -50,7 +51,7 @@
 - **Agent run logs:** the content sent to and returned by AI providers is deleted after 180 days; token counts and summaries are kept for cost accounting.
 - **Everything else:** kept while the account exists.
 - **Deletion by the learner:** from "Your data", with their password. The deletion cascades to answers, progress, chats, notes, consents, reminders and queued jobs. Courses the learner built stay, without an owner, for others learning them.
-- **When the school's agreement ends:** the operator deletes the school's class data within 30 days, or returns it on request. *(To be built with the cohort tables in Step 51; not automated yet.)*
+- **When the school's agreement ends:** the teacher (or the operator) closes the class. Every learner leaves it and the school's consent it gave is withdrawn. A learner under 16 with no other approval is paused, and retention deletes the account and all its data 30 days later. Learners 16 and over keep their own accounts. Returning data on request is a manual export for now.
 - The daily retention job (`/api/cron/retention`) must be scheduled at deployment. Until it is, retention does not happen.
 
 ## 6. Learners' and parents' rights
