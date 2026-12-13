@@ -23,15 +23,37 @@ export async function tokensUsedToday(userId?: string): Promise<number> {
   return row?.total ?? 0;
 }
 
-/** Per-user daily token budget (env `ALP_DAILY_TOKEN_BUDGET`). */
-export function userDailyBudget(): number {
-  return Number(process.env.ALP_DAILY_TOKEN_BUDGET ?? 400_000);
-}
-
 /** Daily token budget for the whole server (env `ALP_GLOBAL_DAILY_TOKEN_BUDGET`; unset means none). Step 56. */
 export function globalDailyBudget(): number | null {
   const v = Number(process.env.ALP_GLOBAL_DAILY_TOKEN_BUDGET);
   return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/** The most of the server-wide budget one person may use in a day (env `ALP_USER_BUDGET_SHARE`, default a quarter). Phase J. */
+export function userBudgetShare(): number {
+  const v = Number(process.env.ALP_USER_BUDGET_SHARE);
+  return Number.isFinite(v) && v > 0 && v <= 1 ? v : 0.25;
+}
+
+/**
+ * Per-user daily token budget: `ALP_DAILY_TOKEN_BUDGET`, and never more than
+ * the user's share of the server-wide budget, so one heavy user can't use it
+ * up for everyone (Phase J).
+ */
+export function userDailyBudget(): number {
+  const own = Number(process.env.ALP_DAILY_TOKEN_BUDGET ?? 400_000);
+  const global = globalDailyBudget();
+  return global === null ? own : Math.min(own, Math.floor(global * userBudgetShare()));
+}
+
+export type Allowance = { used: number; budget: number; exhausted: 'user' | 'global' | null };
+
+/** Where a user stands against today's budgets, for in-app messages and up-front refusals. */
+export async function aiAllowance(userId: string): Promise<Allowance> {
+  const [used, global] = await Promise.all([tokensUsedToday(userId), globalDailyBudget() === null ? Promise.resolve(0) : tokensUsedToday()]);
+  const budget = userDailyBudget();
+  const cap = globalDailyBudget();
+  return { used, budget, exhausted: cap !== null && global >= cap ? 'global' : used >= budget ? 'user' : null };
 }
 
 /** Whether agents can run now: a provider is configured and the admin's flags allow it. */
