@@ -9,6 +9,7 @@ import { asc, eq, ilike, or } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { HttpError, type CurrentUser } from '../auth';
 import type { Role } from '../access';
+import { ageAt, STAFF_AGE } from '../privacy/age';
 
 export interface UserRow {
   id: string;
@@ -45,6 +46,9 @@ export async function setRole(userId: string, toRole: Role, change: Change) {
       if (target.id === change.actor.id) throw new HttpError(403, 'You can’t change your own role');
       if (target.role === 'admin') throw new HttpError(403, 'Admin roles are changed from the server command line');
     }
+    // Teachers and admins see other people's data, so they must be adults (Step 50). Unknown ages (older accounts) are allowed.
+    const age = ageAt(target, new Date());
+    if (toRole !== 'learner' && age !== null && age < STAFF_AGE) throw new HttpError(403, `Teachers and admins must be ${STAFF_AGE} or over`);
     if (target.role === toRole) return { id: target.id, role: toRole, changed: false };
     await tx.update(schema.users).set({ role: toRole }).where(eq(schema.users.id, target.id));
     await tx.insert(schema.roleChanges).values({

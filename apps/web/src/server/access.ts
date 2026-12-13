@@ -25,6 +25,14 @@ export async function requireRole(role: PortalRole): Promise<CurrentUser> {
   return user;
 }
 
+/** For learner pages: sign-in when signed out, the consent page while an under-16 waits for approval (Step 50). */
+export async function requireActivePage(): Promise<CurrentUser> {
+  const user = await getUser();
+  if (!user) redirect('/login');
+  if (user.consent !== 'ok') redirect('/consent');
+  return user;
+}
+
 /** For pages: sign-in when signed out; a plain 404 otherwise, so learners don't learn the portal exists. */
 export async function requireRolePage(role: PortalRole): Promise<CurrentUser> {
   const user = await getUser();

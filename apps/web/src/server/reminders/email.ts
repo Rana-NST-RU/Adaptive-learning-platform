@@ -18,7 +18,7 @@ export interface Email {
 
 const SHOWN = 5;
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export function reminderEmail(i: ReminderEmailInput): Email {
   const base = i.appUrl.replace(/\/+$/, '');

@@ -4,6 +4,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import { eq } from 'drizzle-orm';
 import { db, schema } from './db';
+import { consentState, type ConsentState } from './privacy/state';
 
 const COOKIE = 'alp_session';
 const MAX_AGE_S = 60 * 60 * 24 * 30;
@@ -41,7 +42,16 @@ export async function endUserSession() {
   (await cookies()).delete(COOKIE);
 }
 
-export type CurrentUser = { id: string; email: string; name: string; role: 'learner' | 'teacher' | 'admin' };
+export type CurrentUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: 'learner' | 'teacher' | 'admin';
+  birthYear: number | null;
+  birthMonth: number | null;
+  /** 'ok', or whose consent an under-16 still needs (Step 50). */
+  consent: ConsentState;
+};
 
 export async function getUser(): Promise<CurrentUser | null> {
   const token = (await cookies()).get(COOKIE)?.value;
@@ -50,7 +60,9 @@ export async function getUser(): Promise<CurrentUser | null> {
     const { payload } = await jwtVerify(token, secret());
     if (!payload.sub) return null;
     const u = await db.query.users.findFirst({ where: eq(schema.users.id, payload.sub) });
-    return u ? { id: u.id, email: u.email, name: u.name, role: u.role } : null;
+    if (!u) return null;
+    const user = { id: u.id, email: u.email, name: u.name, role: u.role, birthYear: u.birthYear, birthMonth: u.birthMonth };
+    return { ...user, consent: await consentState(user) };
   } catch {
     return null;
   }
@@ -65,8 +77,14 @@ export class HttpError extends Error {
   }
 }
 
-export async function requireUser(): Promise<CurrentUser> {
+/**
+ * The signed-in user, or 401. An under-16 waiting for consent gets 403 unless
+ * the route passes `pendingOk` (signing out, asking for consent, and
+ * downloading or deleting their data).
+ */
+export async function requireUser({ pendingOk = false }: { pendingOk?: boolean } = {}): Promise<CurrentUser> {
   const u = await getUser();
   if (!u) throw new HttpError(401, 'Not signed in');
+  if (u.consent !== 'ok' && !pendingOk) throw new HttpError(403, 'Your account needs approval from a parent or your school first');
   return u;
 }
