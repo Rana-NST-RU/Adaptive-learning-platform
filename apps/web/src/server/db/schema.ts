@@ -64,8 +64,37 @@ export const users = pgTable('users', {
   name: text('name').notNull(),
   passwordHash: text('password_hash').notNull(),
   role: text('role', { enum: ['learner', 'teacher', 'admin'] }).notNull().default('learner'),
+  /** Asked at sign-up since Step 50 (month and year only, no day): under-16s need consent. Null for older accounts. */
+  birthYear: integer('birth_year'),
+  birthMonth: integer('birth_month'),
   createdAt: createdAt(),
 });
+
+/**
+ * Consent for a learner under 16 (Step 50): from a parent by email (ages
+ * 13–15) or from a school through a class (any age; the only route under 13).
+ * The parent's link token is stored as a SHA-256 hash.
+ */
+export const consents = pgTable(
+  'consents',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['parent', 'school'] }).notNull(),
+    parentEmail: text('parent_email'),
+    tokenHash: text('token_hash').unique(),
+    status: text('status', { enum: ['pending', 'granted', 'declined', 'withdrawn'] }).notNull().default('pending'),
+    /** A pending parent request can't be approved after this. */
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    /** The teacher who vouched, for school consent. */
+    grantedBy: uuid('granted_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The privacy notice version the consent was given against. */
+    noticeVersion: text('notice_version').notNull(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('consents_user').on(t.userId, t.createdAt)],
+);
 
 /**
  * Every role change (Step 49), from the admin page (changedBy is the admin) or
