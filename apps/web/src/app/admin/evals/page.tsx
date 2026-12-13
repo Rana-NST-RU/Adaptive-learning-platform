@@ -1,14 +1,26 @@
 import { requireRolePage } from '@/server/access';
-import { evalReports } from '@/server/admin/console';
+import { evalReports, reviewPrecision } from '@/server/admin/console';
 import { when } from '@/lib/format';
 
 // Eval results (Step 56): the latest report of each suite. Stored history over time comes in Phase J.
 export default async function AdminEvalsPage() {
   await requireRolePage('admin');
-  const reports = await evalReports();
+  const [reports, review] = await Promise.all([evalReports(), reviewPrecision()]);
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-bold">Evals</h1>
+      <section className="card p-5" data-testid="review-precision">
+        <h2 className="mb-1 font-semibold">Review-queue precision (last {review.days} days)</h2>
+        {review.precision === null ? (
+          <p className="muted text-sm">No reviewed questions yet.</p>
+        ) : (
+          <p className="text-sm">
+            {Math.round(review.precision * 100)}% of reviewed questions were changed: {review.edited} edited and {review.retired} retired of {review.decided};{' '}
+            {review.approved} approved as they were.
+          </p>
+        )}
+        <p className="muted text-sm">First decision on each Author or seed question. Low means the queue sends reviewers questions that were fine.</p>
+      </section>
       <p className="muted text-sm">The latest report of each suite on this server (evals/reports). History over time and drift alerts come later (Phase J).</p>
       {reports.length === 0 ? (
         <p className="muted text-sm">No eval reports on this server.</p>

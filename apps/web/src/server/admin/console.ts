@@ -286,6 +286,32 @@ export async function adminLog(limit = 30) {
     .limit(limit);
 }
 
+// ── Review-queue precision ───────────────────────────────────────────────────
+
+/**
+ * Online metric for the review queue (EVALS §8, Phase I): of the Author's and
+ * seed questions a reviewer decided on in the last `days`, the share they
+ * changed (edited or retired) rather than approved as they were. Counts each
+ * question's first decision only. High means the queue flags real problems;
+ * low means it wastes reviewers' time.
+ */
+export async function reviewPrecision(days = 90, now = new Date()) {
+  const since = new Date(now.getTime() - days * 86_400_000);
+  const rows = await db.execute<{ decided: number; edited: number; retired: number }>(sql`
+    with first as (
+      select distinct on (r.item_id) r.action
+      from item_reviews r join items i on i.id = r.item_id
+      where r.action <> 'create' and i.source <> 'teacher' and r.created_at >= ${since.toISOString()}
+      order by r.item_id, r.created_at
+    )
+    select count(*)::int as decided,
+      (count(*) filter (where action = 'edit'))::int as edited,
+      (count(*) filter (where action = 'retire'))::int as retired
+    from first`);
+  const r = rows[0] ?? { decided: 0, edited: 0, retired: 0 };
+  return { days, ...r, approved: r.decided - r.edited - r.retired, precision: r.decided ? (r.edited + r.retired) / r.decided : null };
+}
+
 // ── Eval reports ─────────────────────────────────────────────────────────────
 
 export interface EvalReportSummary {
