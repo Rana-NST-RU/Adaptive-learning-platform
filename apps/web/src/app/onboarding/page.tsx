@@ -4,7 +4,7 @@ import { asc, desc, sql } from 'drizzle-orm';
 import { db, schema } from '@/server/db';
 import { Onboarding } from '@/components/Onboarding';
 import { visibleCourses } from '@/server/learner/visibility';
-import { agentsEnabled } from '@/server/agents/runtime';
+import { agentsOn } from '@/server/agents/runtime';
 
 export default async function OnboardingPage() {
   const user = await requireActivePage();
@@ -15,7 +15,7 @@ export default async function OnboardingPage() {
       <Onboarding
       name={user.name}
       courses={courses.map((c) => ({ id: c.id, title: c.title, description: c.description }))}
-      canBuild={agentsEnabled()}
+      canBuild={(await agentsOn())}
       />
       <p className="muted mx-auto max-w-2xl px-6 pb-12 text-sm">
         Has your teacher given you a class code?{' '}

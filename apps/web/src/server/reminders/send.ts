@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { and, eq, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { isDue } from '@alp/engine';
 import { db, schema } from '../db';
+import { currentFlags } from '../flags';
 import { visibleCourses } from '../learner/visibility';
 import { reminderEmail } from './email';
 import { sendMail } from './mail';
@@ -28,11 +29,14 @@ export interface ReminderRun {
   sent: number;
   failed: number;
   skipped: Partial<Record<Extract<ReminderDecision, { send: false }>['reason'] | 'claimed elsewhere', number>>;
+  /** Set when an admin switched reminder emails off (Step 56); nothing was sent. */
+  switchedOff?: boolean;
 }
 
 export async function sendDueReminders(now: Date = new Date()): Promise<ReminderRun> {
   const run: ReminderRun = { considered: 0, sent: 0, failed: 0, skipped: {} };
   const skip = (reason: keyof ReminderRun['skipped']) => (run.skipped[reason] = (run.skipped[reason] ?? 0) + 1);
+  if ((await currentFlags()).reminders === 'off') return { ...run, switchedOff: true }; // Step 56: admin switch
 
   const learners = await db
     .select({ profile: schema.learnerProfiles, email: schema.users.email, name: schema.users.name })

@@ -1,6 +1,6 @@
 import { requireActivePage } from '@/server/access';
 import Link from 'next/link';
-import { agentsEnabled } from '@/server/agents/runtime';
+import { agentsOn } from '@/server/agents/runtime';
 import { CourseBuilder } from '@/components/CourseBuilder';
 
 export default async function NewCoursePage() {
@@ -11,7 +11,7 @@ export default async function NewCoursePage() {
         <h1 className="text-2xl font-bold">Build a new course</h1>
         <Link href="/learn" className="btn btn-ghost">← Dashboard</Link>
       </header>
-      {agentsEnabled() ? (
+      {(await agentsOn()) ? (
         <CourseBuilder />
       ) : (
         <p className="card muted p-5">Course building uses the AI agents. Add ANTHROPIC_API_KEY to apps/web/.env.local to enable it.</p>

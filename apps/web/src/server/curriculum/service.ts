@@ -14,7 +14,7 @@ import { db, schema } from '../db';
 import { HttpError, type CurrentUser } from '../auth';
 import { hasRole } from '../access';
 import { loadGraph } from '../learner/repo';
-import { agentsEnabled, tokensUsedToday } from '../agents/runtime';
+import { agentsOn, tokensUsedToday, userDailyBudget } from '../agents/runtime';
 import { emit } from '../conductor';
 
 type Action = (typeof schema.courseEdits.$inferInsert)['action'];
@@ -104,7 +104,7 @@ export async function curriculumView(user: CurrentUser, courseId: string) {
     }),
     chunks,
     edits,
-    agents: agentsEnabled(),
+    agents: (await agentsOn()),
   };
 }
 
@@ -267,9 +267,8 @@ export async function publishCourse(user: CurrentUser, courseId: string, now = n
  */
 export async function rerunAuthor(user: CurrentUser, conceptId: string) {
   const { concept } = await conceptIn(user, conceptId);
-  if (!agentsEnabled()) throw new HttpError(503, 'Question writing is switched off on this server');
-  const budget = Number(process.env.ALP_DAILY_TOKEN_BUDGET ?? 400_000);
-  if ((await tokensUsedToday(user.id)) >= budget) throw new HttpError(429, 'You’ve used today’s AI budget. Try again tomorrow.');
+  if (!(await agentsOn())) throw new HttpError(503, 'Question writing is switched off on this server');
+  if ((await tokensUsedToday(user.id)) >= userDailyBudget()) throw new HttpError(429, 'You’ve used today’s AI budget. Try again tomorrow.');
   const [job] = await db.execute<{ status: string; recent: boolean }>(sql`
     select status, created_at > now() - make_interval(mins => ${AUTHOR_COOLDOWN_MIN}) as recent from jobs
     where dedupe_key = ${`author:${conceptId}`} order by created_at desc limit 1`);

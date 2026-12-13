@@ -49,6 +49,7 @@ export type WebSearchPlan =
 
 /** How this run can search the web. `maxUses` caps searches per run. */
 export function webSearchFor(run: RunContext, maxUses = 4): WebSearchPlan {
+  if (run.webSearch === false) return { kind: 'none' };
   if (tavilyKey()) {
     let used = 0;
     const tool = betaZodTool({

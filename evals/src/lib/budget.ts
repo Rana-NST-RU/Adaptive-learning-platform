@@ -9,18 +9,7 @@ import { config as loadEnv } from 'dotenv';
 import type { AgentName, RunContext, Usage } from '../../../apps/web/src/server/agents/llm';
 import { agentsEnabled, resolveAgent } from '../../../apps/web/src/server/agents/llm';
 import { BudgetExceededError } from '../../../apps/web/src/server/agents/providers/types';
-
-/**
- * USD per million tokens. Anthropic first-party rates (cache writes billed at
- * 1.25× input); Groq rates from console.groq.com/docs/models (no caching).
- */
-const PRICES: Record<string, { input: number; output: number; cacheRead: number }> = {
-  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1 },
-  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01 },
-  'openai/gpt-oss-120b': { input: 0.33, output: 0.71, cacheRead: 0.33 },
-  'openai/gpt-oss-20b': { input: 0.17, output: 0.36, cacheRead: 0.17 },
-};
+import { PRICES } from '../../../apps/web/src/server/agents/prices';
 
 export class BudgetStop extends Error {}
 

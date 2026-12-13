@@ -33,6 +33,8 @@ export interface RunContext {
   model: string;
   recordUsage(u: Usage | null | undefined): void;
   recordTool(name: string, input: unknown, ok: boolean): void;
+  /** False when an admin switched web search off (Step 56); unset in evals. */
+  webSearch?: boolean;
 }
 
 export interface ChatTurn {

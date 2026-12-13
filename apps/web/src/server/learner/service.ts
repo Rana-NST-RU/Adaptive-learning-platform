@@ -34,7 +34,7 @@ import type { ItemOption, SessionPlan } from '../db/schema';
 import { HttpError } from '../auth';
 import { visibleCourses } from './visibility';
 import { emit, type ConductorEvent } from '../conductor';
-import { agentsEnabled } from '../agents/runtime';
+import { agentsOn } from '../agents/runtime';
 import { gradeOpenResponse, gradeToCorrect } from '../agents/diagnostician';
 import { matchesByRule } from '../agents/grader';
 import { examplesOf, gradeCode, type CodeGrade } from '../code/exercise';
@@ -92,7 +92,7 @@ export interface StepView {
 
 /** Whether questions for a concept with an empty pool are on their way (see StepView.questions). */
 async function questionStatus(conceptId: string): Promise<NonNullable<StepView['questions']>> {
-  if (!agentsEnabled()) return 'unavailable';
+  if (!(await agentsOn())) return 'unavailable';
   const [job] = await db
     .select({ status: schema.jobs.status })
     .from(schema.jobs)
@@ -338,7 +338,7 @@ export async function nextStep(userId: string, sessionId: string): Promise<StepV
     why,
     plan,
     progress,
-    agents: agentsEnabled(),
+    agents: (await agentsOn()),
     placement: null,
     ...(!itemRow && action.kind !== 'break' && action.conceptId ? { questions: await questionStatus(action.conceptId) } : {}),
   };
@@ -376,7 +376,7 @@ async function placementStep(
       correct: signals.filter((a) => a.correct).length,
       minutes: Math.round((Date.now() - session.startedAt.getTime()) / 60_000),
     },
-    agents: agentsEnabled(),
+    agents: (await agentsOn()),
     placement: { asked, min: PLACEMENT.minQuestions, max: PLACEMENT.maxQuestions },
   };
 }
@@ -419,7 +419,7 @@ async function gradeResponse(userId: string, item: typeof schema.items.$inferSel
   let gradedBy: 'rule' | 'agent' | 'run' = 'rule';
   let agentFeedback: string | null = null;
 
-  if (item.format === 'short_answer' && !correct && agentsEnabled()) {
+  if (item.format === 'short_answer' && !correct && (await agentsOn())) {
     const concept = (await db.query.concepts.findFirst({ where: eq(schema.concepts.id, item.conceptId) }))!;
     try {
       const g = await gradeOpenResponse({ userId, item, concept, response });
@@ -751,7 +751,7 @@ export async function sessionReflection(userId: string, sessionId: string) {
   const s = await getSession(userId, sessionId);
   const reflection = s.summary?.reflection ?? null;
   if (reflection) return { status: 'ready' as const, reflection };
-  if (!s.endedAt || !agentsEnabled() || (s.summary?.answered ?? 0) < MIN_ANSWERS_FOR_REFLECTION) return { status: 'none' as const, reflection: null };
+  if (!s.endedAt || !(await agentsOn()) || (s.summary?.answered ?? 0) < MIN_ANSWERS_FOR_REFLECTION) return { status: 'none' as const, reflection: null };
   const job = await db.query.jobs.findFirst({
     where: eq(schema.jobs.dedupeKey, `coach:${sessionId}`),
     orderBy: desc(schema.jobs.createdAt),

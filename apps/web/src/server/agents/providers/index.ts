@@ -36,14 +36,17 @@ export function availableProviders(): ProviderName[] {
   return PREFERENCE.filter((p) => REGISTRY[p].available());
 }
 
-/** The provider for an agent (or eval role), or null when none is available. */
-export function providerNameFor(agent: string): ProviderName | null {
+/**
+ * The provider for an agent (or eval role), or null when none is available.
+ * `only` (the admin's provider flag, Step 56) narrows the choice to one provider.
+ */
+export function providerNameFor(agent: string, only: ProviderName | null = null): ProviderName | null {
   const explicit = process.env[`ALP_PROVIDER_${agent.toUpperCase()}`] ?? process.env.ALP_PROVIDER;
   if (explicit) {
     if (!isProvider(explicit)) throw new Error(`Unknown LLM provider "${explicit}" (use ${Object.keys(REGISTRY).join(' or ')})`);
-    return REGISTRY[explicit].available() ? explicit : null;
+    return REGISTRY[explicit].available() && (!only || only === explicit) ? explicit : null;
   }
-  return availableProviders()[0] ?? null;
+  return availableProviders().find((p) => !only || p === only) ?? null;
 }
 
 export function getProvider(name: ProviderName): LlmProvider {

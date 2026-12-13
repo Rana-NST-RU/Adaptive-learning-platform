@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { requireUser, HttpError } from '@/server/auth';
 import { handler } from '@/server/http';
-import { agentsEnabled } from '@/server/agents/runtime';
+import { agentsOn } from '@/server/agents/runtime';
 import { parseFile, parseUrl, ParseError } from '@/server/rag/parse';
 import { requestCourse, type CourseSource } from '@/server/courses/request';
 
@@ -14,7 +14,7 @@ const Fields = z.object({
 
 export const POST = handler(async (req: Request) => {
   const user = await requireUser();
-  if (!agentsEnabled()) throw new HttpError(503, 'Course building needs the AI agents, which are not configured on this server.');
+  if (!(await agentsOn())) throw new HttpError(503, 'Course building needs the AI agents, which are not configured on this server.');
   const form = await req.formData();
   const { goal, url } = Fields.parse({ goal: form.get('goal'), url: form.get('url') ?? undefined });
   const files = form.getAll('files').filter((f): f is File => f instanceof File && f.size > 0);

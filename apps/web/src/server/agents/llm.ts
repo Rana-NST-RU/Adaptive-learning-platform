@@ -9,23 +9,30 @@
 import 'server-only';
 import type { z } from 'zod';
 import { getProvider, modelFor as providerModelFor, providerNameFor } from './providers';
-import { AgentError, type AgentName, type RunContext, type StreamHooks, type StreamingToolAgentOpts, type StructuredOpts, type ToolAgentOpts } from './providers/types';
+import { AgentError, type AgentName, type ProviderName, type RunContext, type StreamHooks, type StreamingToolAgentOpts, type StructuredOpts, type ToolAgentOpts } from './providers/types';
 
 export * from './providers/types';
 export { availableProviders, providerNameFor } from './providers';
 
-/** Agents run only when some LLM provider is configured. */
-export function agentsEnabled(): boolean {
+/** Runtime switches from the admin console (server/flags.ts); evals pass none. */
+export interface AgentGate {
+  agents: boolean;
+  provider: ProviderName | null;
+}
+
+/** Agents run only when some LLM provider is configured (and, with a gate, the admin hasn't switched them off). */
+export function agentsEnabled(gate?: AgentGate): boolean {
+  if (gate && !gate.agents) return false;
   try {
-    return providerNameFor('default') !== null;
+    return providerNameFor('default', gate?.provider ?? null) !== null;
   } catch {
     return false; // ALP_PROVIDER names an unknown provider
   }
 }
 
 /** Provider + model for an agent. Throws when no provider is available (callers check agentsEnabled first). */
-export function resolveAgent(agent: AgentName | string): { provider: NonNullable<ReturnType<typeof providerNameFor>>; model: string } {
-  const provider = providerNameFor(agent);
+export function resolveAgent(agent: AgentName | string, only: ProviderName | null = null): { provider: ProviderName; model: string } {
+  const provider = providerNameFor(agent, only);
   if (!provider) throw new AgentError(`No LLM provider available for ${agent}: set GROQ_API_KEY or ANTHROPIC_API_KEY`);
   return { provider, model: providerModelFor(agent, provider) };
 }
