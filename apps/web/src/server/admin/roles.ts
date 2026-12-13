@@ -45,6 +45,9 @@ export async function setRole(userId: string, toRole: Role, change: Change) {
       if (toRole === 'admin') throw new HttpError(403, 'Admins are made from the server command line');
       if (target.id === change.actor.id) throw new HttpError(403, 'You can’t change your own role');
       if (target.role === 'admin') throw new HttpError(403, 'Admin roles are changed from the server command line');
+      // Phase J (soft gate): staff must have proved their email address.
+      if (toRole === 'teacher' && target.role !== 'teacher' && !target.emailVerifiedAt)
+        throw new HttpError(409, `${target.name} hasn’t confirmed their email address yet`);
     }
     // Teachers and admins see other people's data, so they must be adults (Step 50). Unknown ages (older accounts) are allowed.
     const age = ageAt(target, new Date());

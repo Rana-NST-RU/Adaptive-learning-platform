@@ -18,6 +18,7 @@ export async function exportData(userId: string) {
       role: schema.users.role,
       birthYear: schema.users.birthYear,
       birthMonth: schema.users.birthMonth,
+      emailVerifiedAt: schema.users.emailVerifiedAt,
       createdAt: schema.users.createdAt,
     })
     .from(schema.users)
@@ -50,6 +51,11 @@ export async function exportData(userId: string) {
     reminders: await db.select().from(schema.reminderLog).where(by(schema.reminderLog)),
     uploads: await db.select().from(schema.documents).where(eq(schema.documents.ownerId, userId)),
     agentRuns: await db.select().from(schema.agentRuns).where(by(schema.agentRuns)),
+    // Phase J: where the account is signed in (no tokens, which aren't stored in the clear anyway).
+    signIns: await db
+      .select({ createdAt: schema.authSessions.createdAt, lastSeenAt: schema.authSessions.lastSeenAt, userAgent: schema.authSessions.userAgent, revokedAt: schema.authSessions.revokedAt })
+      .from(schema.authSessions)
+      .where(by(schema.authSessions)),
   };
 }
 

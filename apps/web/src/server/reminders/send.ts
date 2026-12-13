@@ -42,7 +42,8 @@ export async function sendDueReminders(now: Date = new Date()): Promise<Reminder
     .select({ profile: schema.learnerProfiles, email: schema.users.email, name: schema.users.name })
     .from(schema.learnerProfiles)
     .innerJoin(schema.users, eq(schema.users.id, schema.learnerProfiles.userId))
-    .where(and(eq(schema.learnerProfiles.remindersEnabled, true), isNotNull(schema.learnerProfiles.unsubscribeToken)));
+    // Phase J: never email an address its owner hasn't confirmed.
+    .where(and(eq(schema.learnerProfiles.remindersEnabled, true), isNotNull(schema.learnerProfiles.unsubscribeToken), isNotNull(schema.users.emailVerifiedAt)));
 
   for (const { profile: p, email, name } of learners) {
     run.considered++;

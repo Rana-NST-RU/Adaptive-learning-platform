@@ -7,6 +7,8 @@
 //   deleted with all its data; so is one whose approval was withdrawn (a parent
 //   withdrew, or it left the class that approved it) that long ago and not
 //   replaced.
+// - Phase J housekeeping: rate-limit counts older than a day, used or expired
+//   email links after a week, and ended sign-in sessions after 30 days.
 
 import 'server-only';
 import { and, eq, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
@@ -51,5 +53,26 @@ export async function runRetention(now = new Date()) {
       await tx.delete(schema.users).where(inArray(schema.users.id, unapproved));
     });
   }
-  return { chatsDeleted: chats.length, agentRunsStripped: runs.length, unapprovedAccountsDeleted: unapproved.length };
+
+  const dayAgo = new Date(now.getTime() - DAY);
+  const weekAgo = new Date(now.getTime() - 7 * DAY);
+  const monthAgo = new Date(now.getTime() - 30 * DAY);
+  const rate = await db.delete(schema.rateEvents).where(lt(schema.rateEvents.at, dayAgo)).returning({ id: schema.rateEvents.id });
+  const links = await db
+    .delete(schema.emailTokens)
+    .where(or(lt(schema.emailTokens.expiresAt, weekAgo), lt(schema.emailTokens.usedAt, weekAgo)))
+    .returning({ id: schema.emailTokens.id });
+  const ended = await db
+    .delete(schema.authSessions)
+    .where(or(lt(schema.authSessions.expiresAt, monthAgo), lt(schema.authSessions.revokedAt, monthAgo), lt(schema.authSessions.lastSeenAt, monthAgo)))
+    .returning({ id: schema.authSessions.id });
+
+  return {
+    chatsDeleted: chats.length,
+    agentRunsStripped: runs.length,
+    unapprovedAccountsDeleted: unapproved.length,
+    rateEventsDeleted: rate.length,
+    emailLinksDeleted: links.length,
+    sessionsDeleted: ended.length,
+  };
 }
