@@ -59,7 +59,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | curriculum (Step 54) | `teach/courses/[id]` (GET view, POST reorder / add_prerequisite / remove_prerequisite / publish), `teach/concepts/[id]` (POST rename / split / link_material / rerun_author); each starts with `requireRole` |
 | classes (Step 51) | `cohorts` (GET mine), `cohorts/join` (POST code + agreed), `cohorts/[id]` (DELETE leave); open to accounts waiting for approval |
 
-Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`; sessions backed by `auth_sessions`: `startUserSession`, `endUserSession`, `revokeSessions`, `currentSessionId`), accounts in `src/server/accounts.ts` (verification, reset, change, `liveSessions`), rate limits in `src/server/ratelimit.ts`; role guards in `src/server/access.ts` (`hasRole`, `requireRole`, `requireRolePage`; `access.test.ts` checks every portal file uses them).
+Route helpers live in `src/server/http.ts` (`handler`, `body` with zod; `handler` refuses cross-site state changes via `src/server/csrf.ts`). User-supplied links are fetched only with `src/server/net.ts` `safeGet` (SSRF guard). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`; sessions backed by `auth_sessions`: `startUserSession`, `endUserSession`, `revokeSessions`, `currentSessionId`), accounts in `src/server/accounts.ts` (verification, reset, change, `liveSessions`), rate limits in `src/server/ratelimit.ts`; role guards in `src/server/access.ts` (`hasRole`, `requireRole`, `requireRolePage`; `access.test.ts` checks every portal file uses them).
 
 ### Server (`src/server`)
 | Path | What |
@@ -110,7 +110,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
-- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget); `accounts.test.ts` (sessions, verification, reset, rate limits).
+- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget); `accounts.test.ts` (sessions, verification, reset, rate limits); `security.test.ts` (Phase J review: course scoping, join-code limit, upload cap, cross-site refusal, private links).
 - Browser (end to end): `apps/web/test/e2e/` (`*.e2e.ts`, `npm run test:e2e`); `run.ts` makes the throwaway database and blanks model keys; config in `apps/web/playwright.config.ts`.
   - Each run gets a throwaway database (`test/throwaway-db.ts`, `global-setup.ts`).
   - Agents run against a fake Claude over HTTP (`fake-claude.ts`, `agent-harness.ts`).

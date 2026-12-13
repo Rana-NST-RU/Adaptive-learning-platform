@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, security review** (authorisation on every resource id, input validation, CSRF, upload handling, dependency audit; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, per-user cost limits** (rate limits on tutor messages and course builds, a friendly in-app message at the limit; per-user and global token budgets already exist; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -396,7 +396,19 @@ Groundwork that already exists:
     - SSO, two-factor sign-in, CAPTCHA, breached-password checks and a "your password changed" email;
     - sign-up still reveals an existing email;
     - existing accounts start unverified and everyone signs in again once.
-- [ ] **Security review** of all API routes (authorisation on every resource id, input validation, CSRF, upload handling), plus dependency audit.
+- [x] **Security review** of all API routes (authorisation on every resource id, input validation, CSRF, upload handling), plus dependency audit.
+  - *Done* (findings table in `docs/SECURITY.md`):
+    - SSRF in course-from-link, fixed with `server/net.ts`;
+    - `learner/overview` and `courses/[id]` scoped to visible courses;
+    - a join-code guessing limit;
+    - an upload size cap before reading;
+    - a cross-site request guard in `handler()` (`server/csrf.ts`), with a scan that every API route uses it;
+    - `npm audit`: production 0; dev 4 moderate (esbuild dev server via drizzle-kit), accepted.
+  - *Tests:*
+    - unit `net.test.ts` (address table, loopback, rebinding by name, redirect to metadata, loops, size caps, schemes);
+    - unit `csrf.test.ts` (guard and route scan);
+    - integration `security.test.ts` (9). Removing any of the 7 fixes fails a test. The first SSRF fix missed literal IPs (Node skips the lookup for them), and the tests caught it.
+  - *Open:* security headers (CSP), the unsubscribe-on-GET trade-off, and wider per-route rate limits.
 - [ ] **Per-user cost limits:**
   - a per-user daily token budget alongside the global `ALP_DAILY_TOKEN_BUDGET`;
   - a rate limit on tutor messages and course builds;

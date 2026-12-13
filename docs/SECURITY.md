@@ -1,5 +1,36 @@
 # Security
 
+## API security review (Phase J)
+
+All 53 API route files were read for authorisation on every resource id, input validation, cross-site requests and upload handling, and the dependencies were audited. Each fix has a test, mutation-checked (`test/integration/security.test.ts`, `src/server/net.test.ts`, `src/server/csrf.test.ts`).
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| 1 | **Server-side request forgery in "build a course from a link".** The private-address check matched hostname patterns only: it missed `172.16.0.0/12`, IPv6 loopback and private ranges, names resolving to internal addresses, and redirects (followed blindly, e.g. to the cloud metadata address 169.254.169.254). The response was read whole. | High | `server/net.ts` `safeGet`: only http(s), no credentials in the link; literal IPs and every resolved address checked against a block list (loopback, private, link-local, CGNAT, reserved, multicast, NAT64, IPv4-mapped IPv6) inside the connection's own DNS lookup, so DNS rebinding can't swap addresses; at most 3 redirects, each re-checked; 15 MB cap while streaming; 15 s timeout. The fix's own first version missed that Node skips the lookup for literal IPs, and the tests caught it. |
+| 2 | **`GET /api/learner/overview` read any course by id:** its concept names and mix-ups, including teachers' drafts and other learners' own courses. | Medium | Requires `visibleCourses`. |
+| 3 | **`GET /api/courses/[id]` showed any ready course** (title, description, size) to anyone with the id. | Low | The owner, or `visibleCourses`. |
+| 4 | **Class join codes could be guessed without limit.** | Low (40-bit codes) | 10 wrong codes per account per hour. |
+| 5 | **Uploads were read whole before any size check** (route handlers have no body limit). | Medium (memory) | `Content-Length` required (411) and capped at 3 × 15 MB + 1 MB (413) before reading; file names cut to 200 characters. |
+| 6 | **Cross-site requests:** only `SameSite=Lax` protected state changes, which doesn't stop a sibling subdomain. | Low | `server/csrf.ts`, applied by `handler()` to every non-GET request: a browser's `Sec-Fetch-Site` must be same-origin (or none), and any `Origin` must match the host, forwarded host or `APP_URL`. A unit scan requires every API route to go through `handler()`, except the token-only unsubscribe link (RFC 8058 one-click posts come from mail clients). |
+
+**Checked and fine:**
+- Practice sessions, answers, hints and the tutor are tied to the learner's own session and its current or answered question.
+- Portal routes use `cohortForTeacher` and the course-owner checks (Phase I tests).
+- Parent consent and unsubscribe use 256-bit hashed tokens, or random tokens.
+- Every route parses ids with `z.uuid()` and bodies with Zod.
+- SQL is built through Drizzle with parameters; raw `sql` templates bind values.
+- React escapes output; the server-built HTML (unsubscribe page, emails) escapes or uses fixed text.
+
+**Dependencies:**
+- `npm audit --omit=dev`: 0 vulnerabilities.
+- Dev only: 4 moderate, from esbuild's development server (GHSA-67mh-4wv8-2f99) via `drizzle-kit`. drizzle-kit doesn't run that server, and the offered fix is a major downgrade, so it is accepted until drizzle-kit updates.
+
+**Still open:**
+- Content-Security-Policy and other security headers;
+- a "your password changed" email;
+- the unsubscribe link works on GET, so a mail scanner that opens links can turn reminders off (harmless but annoying);
+- per-route rate limits beyond sign-in, join codes and emailed links (Phase J "per-user cost limits").
+
 ## Accounts and sign-in (Phase J)
 
 Design: ARCHITECTURE §4.18. What it defends, and what it doesn't yet:

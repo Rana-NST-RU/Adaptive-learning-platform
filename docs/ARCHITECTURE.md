@@ -526,6 +526,13 @@ A teacher's or admin's writes reach the agents only through checked paths: focus
   - A sign-in for an unknown email still runs one bcrypt comparison, so timing doesn't reveal which emails have accounts.
 - **Retention:** rate counts after a day, used or expired links after a week, and ended sessions after 30 days. The data export includes sign-ins and the verification time; the privacy notice (version `2026-12-14`) mentions both.
 
+### 4.19 Security review (Phase J)
+
+The findings and fixes are in `docs/SECURITY.md` ("API security review"). Design points:
+- **Fetching user-supplied links** goes only through `server/net.ts` `safeGet`. It checks addresses inside the connection's DNS lookup (no rebinding), re-checks redirects, and caps size and time.
+- **Every API route goes through `handler()`** (`server/http.ts`), which refuses cross-site state changes (`server/csrf.ts`) before running anything, as well as mapping errors.
+- **Course reads by id** use `visibleCourses` (or ownership) everywhere a learner can name a course.
+
 ## 5. RAG design
 
 ### 5.1 Sources
