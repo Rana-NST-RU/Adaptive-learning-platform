@@ -139,9 +139,11 @@ export async function decideParentConsent(token: string, decision: 'approve' | '
 }
 
 /** A school's consent, given by a teacher for a learner joining their class (wired up in Step 51). */
-export async function grantSchoolConsent(learnerId: string, teacher: CurrentUser, now = new Date()) {
+export async function grantSchoolConsent(learnerId: string, teacher: CurrentUser, now = new Date(), tx: Pick<typeof db, 'insert'> = db) {
   if (teacher.role === 'learner') throw new HttpError(403, 'Not allowed');
-  await db
+  const [row] = await tx
     .insert(schema.consents)
-    .values({ userId: learnerId, kind: 'school', status: 'granted', grantedBy: teacher.id, noticeVersion: NOTICE_VERSION, decidedAt: now });
+    .values({ userId: learnerId, kind: 'school', status: 'granted', grantedBy: teacher.id, noticeVersion: NOTICE_VERSION, decidedAt: now })
+    .returning({ id: schema.consents.id });
+  return row!.id;
 }

@@ -4,10 +4,12 @@
 // - agent runs that old keep their counts and summary but lose what the model
 //   was sent and replied (it can quote the learner);
 // - an under-16's account that nobody approved within PENDING_ACCOUNT_DAYS is
-//   deleted with all its data.
+//   deleted with all its data; so is one whose approval was withdrawn (a parent
+//   withdrew, or it left the class that approved it) that long ago and not
+//   replaced.
 
 import 'server-only';
-import { and, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { CHAT_RETENTION_DAYS, PENDING_ACCOUNT_DAYS } from './age';
 import { consentState } from './state';
@@ -34,7 +36,15 @@ export async function runRetention(now = new Date()) {
     .from(schema.users)
     .where(and(isNotNull(schema.users.birthYear), lt(schema.users.createdAt, pendingCutoff), eq(schema.users.role, 'learner')));
   const unapproved: string[] = [];
-  for (const u of candidates) if ((await consentState(u, now)) !== 'ok') unapproved.push(u.id);
+  for (const u of candidates) {
+    if ((await consentState(u, now)) === 'ok') continue;
+    const [recent] = await db
+      .select({ id: schema.consents.id })
+      .from(schema.consents)
+      .where(and(eq(schema.consents.userId, u.id), eq(schema.consents.status, 'withdrawn'), gte(schema.consents.decidedAt, pendingCutoff)))
+      .limit(1);
+    if (!recent) unapproved.push(u.id);
+  }
   if (unapproved.length) {
     await db.transaction(async (tx) => {
       await tx.delete(schema.jobs).where(sql`${schema.jobs.payload}->>'userId' in ${unapproved}`);

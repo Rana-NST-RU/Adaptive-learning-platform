@@ -30,6 +30,7 @@ import {
 import { db, schema } from '../db';
 import type { ItemOption, SessionPlan } from '../db/schema';
 import { HttpError } from '../auth';
+import { visibleCourses } from './visibility';
 import { emit, type ConductorEvent } from '../conductor';
 import { agentsEnabled } from '../agents/runtime';
 import { gradeOpenResponse, gradeToCorrect } from '../agents/diagnostician';
@@ -179,8 +180,8 @@ async function getSession(userId: string, sessionId: string) {
 // ── Enrolment & sessions ───────────────────────────────────────────────────
 
 export async function enroll(userId: string, courseId: string) {
-  const course = await db.query.courses.findFirst({ where: eq(schema.courses.id, courseId) });
-  if (!course || course.status !== 'ready' || (course.ownerId && course.ownerId !== userId)) throw new HttpError(404, 'Course not available');
+  const course = await db.query.courses.findFirst({ where: and(eq(schema.courses.id, courseId), visibleCourses(userId)) });
+  if (!course) throw new HttpError(404, 'Course not available');
   const { nodes } = await loadGraph(courseId);
   const profile = await db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, userId), columns: { selfRatedLevel: true } });
   // A new enrolment starts with placement; enrolling again changes nothing.
