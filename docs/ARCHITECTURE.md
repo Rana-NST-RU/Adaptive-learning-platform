@@ -447,6 +447,16 @@ For DSA, writing code is the real skill, so the item bank has a fifth format, `c
 - **More questions:** queues the Author (`pool_low` with the teacher as the user, so it counts against the teacher's daily budget). Refused with 503 when agents are off, 429 over budget or within the 15-minute cooldown, and 409 while a run is queued or running.
 - **Audit:** `course_edits` records every change (action, who, detail); the editor shows the recent ones.
 
+### 4.16 Teacher actions on learners (Step 55)
+
+- **Scope:** `cohorts/actions.ts`; every action goes through `cohortForTeacher` (404 outside the teacher's own classes; admins see all). A closed class gives 409. Every action is recorded in `teacher_actions` (set_goal, clear_goal, reset_placement, note), and the learner drill-down lists the 20 newest.
+- **Focus goals** (`teacher_goals`): 1–5 concepts from the class's course, with an optional deadline (YYYY-MM-DD, not in the past). A goal targets the whole class (`user_id` null) or one active member. A new goal for the same target replaces the live one.
+  - `teacherFocusFor(user, course)` merges the live goals that apply to the learner: their own or their class's; active membership in an open class; not cleared; deadline not passed. It keeps the earliest deadline.
+  - **Director:** the snapshot carries `teacher {focus, allowed, deadline}`, where `allowed` is the focus concepts plus their direct prerequisites. The prompt shows a "Teacher's focus" line. `validatePlan` rejects a plan whose `focusConcept` lies outside that set while any focus concept is unmastered; null stays allowed, so review and placement still work. Once every focus concept is mastered, the constraint lapses.
+  - The learner's dashboard shows "Your teacher's focus" with the deadline.
+- **Reset placement:** rewrites the enrolment's placement with `initialPlacement`, at least at `PLACEMENT_MIN_LEVEL`, so the next session starts with placement questions. Returns 409 if the learner hasn't started or the course is too small. Concept states are kept, and placement overwrites them on finish.
+- **Teacher notes:** at most 500 characters, appended to learner memory with `source: 'teacher'`. `learner/memory-prompt.ts` (`memoryLines`) renders memory for the Tutor, Coach and Director, wrapping teacher notes in a random fence tag after a line saying they are data, not instructions. Notes are write-only for teachers: the drill-down's progress data never includes memory, but the action log repeats the teacher's own note text. The learner sees the note on `/account` as "From your teacher" and can delete it.
+
 ## 5. RAG design
 
 ### 5.1 Sources

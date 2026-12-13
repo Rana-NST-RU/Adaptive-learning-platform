@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Step 55** (Phase I, teacher actions on learners; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Step 56** (Phase I, admin console; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -321,10 +321,26 @@ Groundwork that already exists:
     - a session already open when a learner leaves can still be answered until it ends;
     - "split" doesn't move learners' progress (the new concept starts from the prior);
     - no undo except editing back (the audit has the details).
-- [ ] **Step 55: teacher actions on learners.**
+- [x] **Step 55: teacher actions on learners.**
   - Assign focus concepts or a deadline goal to a cohort or a learner. This feeds the Director as a constraint, checked by the plan rules.
   - Reset placement for a learner.
   - Leave a note that the Tutor and Coach can see in learner memory (marked as teacher-sourced, fenced as data).
+  - *Defaults chosen:* notes are write-only for teachers (they never read memory); the learner sees and can delete them; a new goal replaces the live one for the same target.
+  - *Done:*
+    - migration 0014 (`teacher_goals`, `teacher_actions`);
+    - `server/cohorts/actions.ts`;
+    - `learner/memory-prompt.ts` (teacher notes fenced for the Tutor, Coach and Director);
+    - Director: the snapshot's `teacher` focus, a prompt line, and a `validatePlan` rule (focus, a direct prerequisite, or null while a focus concept is unmastered);
+    - routes `goals`, `goals/[goalId]` and learners POST;
+    - UI: the class focus, the drill-down's "Help" section, the learner's "Your teacher's focus" card, and "From your teacher" on `/account`.
+  - *Tests:*
+    - unit: `memory-prompt.test.ts` (2), `decide.test.ts` (2), rules (+2);
+    - integration `teacher-actions.test.ts` (5). Removing the course check, the concept check, the deadline filter or the plan rule each fails a test;
+    - e2e `classes.e2e.ts` extended (focus and note; the learner sees both).
+  - *Open:*
+    - the Director and Tutor LLM evals weren't re-run after the prompt changes (Groq quota);
+    - a deadline is shown to the learner and the Director but doesn't change scheduling;
+    - reset placement keeps old concept states until placement finishes.
 - [ ] **Step 56: admin console.**
   - Users and roles; courses and their build status; the agent-run log (traces, failures, retries).
   - Token and cost use by agent, provider, day and user, against the global and per-user budgets.
