@@ -1,0 +1,45 @@
+// Daily data retention (Step 50), run by /api/cron/retention or
+// `npm run retention -w @alp/web`:
+// - tutor chats older than CHAT_RETENTION_DAYS are deleted;
+// - agent runs that old keep their counts and summary but lose what the model
+//   was sent and replied (it can quote the learner);
+// - an under-16's account that nobody approved within PENDING_ACCOUNT_DAYS is
+//   deleted with all its data.
+
+import 'server-only';
+import { and, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
+import { db, schema } from '../db';
+import { CHAT_RETENTION_DAYS, PENDING_ACCOUNT_DAYS } from './age';
+import { consentState } from './state';
+
+const DAY = 86_400_000;
+
+export async function runRetention(now = new Date()) {
+  const chatCutoff = new Date(now.getTime() - CHAT_RETENTION_DAYS * DAY);
+  const chats = await db.delete(schema.tutorMessages).where(lt(schema.tutorMessages.createdAt, chatCutoff)).returning({ id: schema.tutorMessages.id });
+  const runs = await db
+    .update(schema.agentRuns)
+    .set({ input: null, output: null, toolCalls: [] })
+    .where(
+      and(
+        lt(schema.agentRuns.createdAt, chatCutoff),
+        or(isNotNull(schema.agentRuns.input), isNotNull(schema.agentRuns.output), sql`${schema.agentRuns.toolCalls} <> '[]'::jsonb`),
+      ),
+    )
+    .returning({ id: schema.agentRuns.id });
+
+  const pendingCutoff = new Date(now.getTime() - PENDING_ACCOUNT_DAYS * DAY);
+  const candidates = await db
+    .select({ id: schema.users.id, birthYear: schema.users.birthYear, birthMonth: schema.users.birthMonth, role: schema.users.role })
+    .from(schema.users)
+    .where(and(isNotNull(schema.users.birthYear), lt(schema.users.createdAt, pendingCutoff), eq(schema.users.role, 'learner')));
+  const unapproved: string[] = [];
+  for (const u of candidates) if ((await consentState(u, now)) !== 'ok') unapproved.push(u.id);
+  if (unapproved.length) {
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.jobs).where(sql`${schema.jobs.payload}->>'userId' in ${unapproved}`);
+      await tx.delete(schema.users).where(inArray(schema.users.id, unapproved));
+    });
+  }
+  return { chatsDeleted: chats.length, agentRunsStripped: runs.length, unapprovedAccountsDeleted: unapproved.length };
+}

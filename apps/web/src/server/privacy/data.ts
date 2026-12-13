@@ -1,0 +1,80 @@
+// A learner's own data (Step 50): download everything, delete one of the
+// assistants' memory notes, or delete the account. Work for accounts still
+// waiting for consent too, so nobody is stuck with data they can't remove.
+
+import 'server-only';
+import { eq, sql } from 'drizzle-orm';
+import { db, schema } from '../db';
+import { HttpError, verifyPassword, type CurrentUser } from '../auth';
+
+/** Everything stored about the user, as JSON. Secrets (password hash, tokens) are left out. */
+export async function exportData(userId: string) {
+  const by = <T extends { userId: unknown }>(t: T) => eq(t.userId as never, userId);
+  const [user] = await db
+    .select({
+      id: schema.users.id,
+      name: schema.users.name,
+      email: schema.users.email,
+      role: schema.users.role,
+      birthYear: schema.users.birthYear,
+      birthMonth: schema.users.birthMonth,
+      createdAt: schema.users.createdAt,
+    })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId));
+  if (!user) throw new HttpError(404, 'No such user');
+  const [profile] = await db.select().from(schema.learnerProfiles).where(by(schema.learnerProfiles));
+  const { unsubscribeToken: _secret, ...profileOut } = profile ?? ({} as Record<string, unknown>);
+  const consents = await db
+    .select({
+      kind: schema.consents.kind,
+      parentEmail: schema.consents.parentEmail,
+      status: schema.consents.status,
+      noticeVersion: schema.consents.noticeVersion,
+      createdAt: schema.consents.createdAt,
+      decidedAt: schema.consents.decidedAt,
+    })
+    .from(schema.consents)
+    .where(by(schema.consents));
+  return {
+    exportedAt: new Date().toISOString(),
+    user,
+    profile: profile ? profileOut : null,
+    consents,
+    roleChanges: await db.select().from(schema.roleChanges).where(by(schema.roleChanges)),
+    enrollments: await db.select().from(schema.enrollments).where(by(schema.enrollments)),
+    conceptStates: await db.select().from(schema.conceptStates).where(by(schema.conceptStates)),
+    sessions: await db.select().from(schema.sessions).where(by(schema.sessions)),
+    attempts: await db.select().from(schema.attempts).where(by(schema.attempts)),
+    tutorMessages: await db.select().from(schema.tutorMessages).where(by(schema.tutorMessages)),
+    reminders: await db.select().from(schema.reminderLog).where(by(schema.reminderLog)),
+    uploads: await db.select().from(schema.documents).where(eq(schema.documents.ownerId, userId)),
+    agentRuns: await db.select().from(schema.agentRuns).where(by(schema.agentRuns)),
+  };
+}
+
+/** Delete one memory note, identified by when it was written. */
+export async function deleteMemoryNote(userId: string, at: string) {
+  const [profile] = await db.select({ memory: schema.learnerProfiles.memory }).from(schema.learnerProfiles).where(eq(schema.learnerProfiles.userId, userId));
+  const memory = profile?.memory ?? [];
+  const kept = memory.filter((n) => n.at !== at);
+  if (kept.length === memory.length) throw new HttpError(404, 'That note is already gone');
+  await db.update(schema.learnerProfiles).set({ memory: kept }).where(eq(schema.learnerProfiles.userId, userId));
+  return { remaining: kept.length };
+}
+
+/**
+ * Delete the account and everything linked to it (the foreign keys cascade),
+ * plus jobs that name the user. Courses the user built stay for their other
+ * learners, without an owner. Admins are removed from the command line first,
+ * so the last admin can't vanish by accident.
+ */
+export async function deleteAccount(user: CurrentUser, password: string) {
+  if (user.role === 'admin') throw new HttpError(403, 'Admins can’t delete their own account here. Change your role from the server’s command line first.');
+  const [row] = await db.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, user.id));
+  if (!row || !(await verifyPassword(password, row.hash))) throw new HttpError(401, 'Wrong password');
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.jobs).where(sql`${schema.jobs.payload}->>'userId' = ${user.id}`);
+    await tx.delete(schema.users).where(eq(schema.users.id, user.id));
+  });
+}
