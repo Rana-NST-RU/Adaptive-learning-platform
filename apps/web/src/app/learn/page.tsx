@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { and, desc, eq } from 'drizzle-orm';
 import { hasRole, requireActivePage } from '@/server/access';
+import { ResendVerification } from '@/components/AccountForms';
 import { db, schema } from '@/server/db';
 import { latestReflection, learnerOverview } from '@/server/learner/service';
 import { KnowledgeMap } from '@/components/KnowledgeMap';
@@ -61,6 +62,16 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
           <SignOutButton />
         </div>
       </header>
+
+      {!user.emailVerified && (
+        <section className="card flex flex-wrap items-center justify-between gap-3 p-4 text-sm" data-testid="verify-banner">
+          <span>
+            Please confirm your email address: we sent a link to {user.email}. Until then we won’t email you, so reminders stay off and a password reset can’t
+            reach you.
+          </span>
+          <ResendVerification />
+        </section>
+      )}
 
       {enrolled.length > 1 && (
         <nav className="flex flex-wrap gap-2" aria-label="Your courses">

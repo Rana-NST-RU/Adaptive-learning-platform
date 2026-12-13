@@ -83,6 +83,11 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
           </fieldset>
         )}
         {error && <p className="text-sm" style={{ color: 'var(--bad)' }}>{error}</p>}
+        {mode === 'login' && (
+          <p className="text-sm">
+            <Link className="underline" href="/forgot-password">Forgot your password?</Link>
+          </p>
+        )}
         <button className="btn btn-primary w-full" disabled={busy}>
           {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
         </button>
