@@ -31,6 +31,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | Route | Page / component |
 |---|---|
 | `/`, `/login`, `/register` | `app/page.tsx`, `components/AuthForm.tsx` |
+| `/forgot-password`, `/reset-password`, `/verify-email` | Accounts (Phase J): `components/AccountForms.tsx` (also the `/learn` verify banner and `/account` "Signing in": change password, sessions, sign out elsewhere) |
 | `/onboarding` | `components/Onboarding.tsx`: goal, interests, self-rated level, course pick or build |
 | `/learn` | Dashboard; `components/DashboardActions.tsx` (start, sign out, review-reminder toggle, goal picker, goal-suggestion buttons), `components/GoalCard.tsx` (today's goal, streak, reviews due across courses) |
 | `/learn/session/[id]` | `components/PracticeSession.tsx`: placement, questions (incl. the coding-exercise code box, examples and test results), hints, feedback, modes, plan banner, end card |
@@ -47,7 +48,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 ### API (`src/app/api/**/route.ts`)
 | Area | Routes |
 |---|---|
-| auth | `auth/register`, `auth/login`, `auth/logout` |
+| auth | `auth/register`, `auth/login`, `auth/logout`; Phase J: `auth/verify` (POST token), `auth/verify/resend`, `auth/password/forgot`, `auth/password/reset`, `auth/password/change`, `auth/sessions` (GET list, POST sign out others) |
 | courses | `courses`, `courses/[id]`, `courses/[id]/enroll`, `courses/build` |
 | sessions | `sessions` (start), `sessions/[id]/next`, `/answer`, `/hint`, `/end`, `/placement` (stop), `/reflection`, `/tutor` (streaming) |
 | other | `learner/overview`, `profile` (also reminder opt-in, time zone, daily goal, and `keepGoal` to decline a goal suggestion) |
@@ -58,12 +59,12 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | curriculum (Step 54) | `teach/courses/[id]` (GET view, POST reorder / add_prerequisite / remove_prerequisite / publish), `teach/concepts/[id]` (POST rename / split / link_material / rerun_author); each starts with `requireRole` |
 | classes (Step 51) | `cohorts` (GET mine), `cohorts/join` (POST code + agreed), `cohorts/[id]` (DELETE leave); open to accounts waiting for approval |
 
-Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`); role guards in `src/server/access.ts` (`hasRole`, `requireRole`, `requireRolePage`; `access.test.ts` checks every portal file uses them).
+Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is in `src/server/auth.ts` (`requireUser`, `HttpError`; sessions backed by `auth_sessions`: `startUserSession`, `endUserSession`, `revokeSessions`, `currentSessionId`), accounts in `src/server/accounts.ts` (verification, reset, change, `liveSessions`), rate limits in `src/server/ratelimit.ts`; role guards in `src/server/access.ts` (`hasRole`, `requireRole`, `requireRolePage`; `access.test.ts` checks every portal file uses them).
 
 ### Server (`src/server`)
 | Path | What |
 |---|---|
-| `db/schema.ts` | Drizzle schema: users (with `role`, birth month and year), consents, role_changes (audit), cohorts, cohort_members, learner_profiles (with reminder settings), reminder_log, courses (with `published_at`), course_edits (audit), teacher_goals, teacher_actions (audit), feature_flags, admin_actions (audit), concepts, concept_edges, items (with `reviewed_at`/`reviewed_by`), item_reviews (audit), enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
+| `db/schema.ts` | Drizzle schema: users (with `role`, birth month and year), consents, role_changes (audit), cohorts, cohort_members, learner_profiles (with reminder settings), reminder_log, courses (with `published_at`), course_edits (audit), teacher_goals, teacher_actions (audit), feature_flags, admin_actions (audit), auth_sessions, email_tokens, rate_events, concepts, concept_edges, items (with `reviewed_at`/`reviewed_by`), item_reviews (audit), enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
 | `db/index.ts` | `db` client |
 | `privacy/` | Step 50: `age.ts` (pure age and consent rules, retention constants), `state.ts` (`consentState`), `consent.ts` (parent email flow, `grantSchoolConsent`), `notice.ts` (privacy notice and teacher visibility), `data.ts` (export, memory-note and account deletion), `retention.ts` (daily job) |
 | `cron.ts` | Shared `CRON_SECRET` guard for scheduled routes |
@@ -104,12 +105,12 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod). Auth is
 The agent pattern: the core takes plain data, has no DB access and is the part the evals run. A thin wrapper loads from the database and stores the result.
 
 ### Database and scripts
-- Migrations: `apps/web/drizzle/` (latest `0015_admin_console.sql`). Create one with `npm run db:generate -w @alp/web`.
+- Migrations: `apps/web/drizzle/` (latest `0016_accounts.sql`). Create one with `npm run db:generate -w @alp/web`.
 - `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`), `scripts/set-role.ts` (`npm run user:role -w @alp/web -- <email> <role>`: the only way to make an admin; Step 49), `scripts/run-retention.ts` (`npm run retention -w @alp/web`; Step 50).
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
-- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget).
+- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget); `accounts.test.ts` (sessions, verification, reset, rate limits).
 - Browser (end to end): `apps/web/test/e2e/` (`*.e2e.ts`, `npm run test:e2e`); `run.ts` makes the throwaway database and blanks model keys; config in `apps/web/playwright.config.ts`.
   - Each run gets a throwaway database (`test/throwaway-db.ts`, `global-setup.ts`).
   - Agents run against a fake Claude over HTTP (`fake-claude.ts`, `agent-harness.ts`).

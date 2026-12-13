@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, accounts** (email verification, password reset, session expiry and revocation, auth rate limits; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, security review** (authorisation on every resource id, input validation, CSRF, upload handling, dependency audit; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -378,7 +378,24 @@ Groundwork that already exists:
   - *Open:* no precision target until real teachers use the queue.
 
 ### Phase J: production readiness ⬜
-- [ ] **Accounts:** email verification, password reset, session expiry and revocation, rate limiting on auth routes; optionally Google or school SSO.
+- [x] **Accounts:** email verification, password reset, session expiry and revocation, rate limiting on auth routes; optionally Google or school SSO.
+  - *Your choice:* a soft gate. Unverified learners can practise, but they get no email except the verification itself and can't be made teachers.
+  - *Done:*
+    - migration 0016 (`users.email_verified_at`, `auth_sessions`, `email_tokens`, `rate_events`);
+    - revocable sessions (30 days absolute, 14 idle);
+    - `server/accounts.ts`, `server/ratelimit.ts`;
+    - routes under `api/auth/` (verify, resend, forgot, reset, change, sessions);
+    - pages `/forgot-password`, `/reset-password`, `/verify-email`, the `/learn` banner and `/account` "Signing in";
+    - retention and export cover the new tables; privacy notice `2026-12-14`; `docs/SECURITY.md` accounts section.
+  - *Tests:*
+    - integration `accounts.test.ts` (12). Removing the revoked check, the idle expiry, revoke on sign-out, keeping the current session, ending sessions on reset, counting unknown addresses, the failed-sign-in limit, single use, cancelling older links, the reminders gate, the teacher gate, or verify-on-reset each fails a test;
+    - e2e `accounts.e2e.ts` (confirm the email; forgot then reset, which signs out a second browser; the old password fails);
+    - `portal.e2e.ts` confirms Tess before promoting her.
+  - *Learned:* per-address limits first blocked the test suite, which made the real problem plain: a whole class signs up from one school network. Per-address limits are now flood-only (300 sign-ins / 15 min, 100 sign-ups / h); per-account limits stop guessing.
+  - *Open:*
+    - SSO, two-factor sign-in, CAPTCHA, breached-password checks and a "your password changed" email;
+    - sign-up still reveals an existing email;
+    - existing accounts start unverified and everyone signs in again once.
 - [ ] **Security review** of all API routes (authorisation on every resource id, input validation, CSRF, upload handling), plus dependency audit.
 - [ ] **Per-user cost limits:**
   - a per-user daily token budget alongside the global `ALP_DAILY_TOKEN_BUDGET`;

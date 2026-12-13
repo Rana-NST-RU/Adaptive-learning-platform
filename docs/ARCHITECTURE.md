@@ -498,6 +498,34 @@ A teacher's or admin's writes reach the agents only through checked paths: focus
   - Each change is recorded with from and to. The page shows what the environment provides (available providers, whether web search and mail are configured, the budgets) but never key values.
 - **Evals:** the latest report of each suite, read from `evals/reports/*.json` (or `ALP_EVAL_REPORTS_DIR`): its time, gates passed and failing gate names. Stored history and drift alerts are Phase J.
 
+### 4.18 Accounts (Phase J)
+
+- **Sessions (`auth_sessions`):** the cookie is still an HS256 JWT, but it now names a session row (`sid`), and `getUser` loads that row with the user.
+  - A session ends when it is revoked (sign-out, "sign out everywhere else", a password change or reset), 30 days after sign-in, or after 14 days without a visit.
+  - `last_seen_at` is written at most hourly.
+  - Cookies from before Phase J name no session and are refused, so everyone signs in once more.
+  - `/account` lists the live sessions (browser, last active).
+- **Email verification** (your choice: a soft gate): `users.email_verified_at`. Sign-up emails a link, and the learner can ask for it again from the `/learn` banner or `/account` (3 an hour).
+  - Unverified accounts can practise, but they get no email except the verification itself: `sendDueReminders` skips them, and a reset can't reach an address nobody proved.
+  - An admin can't make an unverified account a teacher.
+  - The link opens a page with a "Confirm my email" button, because mail scanners that open links mustn't confirm the address.
+- **Emailed links (`email_tokens`):** random 32 bytes, stored only as SHA-256. Each is single-use: it is redeemed in one `UPDATE … WHERE used_at IS NULL AND expires_at > now()`. A new link of the same kind cancels older ones. Verification links last 24 hours, reset links 1 hour.
+- **Password reset:** "Forgot your password?" gives the same answer whether or not the address has an account, and the per-address limit counts unknown addresses too.
+  - Resetting sets the new password, marks the email verified (the link proved it), ends every session and signs this browser in.
+  - Password change (`/account`) needs the current password and ends the other sessions.
+- **Rate limits (`server/ratelimit.ts`, `rate_events` in Postgres, so they hold across instances):**
+  - **Per account:**
+    - 5 failed sign-ins per 15 minutes; then even the right password waits;
+    - 3 reset emails per address per hour;
+    - 3 verification emails per hour.
+  - **Per network address (sized for a whole class behind one school network):**
+    - 300 sign-in attempts per 15 minutes;
+    - 100 sign-ups per hour;
+    - 30 reset requests per hour.
+  - The address is the first `X-Forwarded-For` entry. That is only trustworthy behind a proxy, so the per-account limits carry the weight.
+  - A sign-in for an unknown email still runs one bcrypt comparison, so timing doesn't reveal which emails have accounts.
+- **Retention:** rate counts after a day, used or expired links after a week, and ended sessions after 30 days. The data export includes sign-ins and the verification time; the privacy notice (version `2026-12-14`) mentions both.
+
 ## 5. RAG design
 
 ### 5.1 Sources

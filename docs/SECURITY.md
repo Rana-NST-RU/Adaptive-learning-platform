@@ -1,5 +1,16 @@
 # Security
 
+## Accounts and sign-in (Phase J)
+
+Design: ARCHITECTURE §4.18. What it defends, and what it doesn't yet:
+
+- **Stolen session cookie:** it can be revoked ("sign out everywhere else", or any password change or reset), and it dies after 14 idle days or 30 days in all. The cookie is `httpOnly`, `SameSite=Lax`, and `Secure` in production.
+- **Password guessing:** 5 failed attempts per account per 15 minutes, counted in Postgres. Passwords use bcrypt (cost 12). Gap: no check against breached-password lists.
+- **Account discovery:** sign-in and "forgot password" give the same answer for unknown emails. Unknown-email sign-ins run a dummy bcrypt comparison. Sign-up still says "an account with this email already exists" (a usability trade-off kept for now).
+- **Emailed links:** 256-bit random tokens, stored hashed, single-use, short-lived, and cancelled by a newer link. Verification needs a click, so link scanners don't confirm addresses.
+- **Spoofed addresses:** per-network limits trust `X-Forwarded-For`. Deploy behind a proxy that sets it; per-account limits don't depend on it.
+- **Not done:** SSO (Google or school), two-factor sign-in, a CAPTCHA on sign-up, and notifying a user by email when their password changes.
+
 ## Code sandbox (Step 47)
 
 Learners submit Python functions, and the Item Author (an LLM) writes reference solutions. Both run on the web server. This section is the security review of that runner: what it must prevent, how it does so, how each claim is tested, and what is still open.
