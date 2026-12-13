@@ -562,7 +562,7 @@ export const agentRuns = pgTable(
     error: text('error'),
     createdAt: createdAt(),
   },
-  (t) => [index('agent_runs_user_time').on(t.userId, t.createdAt)],
+  (t) => [index('agent_runs_user_time').on(t.userId, t.createdAt), index('agent_runs_time').on(t.createdAt)],
 );
 
 export const jobs = pgTable(
@@ -583,4 +583,30 @@ export const jobs = pgTable(
     index('jobs_status_run_after').on(t.status, t.runAfter),
     uniqueIndex('jobs_dedupe_active').on(t.dedupeKey).where(sql`status in ('queued','running')`),
   ],
+);
+
+/**
+ * Runtime switches an admin sets in the console (Step 56). They only narrow what
+ * the server's environment allows: agents off, one provider only, web search
+ * off, reminder emails off. Read through server/flags.ts.
+ */
+export const featureFlags = pgTable('feature_flags', {
+  key: text('key', { enum: ['agents', 'provider', 'web_search', 'reminders'] }).primaryKey(),
+  value: text('value').notNull(),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** What admins did in the console (Step 56): opening a trace, re-queueing a job, changing a flag. */
+export const adminActions = pgTable(
+  'admin_actions',
+  {
+    id: id(),
+    adminId: uuid('admin_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action', { enum: ['view_trace', 'requeue_job', 'set_flag'] }).notNull(),
+    target: text('target').notNull(),
+    detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index('admin_actions_time').on(t.createdAt)],
 );
