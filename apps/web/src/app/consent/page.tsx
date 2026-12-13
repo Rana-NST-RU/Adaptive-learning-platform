@@ -4,6 +4,9 @@ import { getUser } from '@/server/auth';
 import { latestParentRequest } from '@/server/privacy/consent';
 import { PENDING_ACCOUNT_DAYS } from '@/server/privacy/age';
 import { ConsentRequestForm } from '@/components/PrivacyActions';
+import { JoinClassForm } from '@/components/CohortActions';
+import { myCohorts } from '@/server/cohorts/service';
+import { TEACHER_CAN_SEE, TEACHER_CANNOT_SEE } from '@/server/privacy/notice';
 import { SignOutButton } from '@/components/DashboardActions';
 
 // Where an under-16 waits for approval (Step 50). Learner pages send them here
@@ -13,6 +16,7 @@ export default async function ConsentPage() {
   if (!user) redirect('/login');
   if (user.consent === 'ok') redirect('/learn');
   const last = user.consent === 'parent' ? await latestParentRequest(user.id) : null;
+  const waiting = (await myCohorts(user.id)).filter((c) => c.status === 'pending');
 
   return (
     <main className="mx-auto max-w-lg space-y-6 px-6 py-8">
@@ -32,11 +36,17 @@ export default async function ConsentPage() {
           <ConsentRequestForm />
         </section>
       ) : (
-        <section className="card space-y-3 p-5">
-          <p>Because you’re under 13, your school approves your account when you join your class with the code your teacher gives you.</p>
-          <p className="muted text-sm">Joining a class with a code is coming soon.</p>
-        </section>
+        <p>Because you’re under 13, your school approves your account: join your class with the code your teacher gives you, and your teacher confirms you.</p>
       )}
+      {waiting.length > 0 && (
+        <p className="card p-5" data-testid="waiting-classes">
+          Waiting for your teacher to confirm you in {waiting.map((c) => c.name).join(', ')}.
+        </p>
+      )}
+      <section className="card space-y-3 p-5">
+        <h2 className="text-lg font-semibold">{user.consent === 'parent' ? 'Or join your class' : 'Join your class'}</h2>
+        <JoinClassForm teacherCanSee={TEACHER_CAN_SEE} teacherCannotSee={TEACHER_CANNOT_SEE} />
+      </section>
       <p className="muted text-sm">
         If nobody approves the account within {PENDING_ACCOUNT_DAYS} days, it’s deleted with everything in it.{' '}
         <Link href="/privacy" className="underline">

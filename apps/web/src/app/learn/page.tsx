@@ -52,6 +52,7 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
           {hasRole(user, 'admin') && <Link href="/admin" className="btn btn-ghost">Admin</Link>}
           <Link href="/courses/new" className="btn btn-ghost">+ New course</Link>
           <Link href={`/learn/insights?course=${course.id}`} className="btn btn-ghost">Insights</Link>
+          <Link href="/classes" className="btn btn-ghost">Classes</Link>
           <Link href="/account" className="btn btn-ghost">Your data</Link>
           <SignOutButton />
         </div>

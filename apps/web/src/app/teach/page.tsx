@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { requireRolePage } from '@/server/access';
 import { portalCourses } from '@/server/portal/scope';
+import { cohortCourseChoices, portalCohorts } from '@/server/cohorts/service';
+import { CreateCohortForm } from '@/components/CohortActions';
 
-// The teacher's home (Step 49). Classes, progress and review arrive in Steps 51–55.
+// The teacher's home (Step 49): classes (Step 51) and courses. Progress and review arrive in Steps 52–55.
 export default async function TeachPage() {
   const user = await requireRolePage('teacher');
-  const courses = await portalCourses(user);
+  const [courses, cohorts, choices] = await Promise.all([portalCourses(user), portalCohorts(user), cohortCourseChoices(user)]);
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 px-6 py-8">
@@ -15,6 +17,29 @@ export default async function TeachPage() {
           Back to learning
         </Link>
       </header>
+      <section className="card space-y-3 p-5">
+        <h2 className="text-lg font-semibold">{user.role === 'admin' ? 'All classes' : 'Your classes'}</h2>
+        {cohorts.length === 0 ? (
+          <p className="muted text-sm">No classes yet. Open one below and share its join code with your learners.</p>
+        ) : (
+          <ul className="space-y-1">
+            {cohorts.map((c) => (
+              <li key={c.id} className="flex justify-between gap-4">
+                <Link href={`/teach/classes/${c.id}`} className="underline">
+                  {c.name}
+                </Link>
+                <span className="muted text-sm">
+                  {c.courseTitle} ·{' '}
+                  {c.closedAt
+                    ? 'closed'
+                    : `${c.active} learner${c.active === 1 ? '' : 's'}${c.pending ? `, ${c.pending} waiting` : ''} · ${c.joinCode}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <CreateCohortForm courses={choices} />
+      </section>
       <section className="card space-y-3 p-5">
         <h2 className="text-lg font-semibold">{user.role === 'admin' ? 'All courses' : 'Your courses'}</h2>
         {courses.length === 0 ? (
@@ -36,7 +61,7 @@ export default async function TeachPage() {
           </ul>
         )}
       </section>
-      <p className="muted text-sm">Classes with join codes, and your learners’ progress, are coming next.</p>
+      <p className="muted text-sm">Your learners’ progress is coming next.</p>
     </main>
   );
 }
