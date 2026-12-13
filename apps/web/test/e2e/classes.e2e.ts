@@ -1,6 +1,7 @@
 // Classes in a real browser (Step 51): a teacher opens a class, an 11-year-old
 // signs up, joins it with the code from the waiting page, and is in the class's
-// course once the teacher confirms them. Then the child leaves, which pauses the account again.
+// course once the teacher confirms them; the teacher sets them a focus and leaves a note
+// (Step 55). Then the child leaves, which pauses the account again.
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
@@ -69,10 +70,22 @@ test('an under-13 joins a class and starts once the teacher confirms them', asyn
     await expect(page.getByRole('heading', { name: 'Robin Small' })).toBeVisible();
     await expect(page.getByText(/Mastered 0 of 8 · placement in progress/)).toBeVisible();
     await expect(page.getByRole('cell', { name: 'Bayes’ rule' })).toBeVisible();
+    // Step 55: a focus for this learner and a note for the Tutor and Coach.
+    await page.getByRole('checkbox', { name: 'Sample spaces' }).check();
+    await page.getByRole('button', { name: 'Set focus for this learner' }).click();
+    await expect(page.getByText('Focus set.')).toBeVisible();
+    await page.getByLabel('Note for the Tutor and Coach').fill('Prefers worked examples.');
+    await page.getByRole('button', { name: 'Save note' }).click();
+    await expect(page.getByText('Note saved. The Tutor and Coach will see it.')).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('teacher-actions')).toContainText('Focus set: Sample spaces');
 
     await signIn(page, child);
     await expect(page).toHaveURL(/\/learn$/); // confirming enrolled them in the class's course
     await expect(page.getByRole('img', { name: 'Concept map with mastery' })).toContainText('Sample spaces');
+    await expect(page.getByTestId('teacher-focus')).toContainText('Sample spaces');
+    await page.goto('/account');
+    await expect(page.getByTestId('memory-note').filter({ hasText: 'Prefers worked examples.' })).toContainText('From your teacher');
     await page.goto('/classes');
     await expect(page.getByText('Year 6 Probability')).toBeVisible();
     page.once('dialog', (d) => {

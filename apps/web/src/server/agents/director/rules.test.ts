@@ -91,3 +91,19 @@ describe('normalizeDraft', () => {
     expect(validatePlan(normalizeDraft(draft({ focusConcept: 'Dijkstra' }), ctx()), ctx())[0]).toContain('locked');
   });
 });
+
+describe('the teacher\'s focus (Step 55)', () => {
+  const withFocus = (open = true): PlanContext => ({ ...ctx(), teacherFocus: { names: ['"Breadth-first search"'], allowed: new Set(['bfs', 'arrays']), open } });
+
+  it('allows the teacher\'s concept, what it needs first, or no focus', () => {
+    expect(validatePlan(draft({ focusConcept: 'bfs' }), withFocus())).toEqual([]);
+    expect(validatePlan(draft({ focusConcept: 'arrays' }), withFocus())).toEqual([]);
+    expect(validatePlan(draft({ focusConcept: null }), withFocus())).toEqual([]);
+  });
+
+  it('refuses a focus elsewhere while the teacher\'s concepts are open', () => {
+    const c: PlanContext = { ...withFocus(), concepts: new Map([...ctx().concepts, ['sorting', { id: 'c-sort', name: 'Sorting', status: 'available' }]]) };
+    expect(validatePlan(draft({ focusConcept: 'sorting' }), c)).toEqual([expect.stringContaining('teacher asked them to focus on "Breadth-first search"')]);
+    expect(validatePlan(draft({ focusConcept: 'sorting' }), { ...c, teacherFocus: { ...c.teacherFocus!, open: false } })).toEqual([]);
+  });
+});
