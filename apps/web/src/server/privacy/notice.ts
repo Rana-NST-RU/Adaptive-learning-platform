@@ -6,7 +6,7 @@
 
 import { CHAT_RETENTION_DAYS, CONSENT_AGE, PENDING_ACCOUNT_DAYS, SCHOOL_ONLY_AGE } from './age';
 
-export const NOTICE_VERSION = '2026-12-13';
+export const NOTICE_VERSION = '2026-12-13.2';
 
 export interface NoticeSection {
   title: string;
@@ -27,6 +27,7 @@ export const NOTICE: NoticeSection[] = [
     title: 'Who else handles it',
     points: [
       'AI providers (Groq or Anthropic) receive the question you are on, your answers, your learning goal and interests, and your tutor messages, so they can tutor, grade and plan. They never receive your name, email or password.',
+      'The app’s administrators can open the record of a single AI request (what the assistant was sent and replied) to fix a problem. Each time is logged.',
       'Our email provider sends review reminders you turn on, and approval emails to a parent.',
       'We don’t sell your data or show you ads.',
     ],
