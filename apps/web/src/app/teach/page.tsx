@@ -54,8 +54,16 @@ export default async function TeachPage() {
           <ul className="space-y-1">
             {courses.map((c) => (
               <li key={c.id} className="flex justify-between">
-                <span>{c.title}</span>
-                <span className="muted text-sm">{c.status === 'ready' ? (c.source === 'seed' ? 'ready-made' : 'ready') : c.status}</span>
+                {c.status === 'ready' ? (
+                  <Link href={`/teach/courses/${c.id}`} className="underline">
+                    {c.title}
+                  </Link>
+                ) : (
+                  <span>{c.title}</span>
+                )}
+                <span className="muted text-sm">
+                  {c.status !== 'ready' ? c.status : c.source === 'seed' ? 'ready-made' : c.publishedAt ? 'published' : 'draft'}
+                </span>
               </li>
             ))}
           </ul>
