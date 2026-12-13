@@ -13,6 +13,7 @@ import { db, schema } from '../../db';
 import { HttpError } from '../../auth';
 import { searchKnowledge } from '../../rag/retrieve';
 import { appendMemory, readMemory } from '../../learner/memory';
+import { memoryLines } from '../../learner/memory-prompt';
 import { countTutorTurn, revealNextHint } from '../../learner/service';
 import { withAgentRun } from '../runtime';
 import { fenceSources } from '../fence';
@@ -69,7 +70,7 @@ export async function runTutor(
           attempt: attempt ? { response: attempt.response, correct: attempt.correct } : null,
           ux: session.lastUx,
           interests: profile?.interests ?? [],
-          memory: memory.map((m) => m.note),
+          memory: memoryLines(memory),
         },
         history,
         t.message,

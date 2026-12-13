@@ -27,6 +27,7 @@ import { readMemory } from '../../learner/memory';
 import { loadGraph, loadStates, recentSignals, sessionSignals } from '../../learner/repo';
 import { withAgentRun } from '../runtime';
 import { decidePlan, type DirectorSnapshot } from './decide';
+import { teacherFocusFor } from '../../cohorts/actions';
 
 export { DIRECTOR_SYSTEM } from './decide';
 
@@ -49,13 +50,14 @@ export async function replanSession(req: ReplanRequest) {
   if (!session || session.endedAt || session.userId !== req.userId) return null;
 
   const { nodes, byId, concepts } = await loadGraph(session.courseId);
-  const [states, signals, allSignals, memory, profile, course] = await Promise.all([
+  const [states, signals, allSignals, memory, profile, course, focus] = await Promise.all([
     loadStates(req.userId, nodes.map((n) => n.id)),
     sessionSignals(req.sessionId),
     recentSignals(req.userId),
     readMemory(req.userId, 8),
     db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, req.userId) }),
     db.query.courses.findFirst({ where: eq(schema.courses.id, session.courseId) }),
+    teacherFocusFor(req.userId, session.courseId),
   ]);
 
   const now = new Date();
@@ -121,6 +123,14 @@ export async function replanSession(req: ReplanRequest) {
       };
     }),
     memory: memory.map((m) => ({ source: m.source, note: m.note })),
+    teacher: focus
+      ? {
+          focus: focus.conceptIds.map((id) => slugOf.get(id)).filter((s): s is string => !!s),
+          // What the teacher's concepts need first may be practised too.
+          allowed: [...new Set(focus.conceptIds.flatMap((id) => nodeById.get(id)?.prerequisites ?? []))].map((id) => slugOf.get(id)!).filter(Boolean),
+          deadline: focus.deadline,
+        }
+      : null,
   };
 
   return withAgentRun<ReplanOutput>(

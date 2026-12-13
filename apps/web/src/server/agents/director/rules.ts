@@ -32,6 +32,12 @@ export interface PlanContext {
   /** Concepts of the course, by slug. */
   concepts: Map<string, { id: string; name: string; status: ConceptStatus }>;
   affect: AffectState;
+  /**
+   * The teacher's focus (Step 55): slugs a plan may focus on (the teacher's
+   * concepts and what they need first) while any of the teacher's concepts is
+   * still open (not mastered). Null when no teacher has set one.
+   */
+  teacherFocus?: { names: string[]; allowed: Set<string>; open: boolean } | null;
 }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -73,6 +79,12 @@ export function validatePlan(p: PlanDraft, ctx: PlanContext): string[] {
     const c = ctx.concepts.get(p.focusConcept);
     if (!c) errs.push(`unknown focusConcept "${p.focusConcept}"; use a slug from the snapshot or null`);
     else if (c.status === 'locked') errs.push(`"${c.name}" is locked (prerequisites not met); focus on an available concept`);
+  }
+
+  // The teacher's focus is a constraint: focus on one of their concepts, on something it needs, or leave it to the engine.
+  const tf = ctx.teacherFocus;
+  if (tf?.open && p.focusConcept !== null && ctx.concepts.has(p.focusConcept) && !tf.allowed.has(p.focusConcept)) {
+    errs.push(`the learner's teacher asked them to focus on ${tf.names.join(', ')}; focus on one of those, a concept they need first, or null`);
   }
 
   // Guardrail: never push a struggling learner harder.
