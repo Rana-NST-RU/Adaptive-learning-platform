@@ -1,14 +1,12 @@
-import { redirect } from 'next/navigation';
+import { requireActivePage } from '@/server/access';
 import { asc, desc, sql } from 'drizzle-orm';
-import { getUser } from '@/server/auth';
 import { db, schema } from '@/server/db';
 import { Onboarding } from '@/components/Onboarding';
 import { visibleCourses } from '@/server/learner/visibility';
 import { agentsEnabled } from '@/server/agents/runtime';
 
 export default async function OnboardingPage() {
-  const user = await getUser();
-  if (!user) redirect('/login');
+  const user = await requireActivePage();
   // Seed courses first, then the learner's own, each alphabetically, so the preselected course is stable.
   const courses = await db.query.courses.findMany({ where: visibleCourses(user.id), orderBy: [desc(sql`${schema.courses.source} = 'seed'`), asc(schema.courses.title)] });
   return (

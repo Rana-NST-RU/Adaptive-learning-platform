@@ -4,9 +4,11 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const router = useRouter();
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', birthMonth: '', birthYear: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -15,8 +17,13 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/auth/${mode}`, mode === 'login' ? { email: form.email, password: form.password } : form);
-      router.push(mode === 'register' ? '/onboarding' : '/learn');
+      const res = await api<{ consent: 'ok' | 'parent' | 'school' }>(
+        `/api/auth/${mode}`,
+        mode === 'login'
+          ? { email: form.email, password: form.password }
+          : { name: form.name, email: form.email, password: form.password, birthMonth: Number(form.birthMonth), birthYear: Number(form.birthYear) },
+      );
+      router.push(res.consent !== 'ok' ? '/consent' : mode === 'register' ? '/onboarding' : '/learn');
       router.refresh();
     } catch (err) {
       setError((err as Error).message);
@@ -49,6 +56,32 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
             onChange={(e) => setForm({ ...form, password: e.target.value })}
           />
         </label>
+        {mode === 'register' && (
+          <fieldset className="space-y-1 text-sm">
+            <legend>Date of birth</legend>
+            <div className="flex gap-2">
+              <select className="input" aria-label="Birth month" required value={form.birthMonth} onChange={(e) => setForm({ ...form, birthMonth: e.target.value })}>
+                <option value="">Month</option>
+                {MONTHS.map((m, i) => (
+                  <option key={m} value={i + 1}>{m}</option>
+                ))}
+              </select>
+              <input
+                className="input"
+                aria-label="Birth year"
+                placeholder="Year"
+                inputMode="numeric"
+                required
+                pattern="(19|20)[0-9]{2}"
+                value={form.birthYear}
+                onChange={(e) => setForm({ ...form, birthYear: e.target.value })}
+              />
+            </div>
+            <span className="muted block">
+              Under 16? A parent or your school approves your account first. <Link className="underline" href="/privacy">How we use your data</Link>
+            </span>
+          </fieldset>
+        )}
         {error && <p className="text-sm" style={{ color: 'var(--bad)' }}>{error}</p>}
         <button className="btn btn-primary w-full" disabled={busy}>
           {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}

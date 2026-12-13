@@ -1,7 +1,7 @@
+import { requireActivePage } from '@/server/access';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { desc, eq } from 'drizzle-orm';
-import { getUser } from '@/server/auth';
 import { db, schema } from '@/server/db';
 import { learnerOverview } from '@/server/learner/service';
 import { Inline } from '@/lib/md';
@@ -9,8 +9,7 @@ import { Inline } from '@/lib/md';
 const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`);
 
 export default async function InsightsPage({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
-  const user = await getUser();
-  if (!user) redirect('/login');
+  const user = await requireActivePage();
   const enrolment = await db.query.enrollments.findFirst({
     where: eq(schema.enrollments.userId, user.id),
     orderBy: desc(schema.enrollments.createdAt),

@@ -1,0 +1,68 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { eq } from 'drizzle-orm';
+import { getUser } from '@/server/auth';
+import { db, schema } from '@/server/db';
+import { DeleteAccountForm, DeleteNoteButton } from '@/components/PrivacyActions';
+
+// "Your data" (Step 50): the assistants' notes, a download of everything, and account deletion.
+// Open to accounts waiting for consent too.
+export default async function AccountPage() {
+  const user = await getUser();
+  if (!user) redirect('/login');
+  const profile = await db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, user.id) });
+  const notes = [...(profile?.memory ?? [])].reverse();
+
+  return (
+    <main className="mx-auto max-w-2xl space-y-6 px-6 py-8">
+      <header className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Your data</h1>
+        <Link href={user.consent === 'ok' ? '/learn' : '/consent'} className="btn btn-ghost">
+          Back
+        </Link>
+      </header>
+
+      <section className="card space-y-3 p-5">
+        <h2 className="text-lg font-semibold">What the assistants remember about you</h2>
+        <p className="muted text-sm">Short notes that help the tutor and coach adapt to you. Delete any you don’t want kept.</p>
+        {notes.length === 0 ? (
+          <p className="muted text-sm">No notes yet.</p>
+        ) : (
+          <ul className="space-y-2">
+            {notes.map((n) => (
+              <li key={n.at} className="flex items-start justify-between gap-3" data-testid="memory-note">
+                <span>
+                  {n.note}
+                  <span className="muted block text-xs">{new Date(n.at).toLocaleDateString('en-GB')}</span>
+                </span>
+                <DeleteNoteButton at={n.at} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="card space-y-3 p-5">
+        <h2 className="text-lg font-semibold">Download your data</h2>
+        <p className="muted text-sm">Everything we hold about you, as a JSON file: answers, progress, tutor chats, notes and settings.</p>
+        <a href="/api/me/export" className="btn btn-ghost" download>
+          Download
+        </a>
+      </section>
+
+      <section className="card space-y-3 p-5">
+        <h2 className="text-lg font-semibold">Delete your account</h2>
+        <p className="muted text-sm">
+          Deletes your account, answers, progress, chats and notes for good. Courses you built stay for anyone else learning them, without your name.
+        </p>
+        <DeleteAccountForm />
+      </section>
+
+      <p className="text-sm">
+        <Link href="/privacy" className="underline">
+          How we use your data
+        </Link>
+      </p>
+    </main>
+  );
+}

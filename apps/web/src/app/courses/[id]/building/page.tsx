@@ -1,8 +1,7 @@
-import { redirect } from 'next/navigation';
-import { getUser } from '@/server/auth';
+import { requireActivePage } from '@/server/access';
 import { BuildProgress } from '@/components/BuildProgress';
 
 export default async function BuildingPage({ params }: { params: Promise<{ id: string }> }) {
-  if (!(await getUser())) redirect('/login');
+  await requireActivePage();
   return <BuildProgress courseId={(await params).id} />;
 }

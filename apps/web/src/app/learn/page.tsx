@@ -1,8 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { and, desc, eq } from 'drizzle-orm';
-import { getUser } from '@/server/auth';
-import { hasRole } from '@/server/access';
+import { hasRole, requireActivePage } from '@/server/access';
 import { db, schema } from '@/server/db';
 import { latestReflection, learnerOverview } from '@/server/learner/service';
 import { KnowledgeMap } from '@/components/KnowledgeMap';
@@ -13,8 +12,7 @@ import { GoalCard } from '@/components/GoalCard';
 import { habitOverview } from '@/server/habits/service';
 
 export default async function LearnPage({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
-  const user = await getUser();
-  if (!user) redirect('/login');
+  const user = await requireActivePage();
   const enrolled = await db
     .select({ id: schema.courses.id, title: schema.courses.title })
     .from(schema.enrollments)
@@ -54,6 +52,7 @@ export default async function LearnPage({ searchParams }: { searchParams: Promis
           {hasRole(user, 'admin') && <Link href="/admin" className="btn btn-ghost">Admin</Link>}
           <Link href="/courses/new" className="btn btn-ghost">+ New course</Link>
           <Link href={`/learn/insights?course=${course.id}`} className="btn btn-ghost">Insights</Link>
+          <Link href="/account" className="btn btn-ghost">Your data</Link>
           <SignOutButton />
         </div>
       </header>

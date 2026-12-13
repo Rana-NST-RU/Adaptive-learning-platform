@@ -1,11 +1,10 @@
+import { requireActivePage } from '@/server/access';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
-import { getUser } from '@/server/auth';
 import { agentsEnabled } from '@/server/agents/runtime';
 import { CourseBuilder } from '@/components/CourseBuilder';
 
 export default async function NewCoursePage() {
-  if (!(await getUser())) redirect('/login');
+  await requireActivePage();
   return (
     <main className="mx-auto max-w-2xl space-y-6 px-6 py-10">
       <header className="flex items-center justify-between">
