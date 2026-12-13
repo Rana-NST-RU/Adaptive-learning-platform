@@ -1,22 +1,16 @@
-import Link from 'next/link';
 import { requireRolePage } from '@/server/access';
 import { listUsers } from '@/server/admin/roles';
 import { RoleButton } from '@/components/RoleButton';
 
-// Users and roles (Step 49). The full admin console is Step 56.
+// Users and roles (Step 49); the first page of the admin console (Step 56).
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const admin = await requireRolePage('admin');
   const q = ((await searchParams).q ?? '').slice(0, 100);
   const users = await listUsers(q);
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-      <header className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Users and roles</h1>
-        <Link href="/learn" className="btn btn-ghost">
-          Back to learning
-        </Link>
-      </header>
+    <main className="space-y-6">
+      <h1 className="text-2xl font-bold">Users and roles</h1>
       <p className="muted text-sm">Teachers can create classes and see their own learners’ progress. New admins are added from the server’s command line.</p>
       <form className="flex gap-2" action="/admin">
         <input name="q" defaultValue={q} placeholder="Search by name or email" aria-label="Search users" className="input flex-1" />
