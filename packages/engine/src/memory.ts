@@ -10,13 +10,14 @@ import type { MemoryCard } from './types.js';
 // ts-fsrs 6 still ships the classic `fsrs()` facade (marked deprecated in
 // favour of DefaultScheduler). It is stable and FSRS-6 under the hood; migrate
 // when ts-fsrs 7 removes it.
-const scheduler = fsrs({
+export const FSRS_CONFIG = {
   request_retention: 0.9,
   enable_fuzz: false,
   // Concept-level memory works on a scale of days. Short-term (re)learning
   // steps of 1–10 minutes would make every concept "due" again mid-session.
   enable_short_term: false,
-});
+} as const;
+const scheduler = fsrs(FSRS_CONFIG);
 
 export const DESIRED_RETENTION = 0.9;
 

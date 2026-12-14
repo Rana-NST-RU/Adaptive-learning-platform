@@ -8,6 +8,8 @@ import type { ConceptNode, ConceptState, ConceptStatus } from './types.js';
 
 export const MASTERY_THRESHOLD = 0.8;
 export const UNLOCK_THRESHOLD = 0.6;
+/** How far one answer pulls related concepts' pKnown toward the answered one (propagate). */
+export const PROPAGATE_STRENGTH = 0.35;
 
 export function indexGraph(nodes: ConceptNode[]) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -116,7 +118,7 @@ export function propagate(
   correct: boolean,
   states: Record<string, ConceptState>,
   nodes: ConceptNode[],
-  strength = 0.35,
+  strength = PROPAGATE_STRENGTH,
 ): Record<string, number> {
   const updates: Record<string, number> = {};
   const src = states[conceptId];

@@ -74,6 +74,9 @@ export interface PlacementAnswer {
   conceptId: string;
   itemId: string;
   correct: boolean;
+  /** The item as it was when answered, so the belief can be recomputed exactly (engine versioning). Absent in older beliefs. */
+  difficulty?: number;
+  optionCount?: number;
 }
 
 /** Gaussian belief over concept abilities: plain JSON. */
@@ -174,7 +177,8 @@ export function placementUpdate(b: PlacementBelief, item: ItemSummary, correct: 
   const mean = b.mean.map((x, j) => x + (col[j]! * (m2 - m)) / v);
   const shrink = (v - v2) / (v * v);
   const cov = b.cov.map((row, i) => row.map((x, j) => x - col[i]! * col[j]! * shrink));
-  return { ids: b.ids, mean, cov, answers: [...b.answers, { conceptId: item.conceptId, itemId: item.id, correct }] };
+  const answer = { conceptId: item.conceptId, itemId: item.id, correct, difficulty: item.difficulty, optionCount: item.optionCount };
+  return { ids: b.ids, mean, cov, answers: [...b.answers, answer] };
 }
 
 export function placementEstimates(b: PlacementBelief): Record<string, PlacementEstimate> {

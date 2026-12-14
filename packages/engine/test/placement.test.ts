@@ -68,7 +68,7 @@ describe('placementUpdate', () => {
     const snapshot = JSON.stringify(b);
     const next = placementUpdate(b, item('a2'), true);
     expect(JSON.stringify(b)).toBe(snapshot);
-    expect(next.answers).toEqual([{ conceptId: 'a', itemId: 'a2', correct: true }]);
+    expect(next.answers).toEqual([{ conceptId: 'a', itemId: 'a2', correct: true, difficulty: expect.any(Number), optionCount: expect.any(Number) }]);
     expect(JSON.parse(JSON.stringify(next))).toEqual(next);
   });
 });
