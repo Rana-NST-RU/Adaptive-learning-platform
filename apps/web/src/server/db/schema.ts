@@ -31,6 +31,11 @@ export interface PlacementRecord {
   status: 'active' | 'done' | 'skipped';
   belief: PlacementBelief | null;
   reason?: 'new_to_topic' | 'small_course' | 'no_items' | 'stopped_by_learner';
+  /** The self-rating the prior was built from, and the engine stamp it was computed under (§4.21). Absent on older records. */
+  level?: number;
+  engineVersion?: string;
+  /** Earlier placements a teacher restarted (Step 55), oldest first, each without its own history; kept so replay sees them. */
+  history?: PlacementRecord[];
   startedAt?: string;
   finishedAt?: string;
 }
@@ -359,6 +364,12 @@ export const conceptStates = pgTable(
     memory: jsonb('memory').$type<MemoryCard | null>(),
     misconceptions: jsonb('misconceptions').$type<Record<string, number>>().notNull().default({}),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    /**
+     * Engine stamp (engineStamp, §4.21) the row was first computed under; kept
+     * on later updates, so a row from an older engine stays marked until
+     * engine:migrate recomputes it. Null: written before versioning.
+     */
+    engineVersion: text('engine_version'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.conceptId] })],
@@ -509,6 +520,10 @@ export const attempts = pgTable(
     pKnownBefore: real('p_known_before'),
     pKnownAfter: real('p_known_after'),
     gradedBy: text('graded_by', { enum: ['rule', 'agent', 'run'] }).notNull().default('rule'),
+    /** The item and course as the engine saw them for this answer, so it can be replayed exactly (§4.21). Null on older rows. */
+    itemDifficulty: real('item_difficulty'),
+    itemServed: integer('item_served'),
+    learningStep: real('learning_step'),
     /**
      * A placement probe, not practice. Kept in history (and its misconception
      * tag in the placed state), but left out of session totals, affect
