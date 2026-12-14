@@ -10,6 +10,7 @@ import {
 } from '@alp/engine';
 import { db, schema } from '../db';
 import { sandboxAvailable } from '../code/sandbox';
+import { ENGINE_STAMP, SELF_RATED_PRIORS } from './engine-version';
 
 export const EXPECTED_LATENCY_MS: Record<string, number> = {
   mcq: 30_000,
@@ -26,7 +27,7 @@ export function optionCountOf(format: string, options: readonly unknown[]) {
 
 /** Prior P(known) from the learner's self-rating (1 new … 5 expert). */
 export function priorFor(selfRated: number) {
-  return [0.1, 0.15, 0.25, 0.4, 0.55][Math.min(5, Math.max(1, selfRated)) - 1]!;
+  return SELF_RATED_PRIORS[Math.min(5, Math.max(1, selfRated)) - 1]!;
 }
 
 export async function loadGraph(courseId: string) {
@@ -46,7 +47,7 @@ export async function loadGraph(courseId: string) {
   return { concepts, nodes, byId: new Map(concepts.map((c) => [c.id, c])) };
 }
 
-function toState(r: typeof schema.conceptStates.$inferSelect): ConceptState {
+export function toState(r: typeof schema.conceptStates.$inferSelect): ConceptState {
   return {
     conceptId: r.conceptId,
     pKnown: r.pKnown,
@@ -89,12 +90,13 @@ export async function loadStates(userId: string, conceptIds: string[]): Promise<
   if (fresh.length) {
     await db
       .insert(schema.conceptStates)
-      .values(fresh.map((s) => ({ userId, conceptId: s.conceptId, pKnown: s.pKnown, ability: s.ability })))
+      .values(fresh.map((s) => ({ userId, conceptId: s.conceptId, pKnown: s.pKnown, ability: s.ability, engineVersion: ENGINE_STAMP })))
       .onConflictDoNothing();
   }
   return states;
 }
 
+/** Upsert one state. A new row is stamped with today's engine; an existing row keeps its stamp (§4.21). */
 export async function saveState(userId: string, s: ConceptState) {
   const values = {
     pKnown: s.pKnown,
@@ -111,7 +113,7 @@ export async function saveState(userId: string, s: ConceptState) {
   };
   await db
     .insert(schema.conceptStates)
-    .values({ userId, conceptId: s.conceptId, ...values })
+    .values({ userId, conceptId: s.conceptId, ...values, engineVersion: ENGINE_STAMP })
     .onConflictDoUpdate({ target: [schema.conceptStates.userId, schema.conceptStates.conceptId], set: values });
 }
 

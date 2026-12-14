@@ -480,6 +480,8 @@ async function submitProbeAnswer(
       pKnownAfter: now.mastery,
       gradedBy: grade.gradedBy,
       placement: true,
+      // On the app's clock, like the placement's finishedAt, so replay (§4.21) orders them as they happened.
+      createdAt: new Date(),
     });
     await tx.update(schema.sessions).set(NO_CURRENT_ITEM).where(eq(schema.sessions.id, session.id));
   });
@@ -562,6 +564,11 @@ export async function submitAnswer(
       pKnownBefore: before.pKnown,
       pKnownAfter: result.state.pKnown,
       gradedBy,
+      // What the engine saw, so learner-state replay (§4.21) reproduces this answer exactly.
+      itemDifficulty: item.difficulty,
+      itemServed: item.timesServed,
+      learningStep: course?.learningStep ?? null,
+      createdAt: now,
     });
     await tx
       .update(schema.items)

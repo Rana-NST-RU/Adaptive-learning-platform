@@ -29,22 +29,18 @@ import { db, schema } from '../db';
 import type { PlacementRecord } from '../db/schema';
 import { loadItemSummaries, loadStates, saveState } from './repo';
 
-/**
- * Learners who say they are completely new skip placement: the default start
- * already fits them (eval:placement, novice archetype), and ten questions they
- * can't answer is a poor first session.
- */
-export const PLACEMENT_MIN_LEVEL = 2;
-/** Courses this small are quicker to learn than to place. */
-export const PLACEMENT_MIN_CONCEPTS = 3;
+import { ENGINE_STAMP, PLACEMENT_MIN_CONCEPTS, PLACEMENT_MIN_LEVEL } from './engine-version';
+
+export { PLACEMENT_MIN_CONCEPTS, PLACEMENT_MIN_LEVEL };
 
 export function initialPlacement(selfRatedLevel: number, nodes: ConceptNode[], now = new Date()): PlacementRecord {
-  if (selfRatedLevel < PLACEMENT_MIN_LEVEL) return { status: 'skipped', belief: null, reason: 'new_to_topic' };
-  if (nodes.length < PLACEMENT_MIN_CONCEPTS) return { status: 'skipped', belief: null, reason: 'small_course' };
+  const stamp = { level: selfRatedLevel, engineVersion: ENGINE_STAMP };
+  if (selfRatedLevel < PLACEMENT_MIN_LEVEL) return { status: 'skipped', belief: null, reason: 'new_to_topic', ...stamp };
+  if (nodes.length < PLACEMENT_MIN_CONCEPTS) return { status: 'skipped', belief: null, reason: 'small_course', ...stamp };
   // The rating is passed through, but PLACEMENT.levelStep is 0: in simulation a
   // rating as loose as people's self-assessments didn't improve placement
   // (eval:placement, self-rating table). Refit it on real placement answers.
-  return { status: 'active', belief: placementPrior(nodes, undefined, selfRatedLevel), startedAt: now.toISOString() };
+  return { status: 'active', belief: placementPrior(nodes, undefined, selfRatedLevel), startedAt: now.toISOString(), ...stamp };
 }
 
 const thisEnrolment = (userId: string, courseId: string) =>

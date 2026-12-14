@@ -139,6 +139,16 @@ export async function resetPlacement(teacher: CurrentUser, cohortId: string, use
   // A teacher asking for placement means it should run, even for someone who said they were new to the topic.
   const placement = initialPlacement(Math.max(profile?.selfRatedLevel ?? 2, PLACEMENT_MIN_LEVEL), nodes, now);
   if (placement.status !== 'active') throw new HttpError(409, 'This course is too small for placement');
+  // The placement being replaced is kept: its answers may have placed concepts, and replay (§4.21) needs it.
+  const old = await db.query.enrollments.findFirst({
+    where: and(eq(schema.enrollments.userId, userId), eq(schema.enrollments.courseId, cohort.courseId)),
+    columns: { placement: true },
+  });
+  const prev = old?.placement;
+  if (prev?.belief) {
+    const { history = [], ...rest } = prev;
+    placement.history = [...history, rest];
+  }
   const done = await db
     .update(schema.enrollments)
     .set({ placement })
