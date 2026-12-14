@@ -7,6 +7,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { effectiveMastery, PLACEMENT } from '@alp/engine';
 import { db, schema } from '../../src/server/db';
+import { ENGINE_STAMP } from '../../src/server/learner/engine-version';
 import { endSession, enroll, getHint, nextStep, startSession, stopPlacement, submitAnswer, type StepView } from '../../src/server/learner/service';
 import { answer, choiceItemsOnly, courseId, itemRow, newUser, sessionRow } from './helpers';
 
@@ -157,7 +158,7 @@ describe('placement', () => {
 
   it('skips placement for a learner who says they are new, and keeps the record on re-enrolling', async () => {
     const { userId, step } = await learnerAt(1);
-    expect((await enrolment(userId)).placement).toEqual({ status: 'skipped', belief: null, reason: 'new_to_topic' });
+    expect((await enrolment(userId)).placement).toEqual({ status: 'skipped', belief: null, reason: 'new_to_topic', level: 1, engineVersion: ENGINE_STAMP });
     expect(step.kind).not.toBe('placement');
 
     const other = await learnerAt(3);
