@@ -19,6 +19,7 @@
     "agents:author": "tsx --conditions=react-server scripts/agent-author.ts",
     "reminders": "tsx --conditions=react-server scripts/send-reminders.ts",
     "retention": "tsx --conditions=react-server scripts/run-retention.ts",
+    "engine:migrate": "tsx --conditions=react-server scripts/engine-migrate.ts",
     "setup:python": "tsx scripts/setup-python.ts",
     "test:integration": "vitest run -c vitest.integration.config.ts",
     "test:e2e": "npm run build -w @alp/engine && tsx test/e2e/run.ts"
