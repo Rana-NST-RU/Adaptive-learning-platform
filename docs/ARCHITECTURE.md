@@ -544,6 +544,30 @@ The findings and fixes are in `docs/SECURITY.md` ("API security review"). Design
 - **Tutor messages:** a burst limit of 15 per 5 minutes per learner (`tutor_burst`, 429) on top of the token budget. Past the budget, the existing stream error says the tutor is back tomorrow.
 - **In-app message:** `/learn` shows a status card when the user's or the server's allowance is used up: practice, hints and worked explanations carry on, and the tutor and newly written questions return tomorrow (budgets reset at the server's midnight).
 
+### 4.21 Engine versioning (Phase J)
+
+Stored learner states are the output of the engine's constants. When a constant changes (a placement refit, the mastery threshold, the learning step), learners already in the database were computed under the old one. Versioning marks which learners those are and recomputes them from their answers.
+
+- **The stamp:** `engineStamp()` (engine `src/version.ts`) is `<ENGINE_VERSION>.<fingerprint>`. The fingerprint is an FNV-1a hash of every constant a stored state depends on: `DEFAULT_BKT`, `DEFAULT_BKT_PRIOR`, `ELO_TUNING`, `FSRS_CONFIG`, `MASTERY_THRESHOLD`, `PLACEMENT` and `PROPAGATE_STRENGTH`. The app adds its own constants (`SELF_RATED_PRIORS` and the placement minimums) in `learner/engine-version.ts` to make `ENGINE_STAMP`. Changing any of these numbers changes the stamp automatically. Bump `ENGINE_VERSION` by hand when the update logic changes. An engine unit test pins the current stamp, so a constant change fails CI until someone migrates and updates the test.
+- **What's stamped:**
+  - Each `concept_states` row has `engine_version` (migration 0017). A new row gets today's stamp; an update keeps the row's stamp, so a row computed under an older engine stays marked until it's recomputed. Null means the row was written before versioning.
+  - The placement record (`enrollments.placement`) has `engineVersion` and `level`, the self-rating its prior was built from. A teacher's restart (Step 55) now keeps the replaced placement in `history`.
+- **What each answer saw:**
+  - Practice attempts record `item_difficulty`, `item_served` and `learning_step`, and are timestamped on the app's clock.
+  - Placement answers in the belief record each item's difficulty and option count.
+- **Replay** (`learner/replay.ts`, read-only) recomputes one learner on one course:
+  1. Priors from the self-rating.
+  2. Each placement: its prior plus its answers. When it finished, placed states go to concepts that had no evidence yet, along with the misconceptions its answers showed.
+  3. Every practice answer, in order: `applyAttempt` with the recorded inputs, then graph propagation.
+
+  Values are rounded the way a Postgres `real` round-trip rounds them. With recorded inputs, replay reproduces the live states exactly, and the integration test checks equality, not closeness. Older answers without recorded inputs use the item's and course's current values and are counted as `approximate`.
+- **Migration** (`learner/migrate.ts`; `npm run engine:migrate -w @alp/web`) finds enrolments with a state or belief stamped otherwise:
+  - **Dry run (the default):** replays each one and prints the diff: concepts whose pKnown, ability or answer count changes, and mastery gained or lost. It writes nothing.
+  - **`--apply`:** writes the replayed states and placement, stamped, one enrolment per transaction. It locks the enrolment first and checks that no answer arrived since the replay read the history. If one did, it skips the enrolment as busy (exit code 2; run again).
+  - **`--adopt`:** stamps the stored values as current without recomputing them. Use it for the first rollout: today's states were written by today's constants but carry no stamp, and replaying them would only swap the real per-answer inputs for approximations.
+  - `--user` and `--course` narrow the run, and `--json` prints the full report.
+- **Runtime:** nothing reads the stamp. Stale learners keep working on their stored states until they are migrated.
+
 ## 5. RAG design
 
 ### 5.1 Sources

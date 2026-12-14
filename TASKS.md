@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, engine versioning** (stamp stored learner states and placement beliefs with the engine and parameter version; deterministic recompute or migration when constants change; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, refit pipeline and item-bank upkeep** (offline refit of engine parameters from real answer logs with a holdout check; exposure control; retiring broken items, with Author refills; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -422,9 +422,24 @@ Groundwork that already exists:
     - a `/learn` status card when the user's or server's allowance is used up.
   - *Tests:* integration `cost-limits.test.ts` (4). Removing the share cap, the server-exhausted state, the one-at-a-time rule, the budget check, the daily build limit or the tutor burst limit, or counting a build before the upload is read, each fails a test.
   - *Open:* the dashboard card has no browser test (it reads the tested `aiAllowance`); budgets reset at the server's midnight, not the learner's.
-- [ ] **Engine versioning:**
+- [x] **Engine versioning:**
   - stamp stored learner states and placement beliefs with the engine and parameter version;
   - when constants change (a placement refit, mastery thresholds, learning step), recompute or migrate existing learners' states deterministically from their attempts, with a dry-run diff before applying.
+  - *Done (ARCHITECTURE §4.21):*
+    - `engineStamp()`: a hash of the engine's constants plus `ENGINE_VERSION`;
+    - `concept_states.engine_version`, kept on update, and placement records stamped with their level; migration 0017;
+    - attempts record the item difficulty, times served and learning step they saw; probe answers record difficulty and option count;
+    - a teacher's placement restart keeps the old placement in `history`;
+    - `replayEnrolment` reproduces live states exactly (float4 rounding included);
+    - `npm run engine:migrate`: dry run by default, `--apply` (per-enrolment transaction, skipped if busy), `--adopt` for the first rollout.
+  - *Tests:*
+    - integration `engine-versioning.test.ts` (8);
+    - engine `version.test.ts` (3), one of which pins the stamp.
+    - Mutation checks: each of these makes a test fail: no float4 rounding; restamping on update; no busy check; no placement history; ignoring the recorded difficulty; placed states overwriting practised concepts; a dry run that writes; missing the stale-placement query; not counting approximate answers.
+  - *Open:*
+    - the dev database needs `npm run db:migrate -w @alp/web`, then `engine:migrate -- --adopt` once;
+    - learners with older answers, or a placement restarted before this change, replay approximately (the report counts them);
+    - no admin-console view of the report yet (CLI only).
 - [ ] **Refit pipeline and item-bank upkeep:**
   - an offline job that refits engine parameters (placement prior, `levelStep`, BKT parameters, learning step) from real answer logs, with a holdout check before adoption;
   - limits on how often each question is shown (exposure control);

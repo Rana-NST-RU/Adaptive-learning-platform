@@ -20,6 +20,7 @@ npm workspaces monorepo: `packages/engine`, `apps/web`, `evals`.
 | `src/ux.ts` | Adaptive UX policy: mode, hints, timer, confidence prompt, density |
 | `src/graph.ts` | `topoSort`, frontier, prerequisites |
 | `src/placement.ts` | Graph-aware placement: `PLACEMENT`, `placementPrior`, `placementUpdate`, `nextProbe`, `placedStates` |
+| `src/version.ts` | Engine versioning: `ENGINE_VERSION`, `engineParams`, `engineStamp` (hash of the constants states depend on), `stableJson` |
 | `test/*.test.ts` | Unit tests (vitest) |
 
 Build with `npm run build -w @alp/engine` before running evals, which read `dist/`.
@@ -78,7 +79,8 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod; `handler
 | `db/seed/` | Seed courses: DSA (`dsa.ts` data and item types, `dsa-more-items.ts` Step 40 items incl. short answers, `dsa-code-exercises.ts` Step 47 coding exercises), Probability (`probability.ts`, Step 48), `load.ts` (generic `seedCourse`, `seedDsaCourse`, `seedProbabilityCourse`), `dsa.test.ts` (lint for both banks) |
 | `learner/service.ts` | **Core learner flow:** `enroll`, `startSession`, `nextStep`, `submitAnswer`, `getHint`, `stopPlacement`, end session |
 | `learner/placement.ts` | Placement in production (initial record, probe, save answer, finish) |
-| `learner/repo.ts` | Load and save states, graph, item summaries, `priorFor` |
+| `learner/repo.ts` | Load and save states (new rows stamped), graph, item summaries, `priorFor` |
+| `learner/engine-version.ts`, `learner/replay.ts`, `learner/migrate.ts` | Engine versioning (Phase J): `ENGINE_STAMP` and the app constants in it; `replayEnrolment` (recompute one learner's states from their answers, read-only); `migrateEngine` (dry run, apply, adopt), `formatReport` |
 | `learner/memory.ts` | Long-term learner memory notes |
 | `learner/memory-prompt.ts` | `memoryLines`: memory as prompt lines for the Tutor, Coach and Director; teacher notes fenced as data |
 | `learner/visibility.ts` | Which courses a learner may see (seed, their own agent-built ones, and their open classes' courses; used by `enroll`, `startSession`, the dashboard, insights, habits and reminders) |
@@ -106,11 +108,11 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 
 ### Database and scripts
 - Migrations: `apps/web/drizzle/` (latest `0016_accounts.sql`). Create one with `npm run db:generate -w @alp/web`.
-- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`), `scripts/set-role.ts` (`npm run user:role -w @alp/web -- <email> <role>`: the only way to make an admin; Step 49), `scripts/run-retention.ts` (`npm run retention -w @alp/web`; Step 50).
+- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`), `scripts/set-role.ts` (`npm run user:role -w @alp/web -- <email> <role>`: the only way to make an admin; Step 49), `scripts/run-retention.ts` (`npm run retention -w @alp/web`; Step 50), `scripts/engine-migrate.ts` (`npm run engine:migrate -w @alp/web [-- --apply | --adopt]`; Phase J engine versioning).
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
-- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget); `accounts.test.ts` (sessions, verification, reset, rate limits); `security.test.ts` (Phase J review: course scoping, join-code limit, upload cap, cross-site refusal, private links); `cost-limits.test.ts` (budget share, build and tutor limits).
+- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget); `accounts.test.ts` (sessions, verification, reset, rate limits); `security.test.ts` (Phase J review: course scoping, join-code limit, upload cap, cross-site refusal, private links); `cost-limits.test.ts` (budget share, build and tutor limits); `engine-versioning.test.ts` (stamps, exact replay, dry run, apply, busy, adopt, restarted placement).
 - Browser (end to end): `apps/web/test/e2e/` (`*.e2e.ts`, `npm run test:e2e`); `run.ts` makes the throwaway database and blanks model keys; config in `apps/web/playwright.config.ts`.
   - Each run gets a throwaway database (`test/throwaway-db.ts`, `global-setup.ts`).
   - Agents run against a fake Claude over HTTP (`fake-claude.ts`, `agent-harness.ts`).
