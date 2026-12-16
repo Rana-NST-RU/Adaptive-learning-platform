@@ -8,6 +8,8 @@ import {
   eloPredict,
   guessFor,
   newConceptState,
+  EXPOSURE,
+  overExposed,
   selectItem,
   type AttemptSignal,
   type ConceptNode,
@@ -75,6 +77,46 @@ describe('item selection', () => {
     expect(choice.item?.id).toBe(items[gaps.indexOf(Math.min(...gaps))]!.id);
     expect(selectItem(items.slice(0, 2), state, target, new Set()).needsGeneration).toBe(true);
     expect(selectItem(items, state, target, new Set(items.map((i) => i.id))).item).toBeNull();
+  });
+
+  describe('exposure limits', () => {
+    const state = { ...newConceptState('arrays'), ability: 0 };
+    const bank = (served: number[], difficulty = -0.6): ItemSummary[] =>
+      served.map((timesServed, i) => ({ id: `i${i}`, conceptId: 'arrays', difficulty: difficulty + i * 0.01, optionCount: 4, timesServed }));
+    const target = eloPredict(0, -0.6, guessFor(4));
+    const none = new Set<string>();
+
+    it('shows the least shown of equally good questions, but never trades away fit for it', () => {
+      expect(selectItem(bank([9, 4, 7, 8]), state, target, none).item?.id).toBe('i1');
+      const items = bank([9, 8, 7, 8]);
+      items.push({ ...items[0]!, id: 'fresh-but-hard', difficulty: 0.2, timesServed: 0 });
+      expect(selectItem(items, state, target, none).item?.id).toBe('i2');
+    });
+
+    it('rests a question that took more than its share, unless nothing else fits', () => {
+      // The best fit has 60% of the concept's answers; the others fit, less well.
+      const items = bank([60, 10, 10, 10, 10]).map((it, i) => ({ ...it, difficulty: i === 0 ? -0.6 : -0.2 }));
+      expect([...overExposed(items)]).toEqual(['i0']);
+      expect(selectItem(items, state, target, none).item?.id).not.toBe('i0');
+      expect(selectItem(items, state, target, none).needsGeneration).toBe(false);
+      const nothingElse = items.map((it, i) => ({ ...it, difficulty: i === 0 ? -0.6 : 4 }));
+      expect(selectItem(nothingElse, state, target, none).item?.id).toBe('i0');
+    });
+
+    it('waits for enough answers, and allows twice an even share in a small bank', () => {
+      expect(overExposed(bank([20, 0, 0, 0, 0])).size).toBe(0);
+      expect(overExposed(bank([49, 25, 26])).size).toBe(0); // 2/3 allowed with three questions
+    });
+
+    it('stops repeating a question to a learner who has answered it three times, and asks for more', () => {
+      const items = bank([0, 5, 5, 5]);
+      const answered = new Map([['i0', EXPOSURE.maxPerLearner]]);
+      const choice = selectItem(items, state, target, none, 4, answered);
+      expect(choice.item?.id).not.toBe('i0');
+      expect(choice.needsGeneration).toBe(true); // three left is a thin pool
+      const all = new Map(items.map((i) => [i.id, EXPOSURE.maxPerLearner]));
+      expect(selectItem(items, state, target, none, 4, all).item).not.toBeNull(); // a repeat beats no question
+    });
   });
 });
 

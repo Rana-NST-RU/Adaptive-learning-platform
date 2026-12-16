@@ -203,8 +203,38 @@ export interface ItemChoice {
 }
 
 /**
- * Pick the item whose predicted success is closest to the target, skipping
- * recently seen items. Flags when the pool is thin or badly matched.
+ * Exposure control: limits on how often each question is shown. Always taking
+ * the best-fitting question sends every learner of similar ability to the same
+ * one, which wears it out, leaves the others uncalibrated and lets answers
+ * spread. None of this shapes a stored state, so it isn't in the engine stamp.
+ */
+export const EXPOSURE = {
+  /** Questions whose predicted success is this close to the best fit are interchangeable: the least shown wins. */
+  margin: 0.02,
+  /** Share of a concept's answers one question may take (never less than twice an even share) … */
+  maxShare: 0.3,
+  /** … once the concept has this many answers. */
+  minServes: 50,
+  /** Times one learner may answer the same question while another is available. */
+  maxPerLearner: 3,
+} as const;
+
+/** Predicted success further than this from the target is a poor fit: the Author should write more. */
+const FIT_WITHIN = 0.15;
+
+/** Questions that have had more than their share of the concept's answers. */
+export function overExposed(items: ItemSummary[]): Set<string> {
+  const total = items.reduce((s, i) => s + i.timesServed, 0);
+  if (total < EXPOSURE.minServes) return new Set();
+  const cap = Math.max(EXPOSURE.maxShare, 2 / items.length) * total;
+  return new Set(items.filter((i) => i.timesServed > cap).map((i) => i.id));
+}
+
+/**
+ * Pick an item whose predicted success is close to the target, skipping
+ * recently seen items and keeping within the exposure limits: an over-exposed
+ * item is used only when no other fits. Flags when the pool is thin or badly
+ * matched. `timesAnswered` is how often this learner has answered each item.
  */
 export function selectItem(
   items: ItemSummary[],
@@ -212,31 +242,34 @@ export function selectItem(
   target: number,
   recentItemIds: Set<string>,
   minPool = 4,
+  timesAnswered: ReadonlyMap<string, number> = new Map(),
 ): ItemChoice {
-  const pool = items.filter((i) => i.conceptId === state.conceptId && !recentItemIds.has(i.id));
+  const bank = items.filter((i) => i.conceptId === state.conceptId);
+  const unseen = bank.filter((i) => !recentItemIds.has(i.id));
+  const withinLimit = unseen.filter((i) => (timesAnswered.get(i.id) ?? 0) < EXPOSURE.maxPerLearner);
+  const over = overExposed(bank);
   const idealDifficulty = difficultyForTarget(state.ability, target, 0.2);
 
-  let best: ItemSummary | null = null;
-  let bestGap = Infinity;
-  let bestP: number | null = null;
-  for (const it of pool) {
-    const p = eloPredict(state.ability, it.difficulty, guessFor(it.optionCount));
-    const gap = Math.abs(p - target);
-    if (gap < bestGap) {
-      best = it;
-      bestGap = gap;
-      bestP = p;
-    }
-  }
+  const scored = (withinLimit.length ? withinLimit : unseen).map((item) => {
+    const p = eloPredict(state.ability, item.difficulty, guessFor(item.optionCount));
+    return { item, p, gap: Math.abs(p - target) };
+  });
+  const closest = (xs: typeof scored) => xs.reduce((m, x) => Math.min(m, x.gap), Infinity);
+  const rested = scored.filter((x) => !over.has(x.item.id));
+  const pool = closest(rested) <= FIT_WITHIN ? rested : scored;
+  const bestGap = closest(pool);
+  const best =
+    pool
+      .filter((x) => x.gap <= bestGap + EXPOSURE.margin)
+      .sort((a, b) => a.item.timesServed - b.item.timesServed || a.gap - b.gap)[0] ?? null;
 
-  const needsGeneration = pool.length < minPool || bestGap > 0.15;
   return {
-    item: best,
-    predicted: bestP,
+    item: best?.item ?? null,
+    predicted: best?.p ?? null,
     idealDifficulty,
-    needsGeneration,
+    needsGeneration: withinLimit.length < minPool || bestGap > FIT_WITHIN,
     why: best
-      ? `Predicted chance of success ${Math.round((bestP ?? 0) * 100)}% (target ${Math.round(target * 100)}%).`
+      ? `Predicted chance of success ${Math.round(best.p * 100)}% (target ${Math.round(target * 100)}%).`
       : 'No unseen items for this concept yet; generating fresh ones.',
   };
 }

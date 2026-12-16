@@ -1,6 +1,6 @@
 // Data access for the learner model: maps DB rows ⇄ engine types.
 import 'server-only';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import {
   newConceptState,
   type AttemptSignal,
@@ -191,6 +191,16 @@ export async function recentSignals(userId: string, limit = 60): Promise<Attempt
     hintsUsed: r.hintsUsed,
     at: r.createdAt.toISOString(),
   }));
+}
+
+/** How often the learner has answered each of a concept's questions (exposure control, §4.22). */
+export async function answeredCounts(userId: string, conceptId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ itemId: schema.attempts.itemId, n: count() })
+    .from(schema.attempts)
+    .where(and(eq(schema.attempts.userId, userId), eq(schema.attempts.conceptId, conceptId)))
+    .groupBy(schema.attempts.itemId);
+  return new Map(rows.map((r) => [r.itemId, r.n]));
 }
 
 /** Items the learner saw recently, with when, to avoid repeats. */

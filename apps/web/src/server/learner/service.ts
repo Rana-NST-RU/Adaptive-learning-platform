@@ -46,6 +46,7 @@ import {
   loadGraph,
   loadItemSummaries,
   loadStates,
+  answeredCounts,
   recentItemIds,
   recentSignals,
   saveState,
@@ -299,9 +300,9 @@ export async function nextStep(userId: string, sessionId: string): Promise<StepV
   if (action.kind !== 'break' && action.conceptId) {
     const st = states[action.conceptId]!;
     const pool = await loadItemSummaries([action.conceptId]);
-    const recent = await recentItemIds(userId);
+    const [recent, answered] = await Promise.all([recentItemIds(userId), answeredCounts(userId, action.conceptId)]);
     const recentSet = new Set(recent.map((r) => r.itemId));
-    let choice = selectItem(pool, st, action.targetSuccess, recentSet);
+    let choice = selectItem(pool, st, action.targetSuccess, recentSet, undefined, answered);
 
     if (choice.needsGeneration) {
       void emit({ type: 'pool_low', userId, conceptId: action.conceptId, idealDifficulty: choice.idealDifficulty });

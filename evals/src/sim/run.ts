@@ -27,6 +27,7 @@ import {
   chooseNextAction,
   detectAffect,
   effectiveMastery,
+  EXPOSURE,
   newConceptState,
   selectItem,
   topoSort,
@@ -125,7 +126,9 @@ type Choice = { item: SimItem; target: number | null; kind: string } | null;
 function itemFor(ctx: Ctx, conceptId: string, target: number): SimItem {
   const pool = ctx.bank.filter((b) => b.conceptId === conceptId);
   const recent = new Set(ctx.recentItems.slice(-15));
-  const choice = selectItem(pool, ctx.states[conceptId]!, target, recent);
+  const answeredBefore = new Map<string, number>();
+  for (const id of ctx.recentItems) answeredBefore.set(id, (answeredBefore.get(id) ?? 0) + 1);
+  const choice = selectItem(pool, ctx.states[conceptId]!, target, recent, undefined, answeredBefore);
   if (choice.needsGeneration) authorItems(ctx, conceptId, choice.idealDifficulty, String(ctx.learner));
   const pick = choice.item ?? selectItem(pool, ctx.states[conceptId]!, target, new Set()).item;
   return pick as SimItem;
@@ -195,6 +198,8 @@ interface PolicyResult {
   /** Picks whose predicted P(correct) was more than 0.15 from the policy's target. */
   offTarget: boolean[];
   authored: number;
+  /** Per concept with enough answers: the share its most-shown question took. */
+  topItemShare: number[];
   learningStep: number;
 }
 
@@ -218,7 +223,7 @@ export function runPolicy(policy: PolicyName, obs: SimObserver = {}, schedule?: 
   const perSession = schedule?.questionsPerSession ?? QUESTIONS_PER_SESSION;
   const res: PolicyResult = {
     gain: [], masteredEnd: [], ret7: [], ret30: [], droppedOut: [], answered: [], success: [],
-    masteryScores: [], masteryLabels: [], predicted: [], outcomes: [], zpdGap: [], quitReasons: { frustrated: 0, bored: 0 }, kinds: {}, targets: [], itemBias: [], offTarget: [], authored: 0, learningStep: 0,
+    masteryScores: [], masteryLabels: [], predicted: [], outcomes: [], zpdGap: [], quitReasons: { frustrated: 0, bored: 0 }, kinds: {}, targets: [], itemBias: [], offTarget: [], authored: 0, topItemShare: [], learningStep: 0,
   };
   // Same population, bank and randomness for every policy.
   const bank = makeBank(rng(SEED + 1));
@@ -326,6 +331,11 @@ export function runPolicy(policy: PolicyName, obs: SimObserver = {}, schedule?: 
     res.itemBias.push(mean(bank.map((b) => b.difficulty - b.trueDifficulty)));
   }
   res.authored = author.added;
+  for (const n of nodes) {
+    const served = bank.filter((b) => b.conceptId === n.id).map((b) => b.timesServed);
+    const total = served.reduce((a, b) => a + b, 0);
+    if (total >= EXPOSURE.minServes) res.topItemShare.push(Math.max(...served) / total);
+  }
   res.learningStep = courseStep;
   return res;
 }
@@ -368,6 +378,7 @@ function main() {
     { name: 'ZPD tracking |realised − target|', value: mean(e.zpdGap), threshold: ['<=', 0.09], target: ['<=', 0.08] },
     { name: 'Item difficulty bias after all learners (engine)', value: e.itemBias.at(-1)!, threshold: ['>=', -0.2], target: ['>=', -0.2], note: 'estimated − true, logits' },
     { name: 'Off-target picks (|predicted − target| > 0.15)', value: rate(e.offTarget), threshold: ['<=', 0.05], format: 'pct', note: `${e.authored} items authored on pool_low` },
+    { name: 'Exposure: share of a concept’s answers taken by its most-shown question (mean)', value: mean(e.topItemShare), threshold: ['<=', 0.1], format: 'pct', note: `worst concept ${fmt(Math.max(...e.topItemShare), 'pct')}` },
     { name: 'Learned course learning step (engine)', value: e.learningStep, note: `logits per correct answer, started at ${ELO_TUNING.learningStep}` },
     { name: 'Dropout', value: dropout(e), format: 'pct' },
     { name: 'Dropout: engine − random', value: dropout(e) - dropout(results.random), threshold: ['<=', -0.2], target: ['<=', -0.3 * dropout(results.random)], format: 'pct' },
