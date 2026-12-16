@@ -9,6 +9,7 @@
     "placement": "tsx src/sim/placement.ts",
     "mastery": "tsx src/sim/mastery.ts",
     "assistments": "tsx src/real/assistments.ts",
+    "refit": "tsx src/real/refit.ts",
     "reminders": "tsx src/sim/reminders.ts",
     "guards": "tsx --conditions=react-server src/guards/run.ts",
     "rag": "tsx --conditions=react-server src/rag/run.ts",

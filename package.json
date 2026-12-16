@@ -22,6 +22,7 @@
     "eval:placement": "npm run placement -w @alp/evals",
     "eval:mastery": "npm run mastery -w @alp/evals",
     "eval:assistments": "npm run assistments -w @alp/evals",
+    "eval:refit": "npm run refit -w @alp/evals",
     "eval:reminders": "npm run reminders -w @alp/evals",
     "eval:guards": "npm run guards -w @alp/evals",
     "eval:rag": "npm run rag -w @alp/evals",

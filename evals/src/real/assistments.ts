@@ -36,7 +36,7 @@ import {
 } from '@alp/engine';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { finish, fmt, type Metric } from '../lib/report';
 import { auc, mean, reliability, rmse } from '../lib/stats';
 
@@ -51,7 +51,7 @@ const NEXT_WINDOW = 3;
 /** Prototype course starting-ability calibration rate (logits per unit residual). */
 const START_RATE = 0.01;
 
-interface Row {
+export interface Row {
   order: number;
   user: string;
   assignment: string;
@@ -83,7 +83,7 @@ function splitCsv(line: string): string[] {
 }
 
 /** Main problems only (no scaffolding), one row per answer (multi-skill answers are listed once per skill: keep the first), in answer order. */
-function load(): { rows: Row[]; raw: number } {
+export function load(): { rows: Row[]; raw: number } {
   const lines = readFileSync(CSV, 'latin1').split(/\r?\n/);
   const head = splitCsv(lines[0]!);
   const col = (n: string) => {
@@ -412,4 +412,4 @@ function main() {
   });
 }
 
-main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();
