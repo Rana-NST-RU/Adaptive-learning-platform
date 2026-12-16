@@ -52,6 +52,7 @@ Everything you do here is logged, and the learner's page lists your recent actio
 - questions the checking assistant had doubts about;
 - questions that play much harder or easier than intended;
 - wrong answers that nobody ever picks.
+- questions taken out of use automatically, with the reason: the marked answer looks wrong, stronger learners get it wrong more often, or it's far too easy or hard. Learners don't get these until you approve or edit them. (A question the AI wrote that no one had checked is retired instead.)
 
 For each one you can:
 

@@ -184,6 +184,28 @@ Baselines, each scored before the answer: BKT alone AUC 0.679, the learner's run
   - ASSISTments learners practise skills a teacher has just taught. This platform's learners are self-directed, and many start a concept cold, so copying this log's prior would be its own mistake.
   - Recorded as a known issue for the Phase J refit pipeline: fit the starting ability (by self-rating) and the learning step jointly on the platform's own first answers.
 
+**The refit on real answers (Phase J, `npm run eval:refit`, not gated, not in CI).** The same refit the platform runs on its own answers (ARCHITECTURE §4.23), on this log: fitted on 2,922 learners, judged on 1,241 others (75,943 answers).
+
+| Group | Constants, today → refitted | Held-out log loss | Held-out ECE |
+|---|---|---|---|
+| ability | start −0.69 → 0.21 (offset 0.625, scale 0.301), learning step 0.07 → 0.102 | 0.599 → 0.567 | 0.107 → 0.026 |
+| bkt | learn 0.10 → 0.273, slip 0.10 → 0.191 | 0.686 → 0.654 | 0.159 → 0.100 |
+
+- **It separates the start from the step,** which online calibration couldn't: the step lands at 0.10, inside the 0.09–0.12 found with a fair start.
+- **Not adopted,** for the reason above: these learners aren't ours. The platform has no real learners yet, so its own refit has nothing to judge.
+- Every skill here has the same prior, so only the start the offset and scale give together is meaningful, not each one.
+
+**Exposure limits (Phase J).** `selectItem` now shows the least shown of near-equal questions (§4.22). Averages over both courses and seeds 2026, 7 and 99:
+
+| Margin | Skill gain vs best baseline | 30-day recall | Most-shown question's share |
+|---|---|---|---|
+| none (before) | 0.832 | +13.7 points | 6.5% |
+| 0.02 (chosen) | 0.811 | +13.5 | 5.5% |
+| 0.05 | 0.795 | +13.1 | 4.3% |
+
+- Every gate passes on all six runs. The gain at 0.02 is 0.02 logits lower, small against the seed-to-seed range (0.72 to 0.90).
+- The simulator's banks are large, so the 30% cap rarely acts there; unit tests cover it. The mean share is now gated at 10%.
+
 **Second course (Step 48, `EVAL_COURSE=probability npm run eval:sim`).** The same study on Probability Foundations (8 concepts, a different graph shape) checks that the engine generalises beyond the course it was tuned on.
 
 | Outcome (seeds 2026, 7, 99) | Probability (8 concepts) | DSA (12 concepts) |

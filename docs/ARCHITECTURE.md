@@ -568,6 +568,46 @@ Stored learner states are the output of the engine's constants. When a constant 
   - `--user` and `--course` narrow the run, and `--json` prints the full report.
 - **Runtime:** nothing reads the stamp. Stale learners keep working on their stored states until they are migrated.
 
+### 4.22 Item-bank upkeep and exposure limits (Phase J)
+
+**Exposure (`selectItem`, engine `EXPOSURE`).** Always taking the best-fitting question sends every similar learner to the same one.
+- Questions whose predicted success is within 0.02 of the best fit are interchangeable, and the least shown one wins.
+- A question with more than 30% of its concept's answers (or twice an even share, in a small bank) is rested while another fits within 0.15. This starts once the concept has 50 answers.
+- A learner doesn't get a question they have answered three times while another is available. A worn-out pool asks the Author for more.
+- These limits don't shape stored states, so they aren't in the engine stamp. Placement questions aren't limited: each is chosen for information alone.
+
+**Upkeep (`server/upkeep/`).** `/api/cron/upkeep` runs daily; `npm run items:upkeep -w @alp/web` is a dry run unless given `--apply`. It judges each active question on each learner's first answer since its last review, once 30 learners have answered:
+
+| Fault | Rule | Effect |
+|---|---|---|
+| Wrong key | a wrong option beats the key (z ≥ 2) and the key's pickers don't clearly know more | always withdrawn |
+| Misfit | learners who know the concept better do worse on it (z ≤ −3) | always withdrawn |
+| Too easy / too hard | calibrated difficulty beyond ±3 logits, and no person has reviewed it | withdrawn only if at least 4 questions are left |
+
+- **Withdrawn means:** an unreviewed agent-written question is retired. A seed, teacher-written or reviewed question is flagged: out of use, and in the review queue with the reason. Approving it restarts its statistics.
+- **Audit:** each withdrawal is in `item_reviews` with no user and the reason in `after.why`. The update applies only if nobody changed the question meanwhile.
+- **Refills:** one `items_withdrawn` job per concept asks the Author for as many replacements, at the average written level. The Author sees the withdrawn stems, so it doesn't write them again. Flagged questions no longer count towards the 15-question limit.
+- **Error rates (simulated, in `rules.test.ts`):** under 1% of healthy questions are accused over ten looks; over 95% of wrong keys are caught at 60 learners.
+
+### 4.23 Refitting the engine (Phase J)
+
+`npm run engine:refit -w @alp/web` fits the engine's constants to this database's answers (engine `refit.ts`; logs from `server/refit/logs.ts`). It is read-only: it proposes, and a person decides.
+
+| Group | Constants | Scored on |
+|---|---|---|
+| placement | `rootMean`, `depthStep`, `generalSd`, `conceptSd`, `levelStep` | the belief's prediction for each placement question |
+| bkt | `learn`, `slip` | P(known) over each learner's run on a concept |
+| ability | `START_ABILITY` offset and scale, `ELO_TUNING.learningStep`, fitted together | the Elo prediction over the same runs |
+
+- **Data:** learners only (no teachers or admins), and only answers recorded with what the engine saw (§4.21).
+- **Holdout:** about 30% of learners, fixed by a hash of their id. Constants are fitted on the rest by minimising log loss, with a weak pull towards today's values.
+- **Adopt only if all hold:** at least 100 learners to fit on, and 50 held-out learners with 500 answers; held-out log loss falls by at least 0.5%; the 95% interval of the gain (resampling learners) is above zero; calibration error rises by no more than 0.005; no constant ran to its limit.
+- **To adopt:** edit the constants, run `eval:sim` and `eval:placement`, update the pinned stamp, then run `engine:migrate` (§4.21).
+- **Limits:**
+  - BKT runs ignore evidence arriving from related concepts.
+  - Question difficulties are taken as they were estimated at the time.
+  - `learningStep` is only where new courses start; existing courses calibrate their own.
+
 ## 5. RAG design
 
 ### 5.1 Sources

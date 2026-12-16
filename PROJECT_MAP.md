@@ -16,10 +16,11 @@ npm workspaces monorepo: `packages/engine`, `apps/web`, `evals`.
 | `src/memory.ts` | FSRS-6 recall and stability |
 | `src/affect.ts` | Affect detection (flow, frustrated, bored, disengaged) |
 | `src/zpd.ts` | Target difficulty control |
-| `src/policy.ts` | Next action: practise, review, lesson, break; `effectiveMastery`, `MASTERY_THRESHOLD` |
+| `src/policy.ts` | Next action: practise, review, lesson, break; `effectiveMastery`, `MASTERY_THRESHOLD`; `selectItem` with `EXPOSURE` limits |
 | `src/ux.ts` | Adaptive UX policy: mode, hints, timer, confidence prompt, density |
 | `src/graph.ts` | `topoSort`, frontier, prerequisites |
 | `src/placement.ts` | Graph-aware placement: `PLACEMENT`, `placementPrior`, `placementUpdate`, `nextProbe`, `placedStates` |
+| `src/refit.ts` | Offline refit (Phase J): `refit`, `formatRefit`, `REFIT` (adoption rules), `isHeldOut` |
 | `src/version.ts` | Engine versioning: `ENGINE_VERSION`, `engineParams`, `engineStamp` (hash of the constants states depend on), `stableJson` |
 | `test/*.test.ts` | Unit tests (vitest) |
 
@@ -54,7 +55,7 @@ Next 16 has breaking changes from older versions: see `apps/web/AGENTS.md` and `
 | sessions | `sessions` (start), `sessions/[id]/next`, `/answer`, `/hint`, `/end`, `/placement` (stop), `/reflection`, `/tutor` (streaming) |
 | other | `learner/overview`, `profile` (also reminder opt-in, time zone, daily goal, and `keepGoal` to decline a goal suggestion) |
 | reminders | `cron/reminders` (hourly, Bearer `CRON_SECRET`), `reminders/unsubscribe` (no login, one-click) |
-| privacy (Step 50) | `consent/request` (POST parent email), `consent/parent` (POST token + decision, no login), `me` (DELETE account), `me/export` (GET JSON download), `me/memory` (DELETE a note), `cron/retention` (daily, Bearer `CRON_SECRET`) |
+| privacy (Step 50) | `consent/request` (POST parent email), `consent/parent` (POST token + decision, no login), `me` (DELETE account), `me/export` (GET JSON download), `me/memory` (DELETE a note), `cron/retention` (daily, Bearer `CRON_SECRET`); Phase J: `cron/upkeep` (daily, same guard) |
 | portal (Step 49) | `admin/users` (GET, `?q=`), `admin/users/[id]/role` (PUT learner/teacher), Step 56: `admin/runs` (GET log), `admin/runs/[id]` (GET trace, audited), `admin/jobs/[id]` (POST re-queue), `admin/flags` (GET, PUT), `teach/courses` (GET, scoped), `teach/cohorts` (GET, POST open), `teach/cohorts/[id]` (GET, DELETE close), `teach/cohorts/[id]/members/[userId]` (POST confirm, DELETE remove), `teach/cohorts/[id]/progress` (GET), `teach/cohorts/[id]/learners/[userId]` (GET; POST reset_placement / note, Step 55), `teach/cohorts/[id]/goals` (GET, POST focus goal), `teach/cohorts/[id]/goals/[goalId]` (DELETE); each starts with `requireRole` |
 | review (Step 53) | `teach/review` (GET queue), `teach/items` (POST write), `teach/items/[id]` (GET, PUT edit, POST approve/retire); each starts with `requireRole` |
 | curriculum (Step 54) | `teach/courses/[id]` (GET view, POST reorder / add_prerequisite / remove_prerequisite / publish), `teach/concepts/[id]` (POST rename / split / link_material / rerun_author); each starts with `requireRole` |
@@ -70,7 +71,9 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod; `handler
 | `privacy/` | Step 50: `age.ts` (pure age and consent rules, retention constants), `state.ts` (`consentState`), `consent.ts` (parent email flow, `grantSchoolConsent`), `notice.ts` (privacy notice and teacher visibility), `data.ts` (export, memory-note and account deletion), `retention.ts` (daily job) |
 | `cron.ts` | Shared `CRON_SECRET` guard for scheduled routes |
 | `curriculum/` | Step 54: `service.ts` (owner or admin; cycle-checked prerequisites, order respects prerequisites, split, material links, publish, Author re-run against the teacher's budget; audited in `course_edits`) |
-| `review/` | Step 53: `reasons.ts` (why a question is queued, pure), `service.ts` (queue, approve, retire, edit, write; owner-scoped, admin all; audited in `item_reviews`) |
+| `upkeep/` | Phase J item upkeep: `rules.ts` (when a question is broken, too easy or too hard; pure), `service.ts` (`runItemUpkeep`: withdraw, audit, refill) |
+| `refit/logs.ts` | Phase J: the platform's answers as the engine's refit reads them (read-only) |
+| `review/` | `snapshot.ts` (what the audit keeps); Step 53: `reasons.ts` (why a question is queued, pure), `service.ts` (queue, approve, retire, edit, write; owner-scoped, admin all; audited in `item_reviews`) |
 | `cohorts/` | Step 51: `codes.ts` (join codes, pure), `service.ts` (open, join, confirm with school consent, remove, close, leave; `cohortForTeacher` scope); Step 52: `progress.ts` (`classProgress`, `learnerProgress`; read-only, course-scoped); Step 55: `actions.ts` (focus goals, `teacherFocusFor`, reset placement, teacher notes; `teacher_actions` audit) |
 | `admin/console.ts` | Admin console data (Step 56): `courseBuilds`, `runLog` (metadata only), `runHealth`, `runTrace` (audited), `usage`, `jobQueue`, `requeueJob`, `flagsView`, `setFlag`, `adminLog`, `evalReports`, `reviewPrecision` (EVALS §8) |
 | `flags.ts` | Runtime feature flags (Step 56): `currentFlags` (5 s cache), `agentFlags`, `FLAG_OPTIONS` |
@@ -108,11 +111,11 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 
 ### Database and scripts
 - Migrations: `apps/web/drizzle/` (latest `0016_accounts.sql`). Create one with `npm run db:generate -w @alp/web`.
-- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`), `scripts/set-role.ts` (`npm run user:role -w @alp/web -- <email> <role>`: the only way to make an admin; Step 49), `scripts/run-retention.ts` (`npm run retention -w @alp/web`; Step 50), `scripts/engine-migrate.ts` (`npm run engine:migrate -w @alp/web [-- --apply | --adopt]`; Phase J engine versioning).
+- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`), `scripts/set-role.ts` (`npm run user:role -w @alp/web -- <email> <role>`: the only way to make an admin; Step 49), `scripts/run-retention.ts` (`npm run retention -w @alp/web`; Step 50), `scripts/engine-refit.ts` (`npm run engine:refit -w @alp/web`, read-only), `scripts/item-upkeep.ts` (`npm run items:upkeep -w @alp/web [-- --apply]`), `scripts/engine-migrate.ts` (`npm run engine:migrate -w @alp/web [-- --apply | --adopt]`; Phase J engine versioning).
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
-- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget); `accounts.test.ts` (sessions, verification, reset, rate limits); `security.test.ts` (Phase J review: course scoping, join-code limit, upload cap, cross-site refusal, private links); `cost-limits.test.ts` (budget share, build and tutor limits); `engine-versioning.test.ts` (stamps, exact replay, dry run, apply, busy, adopt, restarted placement).
+- Integration: `apps/web/test/integration/` (`npm run test:integration`); `access.test.ts` signs in with real session cookies (only `next/headers` faked); `privacy.test.ts` does the same with a captured mailbox; `cohorts.test.ts` (classes and their consent); `class-progress.test.ts` (the teacher's view); `review.test.ts` (question review); `curriculum.test.ts` (course editing); `teacher-actions.test.ts` (focus goals, placement reset, notes); `admin-console.test.ts` (admin console, flags, global budget); `accounts.test.ts` (sessions, verification, reset, rate limits); `security.test.ts` (Phase J review: course scoping, join-code limit, upload cap, cross-site refusal, private links); `cost-limits.test.ts` (budget share, build and tutor limits); `engine-versioning.test.ts` (stamps, exact replay, dry run, apply, busy, adopt, restarted placement); `item-upkeep.test.ts` (withdrawals, refills, exposure limit in the learner flow); `refit.test.ts` (refit logs match what the engine saw).
 - Browser (end to end): `apps/web/test/e2e/` (`*.e2e.ts`, `npm run test:e2e`); `run.ts` makes the throwaway database and blanks model keys; config in `apps/web/playwright.config.ts`.
   - Each run gets a throwaway database (`test/throwaway-db.ts`, `global-setup.ts`).
   - Agents run against a fake Claude over HTTP (`fake-claude.ts`, `agent-harness.ts`).
@@ -126,6 +129,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 | `src/sim/reminders.ts` | `eval:reminders`: review-reminder study (Step 45; not gated): habit-driven learners over 30 days, with and without the production reminder rule; uses `runPolicy`'s optional `SimSchedule` |
 | `src/sim/mastery.ts` | `eval:mastery`: mastery-rule study against the simulator's truth (Step 39; not in CI); reuses `runPolicy` from `run.ts` through its observer |
 | `src/coach-label.ts` | `label:coach`: interactive labeller for `goldens/coach-judge-more.jsonl` (Step 41); only human-labelled cards feed the Coach judge calibration |
+| `src/real/refit.ts` | `eval:refit`: the engine refit on the same ASSISTments log (Phase J; not in CI) |
 | `src/real/assistments.ts` | `eval:assistments`: replays the public ASSISTments 2009 log through `applyAttempt` (Step 42; needs `evals/data/assistments_2009_2010.csv`, git-ignored; not in CI) |
 | `src/guards/run.ts` | `eval:guards`: leak guard and plan-rule goldens |
 | `src/rag/run.ts` | `eval:rag`: retrieval on labelled queries (needs local Postgres) |

@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, refit pipeline and item-bank upkeep** (offline refit of engine parameters from real answer logs with a holdout check; exposure control; retiring broken items, with Author refills; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, eval history and drift alerts** (store every eval report with its model and commit, chart them, alert on a missed gate or drift; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -440,11 +440,22 @@ Groundwork that already exists:
     - the dev database needs `npm run db:migrate -w @alp/web`, then `engine:migrate -- --adopt` once;
     - learners with older answers, or a placement restarted before this change, replay approximately (the report counts them);
     - no admin-console view of the report yet (CLI only).
-- [ ] **Refit pipeline and item-bank upkeep:**
+- [x] **Refit pipeline and item-bank upkeep:**
   - an offline job that refits engine parameters (placement prior, `levelStep`, BKT parameters, learning step) from real answer logs, with a holdout check before adoption;
   - limits on how often each question is shown (exposure control);
   - retire items whose calibrated difficulty or distractor statistics show they're broken, too easy or too hard;
   - Author refills to replace them.
+  - *Done (ARCHITECTURE §4.22–4.23):*
+    - `npm run engine:refit`: placement, BKT, and starting ability with the learning step; judged on held-out learners; proposes only;
+    - `eval:refit`: the same refit on ASSISTments (held-out ECE 0.107 → 0.026), not adopted;
+    - exposure limits in `selectItem`: least shown of near-equals, 30% share cap, three times per learner;
+    - `/api/cron/upkeep` and `npm run items:upkeep` (dry run by default): withdraws wrong-key, misfit and far too easy or hard questions, with the reason in the review queue, and asks the Author for replacements;
+    - the privacy notice says answers are studied together to find faulty questions and tune the app.
+  - *Tests:* engine `refit.test.ts` (9), exposure limits (4), stamp (1); web `upkeep/rules.test.ts` (5, with simulated false-alarm and catch rates), a review reason; integration `item-upkeep.test.ts` (5) and `refit.test.ts` (3). 20 mutations, each caught.
+  - *Open:*
+    - no real learners yet, so there is nothing to refit on; today's constants stay (Phase K);
+    - `/api/cron/upkeep` must be scheduled at deployment, like the other two;
+    - placement questions aren't exposure-limited: learners with the same rating get the same first one.
 - [ ] **Eval history and drift alerts:** store every eval report (metrics, model id, commit) and chart them over time. Alert when a suite falls below its gate or drifts by more than a set margin, for example after a silent Groq model update.
 - [ ] **Deployment:** hosting for Next.js, managed Postgres with pgvector, migrations on deploy, environment and secrets management, backups and a restore drill.
 - [ ] **Release process:** a staging environment with seeded data; migrations rehearsed on a copy of production; versioned releases with a changelog; rollback plan.
