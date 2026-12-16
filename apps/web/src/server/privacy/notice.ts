@@ -6,7 +6,7 @@
 
 import { CHAT_RETENTION_DAYS, CONSENT_AGE, PENDING_ACCOUNT_DAYS, SCHOOL_ONLY_AGE } from './age';
 
-export const NOTICE_VERSION = '2026-12-14';
+export const NOTICE_VERSION = '2026-12-16';
 
 export interface NoticeSection {
   title: string;
@@ -21,6 +21,7 @@ export const NOTICE: NoticeSection[] = [
       'How you learn: your answers, how long they took, how sure you felt, the hints you used, what you have mastered and when to review it, your daily goal and streak.',
       'Your chats with the tutor, and short notes the app’s assistants write to remember how you learn (for example “likes worked examples”).',
       'Anything you upload to build a course.',
+      'We study everyone’s answers together to find faulty questions and to tune how the app adapts. That looks at answers, never at names or emails.',
       'Which browsers you’re signed in on and when each was last used (so you can sign them out), and whether you confirmed your email address.',
     ],
   },
