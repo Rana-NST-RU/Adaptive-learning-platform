@@ -21,6 +21,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { MemoryCard, PlacementBelief, UxPolicy } from '@alp/engine';
 import type { ExerciseSpec } from '../code/exercise';
+import type { EvalAlert, EvalMetric } from '../evals/drift';
 
 /**
  * Placement for one enrolment (engine/placement.ts). `active` while probes are
@@ -660,16 +661,47 @@ export const featureFlags = pgTable('feature_flags', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** What admins did in the console (Step 56): opening a trace, re-queueing a job, changing a flag. */
+/** What admins did in the console (Step 56): opening a trace, re-queueing a job, changing a flag, accepting an eval's new level. */
 export const adminActions = pgTable(
   'admin_actions',
   {
     id: id(),
     adminId: uuid('admin_id').references(() => users.id, { onDelete: 'set null' }),
-    action: text('action', { enum: ['view_trace', 'requeue_job', 'set_flag'] }).notNull(),
+    action: text('action', { enum: ['view_trace', 'requeue_job', 'set_flag', 'accept_eval'] }).notNull(),
     target: text('target').notNull(),
     detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [index('admin_actions_time').on(t.createdAt)],
+);
+
+/** Every recorded eval run (Phase J), with the alerts it raised against its own history. Written by server/evals/history.ts. */
+export const evalRuns = pgTable(
+  'eval_runs',
+  {
+    id: id(),
+    suite: text('suite').notNull(),
+    /** Canonical JSON of the settings that make runs comparable (cases, seeds, sizes; not the model). */
+    setup: text('setup').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }).notNull(),
+    /** Null for reports written before runs were stamped. */
+    commit: text('commit'),
+    branch: text('branch'),
+    dirty: boolean('dirty').notNull().default(false),
+    engine: text('engine'),
+    models: jsonb('models').$type<string[]>().notNull().default([]),
+    /** Why it doesn't cover the whole suite (quota stop, EVAL_ONLY); such runs are never judged or compared with. */
+    partial: text('partial'),
+    ci: boolean('ci').notNull().default(false),
+    config: jsonb('config').$type<Record<string, unknown>>().notNull(),
+    metrics: jsonb('metrics').$type<EvalMetric[]>().notNull(),
+    detail: jsonb('detail').$type<{ tables: unknown[]; failures: unknown[]; notes: string[] }>().notNull(),
+    alerts: jsonb('alerts').$type<EvalAlert[]>().notNull().default([]),
+    /** An admin accepted this run's level as the new normal; drift is judged from here on. */
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptedBy: uuid('accepted_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('eval_runs_suite_started').on(t.suite, t.startedAt)],
 );
