@@ -41,11 +41,14 @@ export async function generateItems(req: GenerateRequest): Promise<GenerateResul
   const concept = await db.query.concepts.findFirst({ where: eq(schema.concepts.id, req.conceptId) });
   if (!concept) throw new Error(`Concept ${req.conceptId} not found`);
 
-  const existing = await db
-    .select({ stem: schema.items.stem, format: schema.items.format, codeLanguage: schema.items.codeLanguage })
+  // The Author is shown withdrawn questions too, so it doesn't write them again. Retired ones are gone from the
+  // bank; flagged ones may come back after review, so they count towards its mix of formats but don't fill it.
+  const known = await db
+    .select({ stem: schema.items.stem, format: schema.items.format, codeLanguage: schema.items.codeLanguage, status: schema.items.status })
     .from(schema.items)
-    .where(and(eq(schema.items.conceptId, concept.id), inArray(schema.items.status, ['active', 'flagged'])));
-  if (existing.length >= MAX_ACTIVE_PER_CONCEPT && !req.targetMisconceptionId) {
+    .where(and(eq(schema.items.conceptId, concept.id), inArray(schema.items.status, ['active', 'flagged', 'retired'])));
+  const existing = known.filter((i) => i.status !== 'retired');
+  if (known.filter((i) => i.status === 'active').length >= MAX_ACTIVE_PER_CONCEPT && !req.targetMisconceptionId) {
     return { generated: 0, accepted: 0, rejected: 0, skipped: 'pool already full' };
   }
 
@@ -74,7 +77,7 @@ export async function generateItems(req: GenerateRequest): Promise<GenerateResul
         count,
         targetLevel,
         targetMisconceptionId: req.targetMisconceptionId,
-        existingStems: existing.map((e) => e.stem),
+        existingStems: known.map((e) => e.stem),
         shortAnswerCount,
         codeExerciseCount,
       });

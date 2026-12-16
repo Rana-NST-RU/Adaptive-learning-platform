@@ -31,7 +31,8 @@ export function registerAgents() {
       await generateItems({
         conceptId: String(p.conceptId),
         userId: (p.userId as string) || null,
-        trigger: p.targetMisconceptionId ? 'misconception_repeat' : 'pool_low',
+        trigger: p.targetMisconceptionId ? 'misconception_repeat' : p.type === 'items_withdrawn' ? 'items_withdrawn' : 'pool_low',
+        count: typeof p.count === 'number' ? p.count : undefined,
         idealDifficulty: typeof p.idealDifficulty === 'number' ? p.idealDifficulty : undefined,
         targetMisconceptionId: (p.targetMisconceptionId as string) ?? null,
       });

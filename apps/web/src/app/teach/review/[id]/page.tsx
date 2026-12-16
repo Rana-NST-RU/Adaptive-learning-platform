@@ -83,7 +83,7 @@ export default async function ReviewItemPage({ params }: { params: Promise<{ id:
           <ul>
             {r.history.map((h, i) => (
               <li key={i}>
-                {h.action} by {h.by ?? 'a deleted user'} on {h.at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                {h.why ? `${h.action} automatically (${h.why})` : `${h.action} by ${h.by ?? 'a deleted user'}`} on {h.at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
               </li>
             ))}
           </ul>

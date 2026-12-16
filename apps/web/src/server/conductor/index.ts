@@ -13,6 +13,7 @@ import { db, schema } from '../db';
 
 export type ConductorEvent =
   | { type: 'pool_low'; userId: string; conceptId: string; idealDifficulty: number }
+  | { type: 'items_withdrawn'; conceptId: string; count: number; idealDifficulty: number }
   | { type: 'misconception_repeat'; userId: string; conceptId: string; misconceptionId: string; count: number }
   | { type: 'struggling'; userId: string; sessionId: string; conceptId: string }
   | { type: 'affect_changed'; userId: string; sessionId: string; from: string; to: string }
@@ -41,6 +42,7 @@ const COOLDOWN_MINUTES: Record<string, number> = {
 function route(e: ConductorEvent): Array<{ kind: string; dedupeKey: string | null; payload: Record<string, unknown> }> {
   switch (e.type) {
     case 'pool_low':
+    case 'items_withdrawn':
       return [{ kind: 'author_items', dedupeKey: `author:${e.conceptId}`, payload: e }];
     case 'misconception_repeat':
       return [
@@ -69,15 +71,18 @@ function ensureAgents() {
 }
 
 export async function emit(...events: ConductorEvent[]) {
+  await enqueue(...events);
+  // Even with nothing new: after a restart, queued and abandoned jobs wait for the next kick.
+  if (handlers.size > 0) kick();
+}
+
+/** Queue the events' jobs without running them here (scripts that exit straight away). Returns how many were queued. */
+export async function enqueue(...events: ConductorEvent[]): Promise<number> {
   await ensureAgents();
+  let queued = 0;
   // Only queue work some agent can actually do (none are registered when no
   // Claude credential is configured), so the queue doesn't fill with no-ops.
   const rows = events.flatMap(route).filter((r) => handlers.has(r.kind));
-  if (rows.length === 0) {
-    // Still drain: after a restart, queued and abandoned jobs wait for the next kick.
-    if (handlers.size > 0) kick();
-    return;
-  }
   for (const r of rows) {
     // Cooldown: don't redo the same slot soon after it last ran. Without this,
     // a thin item pool triggers an Author run on nearly every question.
@@ -90,12 +95,14 @@ export async function emit(...events: ConductorEvent[]) {
       if ((recent[0]?.n ?? 0) > 0) continue;
     }
     // ON CONFLICT on the partial unique index keeps one active job per slot.
-    await db
+    const added = await db
       .insert(schema.jobs)
       .values({ kind: r.kind, dedupeKey: r.dedupeKey, payload: r.payload })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ id: schema.jobs.id });
+    queued += added.length;
   }
-  kick();
+  return queued;
 }
 
 /**

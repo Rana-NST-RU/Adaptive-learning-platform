@@ -31,7 +31,7 @@ export interface AnswerStats {
 }
 
 export type Reason =
-  | { kind: 'flagged' }
+  | { kind: 'flagged'; why: string | null }
   | { kind: 'rejected'; notes: string | null }
   | { kind: 'unreviewed' }
   | { kind: 'doubts' }
@@ -41,9 +41,17 @@ export type Reason =
 /** The Verifier accepted but noted problems: an issue, an ambiguity, or a repair it made itself. */
 const DOUBTS = /^(?:issue|ambiguity):|after repair/m;
 
+/** Starts the note item upkeep (upkeep/service.ts) leaves on a question it withdrew. */
+export const WITHDRAWN = 'withdrawn: ';
+const withdrawnWhy = (notes: string | null) =>
+  notes
+    ?.split('\n')
+    .findLast((l) => l.startsWith(WITHDRAWN))
+    ?.slice(WITHDRAWN.length) ?? null;
+
 export function reviewReasons(item: ReviewableItem, stats: AnswerStats): Reason[] {
   if (item.status === 'retired' || item.status === 'draft') return [];
-  if (item.status === 'flagged') return [{ kind: 'flagged' }];
+  if (item.status === 'flagged') return [{ kind: 'flagged', why: withdrawnWhy(item.verifierNotes) }];
   if (item.status === 'rejected') return [{ kind: 'rejected', notes: item.verifierNotes }];
 
   const reasons: Reason[] = [];
@@ -66,7 +74,7 @@ export function reviewReasons(item: ReviewableItem, stats: AnswerStats): Reason[
 export function reasonText(r: Reason): string {
   switch (r.kind) {
     case 'flagged':
-      return 'Flagged for review';
+      return r.why ? `Taken out of use: ${r.why}` : 'Flagged for review';
     case 'rejected':
       return 'Rejected by the Verifier';
     case 'unreviewed':

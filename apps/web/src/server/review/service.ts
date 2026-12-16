@@ -17,6 +17,7 @@ import type { ItemOption } from '../db/schema';
 import { HttpError, type CurrentUser } from '../auth';
 import { hasRole } from '../access';
 import { DraftItem, DraftShortAnswer, shuffledOptions, validateDraft, validateShortAnswer } from '../agents/items/rules';
+import { snapshot } from './snapshot';
 import { reasonText, reviewReasons, type AnswerStats, type Reason } from './reasons';
 
 type Item = typeof schema.items.$inferSelect;
@@ -99,7 +100,13 @@ export async function itemForReview(user: CurrentUser, itemId: string) {
   const { item, concept, courseTitle } = await reviewable(user, itemId);
   const stats = (await answerStats([item])).get(item.id)!;
   const history = await db
-    .select({ action: schema.itemReviews.action, at: schema.itemReviews.createdAt, by: schema.users.name })
+    .select({
+      action: schema.itemReviews.action,
+      at: schema.itemReviews.createdAt,
+      by: schema.users.name,
+      /** Item upkeep's reason; null for a person's action. */
+      why: sql<string | null>`${schema.itemReviews.after}->>'why'`,
+    })
     .from(schema.itemReviews)
     .leftJoin(schema.users, eq(schema.users.id, schema.itemReviews.userId))
     .where(eq(schema.itemReviews.itemId, itemId))
@@ -130,19 +137,6 @@ export async function itemForReview(user: CurrentUser, itemId: string) {
     history,
   };
 }
-
-/** What the audit keeps of a question. */
-const snapshot = (i: Item) => ({
-  status: i.status,
-  stem: i.stem,
-  code: i.code,
-  options: i.options,
-  answer: i.answer,
-  acceptable: i.acceptable,
-  explanation: i.explanation,
-  hints: i.hints,
-  authoredLevel: i.authoredLevel,
-});
 
 async function record(itemId: string, user: CurrentUser, action: 'create' | 'approve' | 'edit' | 'retire', before: Item | null, after: Item) {
   await db.insert(schema.itemReviews).values({ itemId, userId: user.id, action, before: before ? snapshot(before) : null, after: snapshot(after) });

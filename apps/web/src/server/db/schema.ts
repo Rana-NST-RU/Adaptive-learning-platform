@@ -423,14 +423,14 @@ export const items = pgTable(
   (t) => [index('items_concept_status').on(t.conceptId, t.status)],
 );
 
-/** Every human action on a question (Step 53): what it was before and after. */
+/** Every human action on a question (Step 53), and item upkeep's withdrawals (Phase J; no user): what it was before and after. */
 export const itemReviews = pgTable(
   'item_reviews',
   {
     id: id(),
     itemId: uuid('item_id').notNull().references(() => items.id, { onDelete: 'cascade' }),
     userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
-    action: text('action', { enum: ['create', 'approve', 'edit', 'retire'] }).notNull(),
+    action: text('action', { enum: ['create', 'approve', 'edit', 'retire', 'flag'] }).notNull(),
     before: jsonb('before'),
     after: jsonb('after'),
     createdAt: createdAt(),

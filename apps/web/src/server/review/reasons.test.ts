@@ -24,6 +24,8 @@ describe('review reasons', () => {
 
   it('queues flagged and rejected questions, and never retired ones', () => {
     expect(kinds(item({ status: 'flagged' }))).toEqual(['flagged']);
+    const withdrawn = reviewReasons(item({ status: 'flagged', verifierNotes: 'issue: wordy\nwithdrawn: the key may be wrong' }), none);
+    expect(withdrawn.map(reasonText)).toEqual(['Taken out of use: the key may be wrong']);
     expect(kinds(item({ status: 'rejected', verifierNotes: 'REJECTED: audit: key incorrect' }))).toEqual(['rejected']);
     expect(kinds(item({ status: 'retired', source: 'agent' }))).toEqual([]);
   });
