@@ -1,19 +1,16 @@
 // The admin console (Step 56): admin-only routes, a metadata-only run log with
 // audited trace openings, usage and cost against budgets, the global budget,
 // feature flags that narrow what agents, web search and reminders may do, the
-// job queue's re-queueing, and eval reports. Real session cookies (only
+// job queue's re-queueing. Eval history: eval-history.test.ts. Real session cookies (only
 // next/headers is faked); no LLM calls (run bodies never reach a provider).
 
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../../src/server/db';
 import { startUserSession, type CurrentUser } from '../../src/server/auth';
 import { agentsOn, BudgetExceededError, withAgentRun } from '../../src/server/agents/runtime';
 import { webSearchFor } from '../../src/server/agents/websearch';
-import { courseBuilds, evalReports, requeueJob, reviewPrecision, usage } from '../../src/server/admin/console';
+import { courseBuilds, requeueJob, reviewPrecision, usage } from '../../src/server/admin/console';
 import { clearFlagCache } from '../../src/server/flags';
 import { sendDueReminders } from '../../src/server/reminders/send';
 import { GET as flagsGet, PUT as flagsPut } from '../../src/app/api/admin/flags/route';
@@ -301,30 +298,11 @@ describe('admin console', () => {
     }
   });
 
-  it('shows course builds and the latest eval reports', async () => {
+  it('shows course builds', async () => {
     const courses = await courseBuilds();
     const seed = courses.find((c) => c.id === courseId())!;
     expect(seed).toMatchObject({ source: 'seed', status: 'ready' });
     expect(seed.concepts).toBeGreaterThan(0);
     expect(seed.questions).toBeGreaterThan(0);
-
-    const dir = await mkdtemp(path.join(tmpdir(), 'alp-evals-'));
-    const metric = (name: string, pass: boolean | null) => ({ name, value: 1, pass });
-    await writeFile(
-      path.join(dir, 'guards.json'),
-      JSON.stringify({ suite: 'guards', finishedAt: '2026-12-13T10:00:00Z', metrics: [metric('a', true), metric('b', true), metric('info', null)] }),
-    );
-    await writeFile(
-      path.join(dir, 'tutor.json'),
-      JSON.stringify({ suite: 'tutor', startedAt: '2026-12-12T10:00:00Z', metrics: [metric('leaks', false), metric('tone', true)] }),
-    );
-    await writeFile(path.join(dir, 'broken.json'), '{ not json');
-    await writeFile(path.join(dir, 'notes.md'), '# not a report');
-    expect(await evalReports(dir)).toEqual([
-      { suite: 'broken', file: 'broken.json', finishedAt: null, gates: 0, passed: 0, failing: ['unreadable report'] },
-      { suite: 'guards', file: 'guards.json', finishedAt: '2026-12-13T10:00:00Z', gates: 2, passed: 2, failing: [] },
-      { suite: 'tutor', file: 'tutor.json', finishedAt: '2026-12-12T10:00:00Z', gates: 2, passed: 1, failing: ['leaks'] },
-    ]);
-    expect(await evalReports(path.join(dir, 'missing'))).toEqual([]);
   });
 });

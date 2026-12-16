@@ -1,6 +1,6 @@
 // The admin console in a real browser (Step 56): the run log and an audited
 // trace, re-queueing a failed job, switching a flag (and back), usage,
-// courses and eval reports.
+// courses, and an eval's history: its drift alert, chart and acceptance.
 import { expect, test } from '@playwright/test';
 import postgres from 'postgres';
 
@@ -10,6 +10,7 @@ test('an admin opens a run, re-queues a failed job and switches a flag', async (
   const sql = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
   const stamp = Date.now();
   const agent = `e2e-agent-${stamp}`;
+  const suite = `e2e-${stamp}`;
   try {
     const email = `admin-${stamp}@example.test`;
     await page.goto('/register');
@@ -24,6 +25,18 @@ test('an admin opens a run, re-queues a failed job and switches a flag', async (
     await sql`insert into agent_runs (agent, trigger, status, model, input, error, input_tokens, output_tokens)
       values (${agent}, 'e2e', 'failed', 'openai/gpt-oss-120b', ${sql.json({ message: 'what the learner wrote' })}, 'e2e boom', 1200, 300)`;
     await sql`insert into jobs (kind, payload, dedupe_key, status, attempts, error) values ('e2e_job', '{}', ${`e2e:${stamp}`}, 'failed', 3, 'e2e job broke')`;
+
+    const drift = { kind: 'drift', metric: 'Right answers', message: 'Right answers: 70.0%, usually 95.0% (allowed change 5.0%)', baseline: 0.95, margin: 0.05 };
+    for (const [i, value] of [0.95, 0.96, 0.95, 0.7].entries()) {
+      const at = new Date(stamp - (4 - i) * 86_400_000).toISOString();
+      const metrics = [
+        { name: 'Right answers', value, threshold: ['>=', 0.5], format: 'pct', pass: true },
+        { name: 'Spend', value: 0.02 * (i + 1), format: 'usd', pass: null },
+      ];
+      await sql`insert into eval_runs (suite, setup, started_at, finished_at, commit, engine, models, config, metrics, detail, alerts)
+        values (${suite}, '{}', ${at}, ${at}, 'abc1234def', '1.test', ${sql.json(['openai/gpt-oss-120b'])}, '{}', ${sql.json(metrics)},
+          ${sql.json({ tables: [], failures: [], notes: [] })}, ${sql.json(value < 0.9 ? [drift] : [])})`;
+    }
 
     await page.goto(`/admin/runs?agent=${agent}`);
     await expect(page.getByTestId('run-log')).toContainText('e2e boom');
@@ -52,10 +65,23 @@ test('an admin opens a run, re-queues a failed job and switches a flag', async (
     await page.goto('/admin/courses');
     await expect(page.getByTestId('admin-courses')).toContainText('Probability Foundations');
     await page.goto('/admin/evals');
-    await expect(page.getByTestId('eval-reports')).toContainText('guards');
+    await expect(page.getByTestId('eval-alerts')).toContainText('Right answers: 70.0%, usually 95.0%');
+    await page.getByTestId('eval-reports').getByRole('link', { name: suite }).click();
+    await expect(page.getByRole('heading', { name: suite })).toBeVisible();
+    const chart = page.getByRole('img', { name: /^Right answers: 4 runs, latest 70\.0%, gate at least 50\.0%$/ });
+    await chart.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.getByRole('status')).toContainText('95.0%');
+    await expect(page.getByTestId('eval-runs')).toContainText('abc1234');
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/evals.png`, fullPage: true });
+    page.once('dialog', (d) => void d.accept());
+    await page.getByRole('button', { name: 'Accept as the new normal' }).click();
+    await expect(page.getByTestId('eval-alerts')).toHaveCount(0);
+    await expect(page.getByTestId('eval-runs')).toContainText('level accepted');
   } finally {
     await sql`delete from feature_flags`;
     await sql`delete from jobs where kind = 'e2e_job'`;
+    await sql`delete from eval_runs where suite = ${suite}`;
     await sql`delete from agent_runs where agent = ${agent}`; // the runner fails on runs that used tokens
     await sql.end();
   }
