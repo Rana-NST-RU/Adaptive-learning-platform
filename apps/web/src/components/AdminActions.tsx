@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 
-// Admin console actions (Step 56): re-queue a failed job, change a feature flag.
+// Admin console actions: re-queue a failed job, change a feature flag (Step 56), accept an eval's new level (Phase J).
 
 function useAction() {
   const router = useRouter();
@@ -35,6 +35,24 @@ export function RequeueButton({ jobId, kind }: { jobId: string; kind: string }) 
     <span className="flex items-center gap-2">
       <button className="btn btn-ghost text-sm" disabled={busy} aria-label={`Re-queue ${kind} job`} onClick={() => run(`/api/admin/jobs/${jobId}`, {})}>
         {busy ? 'Queueing…' : 'Re-queue'}
+      </button>
+      {note}
+    </span>
+  );
+}
+
+export function AcceptEvalButton({ runId, suite }: { runId: string; suite: string }) {
+  const { busy, run, note } = useAction();
+  return (
+    <span className="flex items-center gap-2">
+      <button
+        className="btn btn-ghost text-sm"
+        disabled={busy}
+        onClick={() => {
+          if (window.confirm(`Accept this level as the new normal for ${suite}? Later runs will be compared with it.`)) void run(`/api/admin/evals/${runId}`, {});
+        }}
+      >
+        {busy ? 'Accepting…' : 'Accept as the new normal'}
       </button>
       {note}
     </span>

@@ -72,7 +72,9 @@ export default async function AdminFlagsPage() {
                   ? `set ${a.target} from ${String(a.detail.from)} to ${String(a.detail.to)}`
                   : a.action === 'requeue_job'
                     ? `re-queued a ${String(a.detail.kind)} job`
-                    : `opened a ${String(a.detail.agent)} run`}
+                    : a.action === 'accept_eval'
+                      ? `accepted the new level of ${String(a.detail.suite)}`
+                      : `opened a ${String(a.detail.agent)} run`}
               </li>
             ))}
           </ul>

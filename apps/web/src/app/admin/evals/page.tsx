@@ -1,14 +1,34 @@
+import Link from 'next/link';
 import { requireRolePage } from '@/server/access';
-import { evalReports, reviewPrecision } from '@/server/admin/console';
+import { reviewPrecision } from '@/server/admin/console';
+import { latestEvalRuns } from '@/server/evals/history';
 import { when } from '@/lib/format';
 
-// Eval results (Step 56): the latest report of each suite. Stored history over time comes in Phase J.
+// Eval results (Step 56): the latest stored run of each suite, with the alerts still open (Phase J).
 export default async function AdminEvalsPage() {
   await requireRolePage('admin');
-  const [reports, review] = await Promise.all([evalReports(), reviewPrecision()]);
+  const [runs, review] = await Promise.all([latestEvalRuns(), reviewPrecision()]);
+  const alerting = runs.filter((r) => r.open.length);
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-bold">Evals</h1>
+      {alerting.length > 0 && (
+        <section className="card p-5" data-testid="eval-alerts" style={{ borderColor: 'var(--bad)' }}>
+          <h2 className="mb-1 font-semibold">⚠ Needs a look</h2>
+          <ul className="space-y-1 text-sm">
+            {alerting.flatMap((r) =>
+              r.open.map((a) => (
+                <li key={`${r.id}-${a.metric}`}>
+                  <Link href={`/admin/evals/${r.suite}`} className="font-medium underline">
+                    {r.suite}
+                  </Link>{' '}
+                  · {a.kind === 'gate' ? 'missed gate' : 'drift'} · {a.message}
+                </li>
+              )),
+            )}
+          </ul>
+        </section>
+      )}
       <section className="card p-5" data-testid="review-precision">
         <h2 className="mb-1 font-semibold">Review-queue precision (last {review.days} days)</h2>
         {review.precision === null ? (
@@ -21,32 +41,40 @@ export default async function AdminEvalsPage() {
         )}
         <p className="muted text-sm">First decision on each Author or seed question. Low means the queue sends reviewers questions that were fine.</p>
       </section>
-      <p className="muted text-sm">The latest report of each suite on this server (evals/reports). History over time and drift alerts come later (Phase J).</p>
-      {reports.length === 0 ? (
-        <p className="muted text-sm">No eval reports on this server.</p>
+      {runs.length === 0 ? (
+        <p className="muted text-sm">No eval runs stored yet. CI stores them once EVAL_HISTORY_URL is set; locally, run npm run eval:record.</p>
       ) : (
-        <table className="card w-full text-left text-sm" data-testid="eval-reports">
-          <thead>
-            <tr>
-              <th className="p-3">Suite</th>
-              <th className="p-3">Run</th>
-              <th className="p-3">Gates</th>
-              <th className="p-3">Failing</th>
-            </tr>
-          </thead>
-          <tbody>
-            {reports.map((r) => (
-              <tr key={r.file} style={{ borderTop: '1px solid var(--line)' }}>
-                <td className="p-3 font-medium">{r.file.replace(/\.json$/, '')}</td>
-                <td className="p-3">{r.finishedAt ? when(r.finishedAt) : '—'}</td>
-                <td className="p-3">{r.gates ? `${r.passed} of ${r.gates} pass` : 'no gates'}</td>
-                <td className="p-3" style={{ color: r.failing.length ? 'var(--bad)' : undefined }}>
-                  {r.failing.join('; ') || '—'}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="card w-full text-left text-sm" data-testid="eval-reports">
+            <thead>
+              <tr>
+                <th className="p-3">Suite</th>
+                <th className="p-3">Latest run</th>
+                <th className="p-3">Model</th>
+                <th className="p-3">Gates</th>
+                <th className="p-3">Alerts</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {runs.map((r) => (
+                <tr key={r.id} style={{ borderTop: '1px solid var(--line)' }}>
+                  <td className="p-3 font-medium">
+                    <Link href={`/admin/evals/${r.suite}`} className="underline">
+                      {r.suite}
+                    </Link>
+                  </td>
+                  <td className="p-3">
+                    {when(r.startedAt)}
+                    {r.partial && <span className="muted"> (partial)</span>}
+                  </td>
+                  <td className="p-3">{r.models.join(', ') || 'no model'}</td>
+                  <td className="p-3">{r.gates ? `${r.passed} of ${r.gates} pass` : 'no gates'}</td>
+                  <td className="p-3">{r.open.length ? `⚠ ${r.open.length}` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </main>
   );

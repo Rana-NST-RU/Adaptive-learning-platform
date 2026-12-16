@@ -1,12 +1,10 @@
 // The admin console's data (Step 56): course builds, the agent-run log, token
-// use and cost against budgets, the job queue, feature flags and eval reports.
+// use and cost against budgets, the job queue and feature flags.
 // Only admin routes and pages import this (access.test.ts). Reading a run's
 // full input and output, re-queueing a job and changing a flag are recorded in
 // admin_actions.
 
 import 'server-only';
-import { readdir, readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { HttpError, type CurrentUser } from '../auth';
@@ -310,51 +308,4 @@ export async function reviewPrecision(days = 90, now = new Date()) {
     from first`);
   const r = rows[0] ?? { decided: 0, edited: 0, retired: 0 };
   return { days, ...r, approved: r.decided - r.edited - r.retired, precision: r.decided ? (r.edited + r.retired) / r.decided : null };
-}
-
-// ── Eval reports ─────────────────────────────────────────────────────────────
-
-export interface EvalReportSummary {
-  suite: string;
-  file: string;
-  finishedAt: string | null;
-  gates: number;
-  passed: number;
-  failing: string[];
-}
-
-/**
- * The latest report of each eval suite, read from `evals/reports` (or
- * `ALP_EVAL_REPORTS_DIR`). Stored history over time is Phase J.
- */
-export async function evalReports(dir = process.env.ALP_EVAL_REPORTS_DIR ?? path.resolve(process.cwd(), '../../evals/reports')): Promise<EvalReportSummary[]> {
-  let names: string[];
-  try {
-    names = (await readdir(dir)).filter((f) => f.endsWith('.json'));
-  } catch {
-    return [];
-  }
-  const out: EvalReportSummary[] = [];
-  for (const file of names.sort()) {
-    try {
-      const r = JSON.parse(await readFile(path.join(dir, file), 'utf8')) as {
-        suite?: string;
-        finishedAt?: string;
-        startedAt?: string;
-        metrics?: Array<{ name: string; pass?: boolean | null }>;
-      };
-      const gated = (r.metrics ?? []).filter((m) => typeof m.pass === 'boolean');
-      out.push({
-        suite: r.suite ?? file.replace(/\.json$/, ''),
-        file,
-        finishedAt: r.finishedAt ?? r.startedAt ?? null,
-        gates: gated.length,
-        passed: gated.filter((m) => m.pass).length,
-        failing: gated.filter((m) => !m.pass).map((m) => m.name),
-      });
-    } catch {
-      out.push({ suite: file.replace(/\.json$/, ''), file, finishedAt: null, gates: 0, passed: 0, failing: ['unreadable report'] });
-    }
-  }
-  return out;
 }
