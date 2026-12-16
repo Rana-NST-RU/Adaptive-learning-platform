@@ -31,6 +31,8 @@ Evals are code. They live in `evals/` and run with `npm run eval:<suite>`. Each 
 | `npm run eval:lessons` | Lesson review on good seed lessons and bad ones (errors, off topic, planted) (§6) | yes | nightly, on demand, PRs touching agents |
 
 `npm run eval` runs the free suites (retrieval needs a local Postgres, like the integration tests). Reports land in `evals/reports/<suite>.{json,md}`; the `.md` goes into the CI job summary and can be pasted into a PR. Each metric has a **gate** (a regression floor that fails the run) and, where EVALS sets one, a **target** shown beside it. Targets the engine doesn't meet yet are reported, never silently gated away. LLM suites run on whichever provider is configured: Groq or Claude, resolved like production (`ALP_PROVIDER…`, `GROQ_MODEL…`, `ALP_MODEL…`). They read keys from the shell, `apps/web/.env.local` or the repo-root `.env`, skip cleanly without a key, and stop at `EVAL_MAX_USD` per suite (checked between cases). Every report records the model.
+
+Every run is also kept in `evals/reports/history/` with its commit, engine stamp and model ids. `npm run eval:record` stores those in the history behind `/admin/evals`, which charts each metric and raises drift alerts (ARCHITECTURE §4.24). In a new LLM suite, give each share metric its sample size with `sample(...)` from `lib/stats.ts`, so one flipped case isn't taken for drift.
 - **Separate baselines.** The gates were written with Claude in mind, so a Groq run is a baseline of its own.
 - **Groq baseline (2026-12-03, `openai/gpt-oss-120b`; personas and judge on `openai/gpt-oss-20b`).** Reduced sizes to fit Groq's 200K tokens/day: Verifier 4 items per class, all 10 Director fixtures, Tutor 1 question per persona.
 

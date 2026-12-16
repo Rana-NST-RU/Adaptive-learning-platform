@@ -496,7 +496,7 @@ A teacher's or admin's writes reach the agents only through checked paths: focus
     - Reminders off makes `sendDueReminders` return `switchedOff`.
   - Evals don't read flags (the LLM layer stays free of database access); `agentsEnabled(gate?)` takes them as an argument.
   - Each change is recorded with from and to. The page shows what the environment provides (available providers, whether web search and mail are configured, the budgets) but never key values.
-- **Evals:** the latest report of each suite, read from `evals/reports/*.json` (or `ALP_EVAL_REPORTS_DIR`): its time, gates passed and failing gate names. Stored history and drift alerts are Phase J.
+- **Evals:** the latest stored run of each suite with its open alerts, and one page per suite with charts (§4.24).
 
 ### 4.18 Accounts (Phase J)
 
@@ -607,6 +607,25 @@ Stored learner states are the output of the engine's constants. When a constant 
   - BKT runs ignore evidence arriving from related concepts.
   - Question difficulties are taken as they were estimated at the time.
   - `learningStep` is only where new courses start; existing courses calibrate their own.
+
+### 4.24 Eval history and drift alerts (Phase J)
+
+Every eval run is stored with what produced it, charted at `/admin/evals/[suite]`, and compared with its own past, so a silent model update shows up even while every gate still passes.
+
+- **The stamp:** `finish()` (`evals/src/lib/report.ts`) adds `run` to each report: commit, branch, uncommitted changes, engine stamp, model ids, whether it ran in CI, and why it is partial (`EVAL_ONLY`, `EVAL_LIMIT` or an early stop). A copy of every run stays in `evals/reports/history/`.
+- **Storing:** `npm run eval:record` sends those files to the history, each run once (unique on suite and start time).
+  - In CI it posts to `POST /api/evals/reports`. The route takes its own `EVAL_HISTORY_TOKEN`, so CI can't call the scheduled routes. The step runs only on `main` (pushes, nightly and manual runs) and only when the secret `EVAL_HISTORY_URL` is set.
+  - Without `EVAL_HISTORY_URL` it writes to `DATABASE_URL`.
+- **Comparable runs:** runs of one suite with the same config, leaving out the model, the spend cap and the placement prior, whose effects we want to see. Partial runs are stored but never judged or compared with.
+- **Alerts** (`server/evals/drift.ts`, pure):
+  - *Missed gate:* at once, on any full run. A gate that couldn't be measured counts as missed.
+  - *Drift:* a metric with a gate or target is worse than the median of its last 20 comparable runs by more than its margin. It needs 3 earlier runs.
+  - *The margin* is the largest of: 5 points (10% for numbers that aren't shares), one and a half cases, two standard errors of the sample, and two standard deviations of the metric's own past.
+  - *Two in a row:* for suites that call a model, the first bad run is only noted ("off this time"). The second makes it drift. Suites without a model alert at once, since the same code gives the same numbers.
+  - A run that drifted is left out of the baseline, so a lasting drop keeps alerting.
+- **Telling people:** admins with a confirmed email get one message per new alert, not one a night. Runs older than 48 hours are stored without an email. The message says what changed since the last normal run (model id, engine or code), or that nothing on our side did. CI also prints a warning on the run.
+- **Accepting a new level:** after a deliberate change, an admin accepts the latest drifted run on the suite's page. Later runs are compared from there on. A missed gate can't be accepted. It is recorded in `admin_actions`.
+- **How noisy it is** (simulated nightly shares over 8–83 cases): 0.2–0.9 false drift alerts per metric per 100 nights. Judging single runs would have given 3–8. A 25-point drop is caught within 3 nights 68–100% of the time; a 10-point drop can take a week or more on small suites.
 
 ## 5. RAG design
 

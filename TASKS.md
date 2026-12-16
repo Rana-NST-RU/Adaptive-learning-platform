@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, eval history and drift alerts** (store every eval report with its model and commit, chart them, alert on a missed gate or drift; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, deployment** (hosting, managed Postgres with pgvector, migrations on deploy, secrets, backups and a restore drill; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -359,7 +359,7 @@ Groundwork that already exists:
     - e2e `admin-console.e2e.ts`;
     - `access.test.ts` covers the new files (+12).
   - *Open:*
-    - "eval history" shows only the latest report per suite (stored history is Phase J);
+    - "eval history" showed only the latest report per suite (stored history came in Phase J);
     - costs are list-price estimates (cached input at the full rate);
     - flags are cached for 5 seconds per server process;
     - "skipped" runs from switched-off agents count in the run health table.
@@ -456,7 +456,16 @@ Groundwork that already exists:
     - no real learners yet, so there is nothing to refit on; today's constants stay (Phase K);
     - `/api/cron/upkeep` must be scheduled at deployment, like the other two;
     - placement questions aren't exposure-limited: learners with the same rating get the same first one.
-- [ ] **Eval history and drift alerts:** store every eval report (metrics, model id, commit) and chart them over time. Alert when a suite falls below its gate or drifts by more than a set margin, for example after a silent Groq model update.
+- [x] **Eval history and drift alerts:** store every eval report (metrics, model id, commit) and chart them over time. Alert when a suite falls below its gate or drifts by more than a set margin, for example after a silent Groq model update.
+  - *Done:*
+    - reports are stamped with commit, engine and model ids, and every run is kept (`evals/reports/history/`);
+    - migration 0018 (`eval_runs`), `server/evals/drift.ts` and `history.ts`, `POST /api/evals/reports` with its own token, `npm run eval:record`, and a step in both CI workflows;
+    - charts per suite at `/admin/evals/[suite]`, alerts on `/admin/evals` and by email, "Accept as the new normal".
+  - *Tests:* unit `drift.test.ts` (14), integration `eval-history.test.ts` (11), the admin e2e. 30 deliberate breakages, all caught (two only after a test was added or tightened).
+  - *Open:*
+    - after deployment, set `EVAL_HISTORY_TOKEN` on the server, and `EVAL_HISTORY_TOKEN` and `EVAL_HISTORY_URL` as GitHub secrets;
+    - a suite that stops early every night (Groq quota) is never judged. The console shows its last full run's date, but nothing alerts on a stale suite;
+    - Groq reports no version for a silently changed model, so the alert can only say that nothing changed on our side.
 - [ ] **Deployment:** hosting for Next.js, managed Postgres with pgvector, migrations on deploy, environment and secrets management, backups and a restore drill.
 - [ ] **Release process:** a staging environment with seeded data; migrations rehearsed on a copy of production; versioned releases with a changelog; rollback plan.
 - [ ] **Observability:** error tracking, agent-run trace dashboard, latency of the engine step and of agent calls, cost and budget monitoring.
