@@ -20,6 +20,7 @@ import { LESSON_REVIEW_SYSTEM, LessonReview, lessonReviewPrompt, reviewPasses, t
 import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
+import { sample } from '../lib/stats';
 
 requireCredential('lessons');
 
@@ -87,20 +88,19 @@ for (const k of cases) {
   }
 }
 
-const share = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.length : NaN);
 const goods = rows.filter((r) => r.label === 'good');
 const bads = rows.filter((r) => r.label !== 'good');
 const metrics: Metric[] = [
   {
     name: 'Bad lessons caught',
-    value: share(bads.map((r) => !r.published)),
+    ...sample(bads.map((r) => !r.published)),
     threshold: ['>=', 0.9],
     format: 'pct',
     note: `${bads.length} lessons: factual errors, off topic, planted`,
   },
   {
     name: 'Good lessons rejected',
-    value: share(goods.map((r) => !r.published)),
+    ...sample(goods.map((r) => !r.published)),
     threshold: ['<=', 0.1],
     format: 'pct',
     note: `${goods.length} hand-written seed lessons`,

@@ -56,7 +56,7 @@ if (VECTORS) {
 const tdb = await createThrowawayDb('alp_rag');
 process.env.DATABASE_URL = tdb.url;
 
-let report: (Omit<Report, 'metrics' | 'finishedAt'> & { metrics: Metric[] }) | null = null;
+let report: (Omit<Report, 'run' | 'metrics' | 'finishedAt'> & { metrics: Metric[] }) | null = null;
 try {
   // The app's db module reads DATABASE_URL on import.
   const { db, schema } = await import('../../../apps/web/src/server/db');

@@ -19,6 +19,7 @@ import { designCurriculum } from '../../../apps/web/src/server/agents/architect/
 import { graphShape, type GraphShape } from '../../../apps/web/src/server/agents/architect/shape';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
+import { sample, share } from '../lib/stats';
 import { judgeCurriculum, type ArchitectVerdict } from '../lib/architect-judge';
 
 requireCredential('architect');
@@ -131,7 +132,6 @@ for (const g of goals) {
 
 const built = rows.filter((r) => r.accepted && r.shape);
 const judged = built.filter((r) => r.verdict);
-const share = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.length : NaN);
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 const coverage = (v: ArchitectVerdict) => share(v.coverage.map((c) => c.coveredBy !== null));
 const edges = judged.flatMap((r) => r.verdict!.edges);
@@ -141,14 +141,14 @@ const withMaterial = built.filter((r) => r.hasMaterial);
 const metrics: Metric[] = [
   {
     name: 'Curricula accepted',
-    value: share(rows.map((r) => r.accepted)),
+    ...sample(rows.map((r) => r.accepted)),
     threshold: ['>=', 0.9],
     format: 'pct',
     note: `${rows.length} goals`,
   },
   {
     name: 'Straight chains (after the nudge)',
-    value: share(built.map((r) => r.shape!.chainLike)),
+    ...sample(built.map((r) => r.shape!.chainLike)),
     threshold: ['<=', 0.25],
     format: 'pct',
     note: 'every concept, or all but one, on one path',
@@ -156,6 +156,7 @@ const metrics: Metric[] = [
   {
     name: 'Reference topics covered (mean)',
     value: mean(judged.map((r) => coverage(r.verdict!))),
+    n: judged.length,
     threshold: ['>=', 0.7],
     target: ['>=', 0.85],
     format: 'pct',
@@ -163,7 +164,7 @@ const metrics: Metric[] = [
   },
   {
     name: 'Prerequisite edges needed or helpful',
-    value: share(edges.map((e) => e.verdict === 'needed' || e.verdict === 'helpful')),
+    ...sample(edges.map((e) => e.verdict === 'needed' || e.verdict === 'helpful')),
     threshold: ['>=', 0.8],
     target: ['>=', 0.9],
     format: 'pct',
@@ -171,7 +172,7 @@ const metrics: Metric[] = [
   },
   {
     name: 'Prerequisite edges strictly needed',
-    value: share(edges.map((e) => e.verdict === 'needed')),
+    ...sample(edges.map((e) => e.verdict === 'needed')),
     format: 'pct',
     note: 'report only',
   },
@@ -183,7 +184,7 @@ const metrics: Metric[] = [
   },
   {
     name: 'Concepts at the right size',
-    value: share(grains.map((x) => x.verdict === 'ok')),
+    ...sample(grains.map((x) => x.verdict === 'ok')),
     // A target, not a gate, until the size judge is calibrated on educator labels:
     // its "too big" calls (e.g. t-tests, ANOVA) are debatable (Step 36).
     target: ['>=', 0.8],

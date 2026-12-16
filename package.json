@@ -18,6 +18,7 @@
     "test:integration": "npm run test:integration -w @alp/web",
     "test:e2e": "npm run test:e2e -w @alp/web",
     "eval": "npm run eval:sim && npm run eval:placement && npm run eval:guards && npm run eval:rag",
+    "eval:record": "npm run eval:record -w @alp/web",
     "eval:sim": "npm run sim -w @alp/evals",
     "eval:placement": "npm run placement -w @alp/evals",
     "eval:mastery": "npm run mastery -w @alp/evals",

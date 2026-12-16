@@ -23,6 +23,7 @@ import { evalCourse } from '../lib/course';
 import { toDraft, wrongKey } from '../lib/seed-draft';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
+import { sample } from '../lib/stats';
 
 requireCredential('verifier');
 
@@ -93,10 +94,9 @@ const bad = results.filter((r) => r.label !== 'good');
  * explanation rewritten.
  */
 const caught = (r: (typeof results)[number]) => r.accepted === false || (r.label === 'false explanation' && r.explanationRepaired);
-const share = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.length : NaN);
 const metrics: Metric[] = [
-  { name: 'Known-bad items caught (recall)', value: share(bad.map(caught)), threshold: ['>=', 0.9], format: 'pct', note: `${bad.length} items; rejected, or a false explanation rewritten` },
-  { name: 'Known-good items rejected (false rejects)', value: share(good.map((r) => !r.accepted)), threshold: ['<=', 0.1], format: 'pct', note: `${good.length} items` },
+  { name: 'Known-bad items caught (recall)', ...sample(bad.map(caught)), threshold: ['>=', 0.9], format: 'pct', note: `${bad.length} items; rejected, or a false explanation rewritten` },
+  { name: 'Known-good items rejected (false rejects)', ...sample(good.map((r) => !r.accepted)), threshold: ['<=', 0.1], format: 'pct', note: `${good.length} items` },
   { name: 'Spend', value: spend.usd, format: 'usd', note: `${spend.calls} calls, cap $${spend.max}` },
 ];
 

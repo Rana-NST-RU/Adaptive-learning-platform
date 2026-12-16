@@ -14,3 +14,18 @@ export function usd(n: number | null): string {
 export function when(d: Date | string): string {
   return new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
 }
+
+/** An eval metric's value in its own unit (the eval reports and the admin console). */
+export function metricValue(v: number | null, f: 'pct' | 'num' | 'int' | 'usd' = 'num'): string {
+  if (v === null || !Number.isFinite(v)) return 'n/a';
+  switch (f) {
+    case 'pct':
+      return `${(v * 100).toFixed(1)}%`;
+    case 'int':
+      return String(Math.round(v));
+    case 'usd':
+      return `$${v.toFixed(3)}`;
+    default:
+      return v.toFixed(3);
+  }
+}

@@ -21,6 +21,10 @@ export function rng(seed: number) {
 export type Rng = ReturnType<typeof rng>;
 
 export const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
+/** Share of true values; NaN when there are none. */
+export const share = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.length : NaN);
+/** A share metric's value with its sample size, so drift checks know how far one case moves it. */
+export const sample = (xs: boolean[]) => ({ value: share(xs), n: xs.length });
 export const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 
 /**

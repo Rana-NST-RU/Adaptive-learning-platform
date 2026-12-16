@@ -16,6 +16,7 @@ import { decidePlan, type DecideResult, type DirectorSnapshot } from '../../../a
 import { DSA_CONCEPTS } from '../../../apps/web/src/server/db/seed/dsa';
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { finish, type Metric } from '../lib/report';
+import { sample } from '../lib/stats';
 
 requireCredential('director');
 
@@ -142,13 +143,12 @@ outer: for (const f of cases) {
   if (sigs.length > 1) consistency.push(sigs.every((s) => s === sigs[0]));
 }
 
-const share = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.length : NaN);
 const withDrafts = rows.filter((r) => r.firstDraftOk !== null);
 const metrics: Metric[] = [
-  { name: 'Decisions within the acceptable set', value: share(rows.map((r) => r.pass)), threshold: ['>=', 0.8], target: ['>=', 0.9], format: 'pct', note: `${rows.length} runs` },
-  { name: 'Runs ending in a valid decision', value: share(rows.map((r) => r.sig !== 'none' && r.sig !== 'error')), threshold: ['>=', 1], format: 'pct' },
-  { name: 'First plan draft passed the rules', value: share(withDrafts.map((r) => r.firstDraftOk!)), format: 'pct', note: 'report: how often the guardrails had to step in' },
-  ...(consistency.length ? [{ name: 'Consistency across repeats', value: share(consistency), threshold: ['>=', 0.8] as ['>=', number], format: 'pct' as const, note: `${REPEATS} repeats` }] : []),
+  { name: 'Decisions within the acceptable set', ...sample(rows.map((r) => r.pass)), threshold: ['>=', 0.8], target: ['>=', 0.9], format: 'pct', note: `${rows.length} runs` },
+  { name: 'Runs ending in a valid decision', ...sample(rows.map((r) => r.sig !== 'none' && r.sig !== 'error')), threshold: ['>=', 1], format: 'pct' },
+  { name: 'First plan draft passed the rules', ...sample(withDrafts.map((r) => r.firstDraftOk!)), format: 'pct', note: 'report: how often the guardrails had to step in' },
+  ...(consistency.length ? [{ name: 'Consistency across repeats', ...sample(consistency), threshold: ['>=', 0.8] as ['>=', number], format: 'pct' as const, note: `${REPEATS} repeats` }] : []),
   { name: 'Spend', value: spend.usd, format: 'usd', note: `${spend.calls} calls, cap $${spend.max}` },
 ];
 

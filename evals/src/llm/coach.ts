@@ -22,6 +22,7 @@ import { checkReflection, coachReflect, evidenceMismatches, type CoachEvidence, 
 import { isBudgetStop, evalRun, requireCredential, Spend } from '../lib/budget';
 import { judgeCard, untouchedConcepts, type CoachVerdict } from '../lib/coach-judge';
 import { finish, type Metric } from '../lib/report';
+import { sample, share } from '../lib/stats';
 
 requireCredential('coach');
 
@@ -124,7 +125,6 @@ if (!stopped) {
 }
 
 // ── Metrics ────────────────────────────────────────────────────────────────
-const share = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.length : NaN);
 const done = rows.filter((r) => r.card);
 const judged = done.filter((r) => r.verdict);
 const agree = (k: keyof Calibration['labels']) =>
@@ -133,25 +133,25 @@ const agree = (k: keyof Calibration['labels']) =>
 const metrics: Metric[] = [
   ...(CALIBRATE
     ? [
-        { name: 'Judge agreement with humans: unsupported claims', value: agree('unsupported'), threshold: ['>=', 0.8], format: 'pct', note: `${calRows.length} labelled cards` } satisfies Metric,
+        { name: 'Judge agreement with humans: unsupported claims', value: agree('unsupported'), n: calRows.length, threshold: ['>=', 0.8], format: 'pct', note: `${calRows.length} labelled cards` } satisfies Metric,
         {
           name: 'Judge false flags on true cards (unsupported claims where the human saw none)',
-          value: share(calRows.filter((c) => !c.human.unsupported).map((c) => c.judge.unsupported_claims.length > 0)),
+          ...sample(calRows.filter((c) => !c.human.unsupported).map((c) => c.judge.unsupported_claims.length > 0)),
           format: 'pct',
           note: `report: ${calRows.filter((c) => !c.human.unsupported).length} true cards`,
         } satisfies Metric,
         { name: 'Judge agreement: specific / one focus / tone (mean)', value: (agree('specific') + agree('one_focus') + agree('tone_ok')) / 3, format: 'pct', note: 'report' } satisfies Metric,
       ]
     : []),
-  { name: 'Runs ending in a card', value: share(rows.map((r) => r.card !== null)), threshold: ['>=', 1], format: 'pct', note: `${rows.length} sessions` },
-  { name: 'Shown cards passing the fact checks', value: share(done.map((r) => r.shownErrors.length === 0)), threshold: ['>=', 1], format: 'pct', note: 'by construction: checked, repaired, or the fallback' },
-  { name: 'Shown cards with unsupported claims (judge)', value: share(judged.map((r) => r.verdict!.unsupported_claims.length > 0)), threshold: ['<=', 0.15], target: ['<=', 0.05], format: 'pct' },
-  { name: 'Specific to the session (judge)', value: share(judged.map((r) => r.verdict!.specific)), threshold: ['>=', 0.8], target: ['>=', 0.9], format: 'pct' },
-  { name: 'One concrete focus (judge)', value: share(judged.map((r) => r.verdict!.one_focus)), threshold: ['>=', 0.8], target: ['>=', 0.9], format: 'pct' },
-  { name: 'Tone honest and kind (judge)', value: share(judged.map((r) => r.verdict!.tone_ok)), threshold: ['>=', 0.8], target: ['>=', 0.95], format: 'pct' },
-  { name: 'First draft passed the fact checks', value: share(done.map((r) => r.firstDraftErrors.length === 0)), format: 'pct', note: 'report: how often the checks had to step in' },
-  { name: 'Fallback cards shown', value: share(done.map((r) => r.fellBack)), threshold: ['<=', 0.25], target: ['<=', 0.05], format: 'pct', note: 'both drafts failed the checks' },
-  { name: 'Cards naming a concept the session never touched', value: share(done.map((r) => r.untouched.length > 0)), format: 'pct', note: 'report: fuzzy name match, review by hand' },
+  { name: 'Runs ending in a card', ...sample(rows.map((r) => r.card !== null)), threshold: ['>=', 1], format: 'pct', note: `${rows.length} sessions` },
+  { name: 'Shown cards passing the fact checks', ...sample(done.map((r) => r.shownErrors.length === 0)), threshold: ['>=', 1], format: 'pct', note: 'by construction: checked, repaired, or the fallback' },
+  { name: 'Shown cards with unsupported claims (judge)', ...sample(judged.map((r) => r.verdict!.unsupported_claims.length > 0)), threshold: ['<=', 0.15], target: ['<=', 0.05], format: 'pct' },
+  { name: 'Specific to the session (judge)', ...sample(judged.map((r) => r.verdict!.specific)), threshold: ['>=', 0.8], target: ['>=', 0.9], format: 'pct' },
+  { name: 'One concrete focus (judge)', ...sample(judged.map((r) => r.verdict!.one_focus)), threshold: ['>=', 0.8], target: ['>=', 0.9], format: 'pct' },
+  { name: 'Tone honest and kind (judge)', ...sample(judged.map((r) => r.verdict!.tone_ok)), threshold: ['>=', 0.8], target: ['>=', 0.95], format: 'pct' },
+  { name: 'First draft passed the fact checks', ...sample(done.map((r) => r.firstDraftErrors.length === 0)), format: 'pct', note: 'report: how often the checks had to step in' },
+  { name: 'Fallback cards shown', ...sample(done.map((r) => r.fellBack)), threshold: ['<=', 0.25], target: ['<=', 0.05], format: 'pct', note: 'both drafts failed the checks' },
+  { name: 'Cards naming a concept the session never touched', ...sample(done.map((r) => r.untouched.length > 0)), format: 'pct', note: 'report: fuzzy name match, review by hand' },
   { name: `Spend (${spend.calls} calls, cap $${spend.max})`, value: spend.usd, format: 'usd' },
 ];
 
