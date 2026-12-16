@@ -16,13 +16,24 @@ import { ELO_TUNING } from './elo.js';
 import { MASTERY_THRESHOLD, PROPAGATE_STRENGTH } from './graph.js';
 import { FSRS_CONFIG } from './memory.js';
 import { PLACEMENT } from './placement.js';
-import { DEFAULT_BKT_PRIOR } from './update.js';
+import { DEFAULT_BKT_PRIOR, START_ABILITY } from './update.js';
 
 export const ENGINE_VERSION = 1;
 
 /** Every constant a stored concept state or placement belief depends on. */
 export function engineParams(): Record<string, unknown> {
-  return { DEFAULT_BKT, DEFAULT_BKT_PRIOR, ELO_TUNING, FSRS_CONFIG, MASTERY_THRESHOLD, PLACEMENT, PROPAGATE_STRENGTH };
+  // Named after stamps were in use: listed once it leaves its original value, so naming it didn't make every learner stale.
+  const startMoved = START_ABILITY.offset !== 0 || START_ABILITY.scale !== 0.5;
+  return {
+    DEFAULT_BKT,
+    DEFAULT_BKT_PRIOR,
+    ELO_TUNING,
+    FSRS_CONFIG,
+    MASTERY_THRESHOLD,
+    PLACEMENT,
+    PROPAGATE_STRENGTH,
+    ...(startMoved ? { START_ABILITY } : {}),
+  };
 }
 
 /** JSON with object keys sorted, so the same values always give the same text. */

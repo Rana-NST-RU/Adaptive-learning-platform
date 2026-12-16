@@ -36,12 +36,22 @@ export interface AttemptResult {
   events: EngineEvent[];
 }
 
+/**
+ * Where ability starts on a new concept: offset + scale × logit(prior), so a
+ * confident self-rating starts higher. Refitted on real first answers by
+ * refit.ts (EVALS §1: on ASSISTments this start is about 15 points too low).
+ */
+export const START_ABILITY: { offset: number; scale: number } = { offset: 0, scale: 0.5 };
+
+export function startAbility(prior: number, start = START_ABILITY): number {
+  return start.offset + start.scale * Math.log(prior / (1 - prior));
+}
+
 export function newConceptState(conceptId: string, prior = DEFAULT_BKT_PRIOR): ConceptState {
   return {
     conceptId,
     pKnown: prior,
-    // Seed ability from the prior so a confident self-rating starts higher.
-    ability: Math.log(prior / (1 - prior)) * 0.5,
+    ability: startAbility(prior),
     attempts: 0,
     correct: 0,
     streak: 0,

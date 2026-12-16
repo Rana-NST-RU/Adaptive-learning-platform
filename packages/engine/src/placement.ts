@@ -165,6 +165,13 @@ function answerPosterior(m: number, v: number, difficulty: number, guess: number
   return out;
 }
 
+/** P(correct) on `item` under the belief, before it is answered. */
+export function placementPredict(b: PlacementBelief, item: ItemSummary, o?: PlacementOptions): number {
+  const c = b.ids.indexOf(item.conceptId);
+  if (c < 0) throw new Error(`placementPredict: unknown concept ${item.conceptId}`);
+  return answerPosterior(b.mean[c]!, b.cov[c]![c]!, item.difficulty, guessFor(item.optionCount), opt(o).slip).p1;
+}
+
 /** Belief after one answer on `item` (pure: returns a new belief). */
 export function placementUpdate(b: PlacementBelief, item: ItemSummary, correct: boolean, o?: PlacementOptions): PlacementBelief {
   const c = b.ids.indexOf(item.conceptId);

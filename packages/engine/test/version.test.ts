@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engineParams, engineStamp, ENGINE_VERSION, stableJson } from '../src/index.js';
+import { engineParams, engineStamp, ENGINE_VERSION, stableJson, START_ABILITY } from '../src/index.js';
 
 describe('engine version stamp', () => {
   it('is stable, ignores key order and changes with any parameter', () => {
@@ -21,6 +21,17 @@ describe('engine version stamp', () => {
       'PLACEMENT',
       'PROPAGATE_STRENGTH',
     ]);
+  });
+
+  it('counts the starting ability once it moves', () => {
+    const before = engineStamp();
+    START_ABILITY.offset = 0.4;
+    try {
+      expect(engineStamp()).not.toBe(before);
+    } finally {
+      START_ABILITY.offset = 0;
+    }
+    expect(engineStamp()).toBe(before);
   });
 
   // Fails on purpose when an engine constant changes. Existing learners were
