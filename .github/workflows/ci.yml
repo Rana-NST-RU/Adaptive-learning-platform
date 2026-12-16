@@ -11,6 +11,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      EVAL_HISTORY_URL: ${{ secrets.EVAL_HISTORY_URL }}
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -73,6 +75,11 @@ jobs:
         run: npm run eval:rag
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - name: Store eval reports in the history (drift alerts)
+        if: ${{ !cancelled() && github.event_name == 'push' && env.EVAL_HISTORY_URL != '' }}
+        run: npm run eval:record
+        env:
+          EVAL_HISTORY_TOKEN: ${{ secrets.EVAL_HISTORY_TOKEN }}
       - name: Eval reports to job summary
         if: ${{ !cancelled() }}
         run: cat evals/reports/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
