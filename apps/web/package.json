@@ -19,6 +19,8 @@
     "agents:author": "tsx --conditions=react-server scripts/agent-author.ts",
     "reminders": "tsx --conditions=react-server scripts/send-reminders.ts",
     "retention": "tsx --conditions=react-server scripts/run-retention.ts",
+    "items:upkeep": "tsx --conditions=react-server scripts/item-upkeep.ts",
+    "engine:refit": "tsx --conditions=react-server scripts/engine-refit.ts",
     "engine:migrate": "tsx --conditions=react-server scripts/engine-migrate.ts",
     "setup:python": "tsx scripts/setup-python.ts",
     "test:integration": "vitest run -c vitest.integration.config.ts",
