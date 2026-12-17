@@ -61,7 +61,7 @@ describe.skipIf(!sandboxAvailable())('with the sandbox', () => {
       const v = await verifyExercise({ entry: it.entry, tests: it.tests }, it.starter, it.reference);
       expect(v.problems, `${slug}: ${it.entry}`).toEqual([]);
     }
-  });
+  }, 60_000); // one sandbox start after another: about 1 s on a laptop, over 5 s on a CI runner
 
   it('times out the naive recursion the dynamic-programming exercise warns about', async () => {
     const dp = CODE_EXERCISES['dynamic-programming']![0]!;
