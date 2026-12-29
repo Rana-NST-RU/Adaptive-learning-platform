@@ -1,0 +1,20 @@
+# Keep secrets, local data and build output out of the image's build context.
+.git
+**/node_modules
+**/.next
+**/dist
+**/*.tsbuildinfo
+.env
+.env.*
+**/.env
+**/.env.*
+apps/web/.runtime
+apps/web/test-results
+apps/web/playwright-report
+evals/reports
+evals/data
+backups
+Ranajeet.md
+HANDOFF.md
+**/*.log
+.DS_Store

@@ -10,6 +10,10 @@ loadEnv({ path: path.resolve(import.meta.dirname, '../../.env'), quiet: true });
 const config: NextConfig = {
   // The engine is a workspace package compiled to ESM in packages/engine/dist.
   transpilePackages: ['@alp/engine'],
+  // Production image (Dockerfile): a self-contained server in .next/standalone,
+  // traced from the repo root so the workspace packages come along.
+  output: 'standalone',
+  outputFileTracingRoot: path.resolve(import.meta.dirname, '../..'),
 };
 
 export default config;

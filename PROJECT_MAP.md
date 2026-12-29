@@ -69,6 +69,7 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod; `handler
 | `db/schema.ts` | Drizzle schema: users (with `role`, birth month and year), consents, role_changes (audit), cohorts, cohort_members, learner_profiles (with reminder settings), reminder_log, courses (with `published_at`), course_edits (audit), teacher_goals, teacher_actions (audit), feature_flags, admin_actions (audit), auth_sessions, email_tokens, rate_events, concepts, concept_edges, items (with `reviewed_at`/`reviewed_by`), item_reviews (audit), enrollments (with `placement`), sessions, attempts, concept_states, tutor_messages, documents, chunks, agent_runs, jobs |
 | `db/index.ts` | `db` client |
 | `privacy/` | Step 50: `age.ts` (pure age and consent rules, retention constants), `state.ts` (`consentState`), `consent.ts` (parent email flow, `grantSchoolConsent`), `notice.ts` (privacy notice and teacher visibility), `data.ts` (export, memory-note and account deletion), `retention.ts` (daily job) |
+| `env-check.ts` | Production settings check (Phase J deployment), run by `src/instrumentation.ts` at server start |
 | `cron.ts` | Shared bearer guard: `cronRefusal` (scheduled routes), `bearerRefusal` (also the eval upload) |
 | `curriculum/` | Step 54: `service.ts` (owner or admin; cycle-checked prerequisites, order respects prerequisites, split, material links, publish, Author re-run against the teacher's budget; audited in `course_edits`) |
 | `upkeep/` | Phase J item upkeep: `rules.ts` (when a question is broken, too easy or too hard; pure), `service.ts` (`runItemUpkeep`: withdraw, audit, refill) |
@@ -140,12 +141,14 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 | `reports/` | Latest outputs (git-ignored) |
 
 ## CI and config
-- `.github/workflows/ci.yml`: typecheck, unit, integration and free evals. `evals-llm.yml`: LLM suites (needs a key secret).
+- `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `ops/backup.sh`, `ops/restore-drill.sh`, `apps/web/scripts/migrate.mjs` (migrations on deploy), `/api/health`: deployment (Phase J; `docs/DEPLOYMENT.md`).
+- `.github/workflows/ci.yml`: typecheck, unit, integration and free evals; the `image` job builds and starts the Docker image. `evals-llm.yml`: LLM suites (needs a key secret).
 - Env: the repo-root `.env` (provider keys) and `apps/web/.env.local` (`DATABASE_URL`, `AUTH_SECRET`). Both git-ignored; `.env.example` lists the variables.
 
 ## Docs
 - `docs/ARCHITECTURE.md`: design.
 - `docs/EVALS.md`: measurement and all results.
+- `docs/DEPLOYMENT.md`: running it in production: settings, migrations, scheduled jobs, backups, restore drill, rollback.
 - `docs/RESEARCH.md`: options and sources.
 - `docs/SECURITY.md`: the code sandbox's security review (Step 47).
 - `docs/TEACHER_GUIDE.md`: a short guide for teachers (Phase I).

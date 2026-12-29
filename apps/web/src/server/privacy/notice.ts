@@ -4,9 +4,9 @@
 // changes. It still needs a legal review before schools use the app
 // (docs/SCHOOL_DATA_TERMS.md).
 
-import { CHAT_RETENTION_DAYS, CONSENT_AGE, PENDING_ACCOUNT_DAYS, SCHOOL_ONLY_AGE } from './age';
+import { BACKUP_RETENTION_DAYS, CHAT_RETENTION_DAYS, CONSENT_AGE, PENDING_ACCOUNT_DAYS, SCHOOL_ONLY_AGE } from './age';
 
-export const NOTICE_VERSION = '2026-12-16';
+export const NOTICE_VERSION = '2026-12-28';
 
 export interface NoticeSection {
   title: string;
@@ -40,6 +40,7 @@ export const NOTICE: NoticeSection[] = [
       `Tutor chats, and the records of what the AI assistants were sent and replied, are deleted after ${CHAT_RETENTION_DAYS} days.`,
       `An account for someone under ${CONSENT_AGE} that nobody approves is deleted after ${PENDING_ACCOUNT_DAYS} days.`,
       'Everything else is kept until you delete your account.',
+      `We keep backup copies of the database for ${BACKUP_RETENTION_DAYS} days to recover from failures, so something deleted is gone from the backups ${BACKUP_RETENTION_DAYS} days later.`,
     ],
   },
   {

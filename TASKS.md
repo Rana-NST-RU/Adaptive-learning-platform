@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, deployment** (hosting, managed Postgres with pgvector, migrations on deploy, secrets, backups and a restore drill; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, release process** (staging with seeded data, migrations rehearsed on a copy of production, versioned releases with a changelog, rollback plan; the host is still to be chosen; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -466,7 +466,20 @@ Groundwork that already exists:
     - after deployment, set `EVAL_HISTORY_TOKEN` on the server, and `EVAL_HISTORY_TOKEN` and `EVAL_HISTORY_URL` as GitHub secrets;
     - a suite that stops early every night (Groq quota) is never judged. The console shows its last full run's date, but nothing alerts on a stale suite;
     - Groq reports no version for a silently changed model, so the alert can only say that nothing changed on our side.
-- [ ] **Deployment:** hosting for Next.js, managed Postgres with pgvector, migrations on deploy, environment and secrets management, backups and a restore drill.
+- [x] **Deployment:** hosting for Next.js, managed Postgres with pgvector, migrations on deploy, environment and secrets management, backups and a restore drill.
+  - *Your choices:* the host is decided later, so everything is host-neutral. First learners are in India, so the app and database go in a nearby region (Mumbai or Singapore).
+  - *Done:*
+    - `Dockerfile` (standalone Next.js, Python runtime, migration runner; runs as `node`, read-only friendly), `.dockerignore`, `docker-compose.yml` (Postgres, app, cron);
+    - `scripts/migrate.mjs` (advisory lock), `src/instrumentation.ts` with `server/env-check.ts` (refuses unsafe settings), `GET /api/health`;
+    - `ops/backup.sh` and `ops/restore-drill.sh` (drill passed on the dev database; a truncated dump fails);
+    - privacy notice: backups kept 30 days (`BACKUP_RETENTION_DAYS`, notice `2026-12-28`);
+    - CI `image` job; `docs/DEPLOYMENT.md`.
+  - *Tests:* unit `env-check.test.ts` (5); integration `deployment.test.ts` (4: health, migrating a new database from two processes at once, no database). 8 deliberate breakages, all caught (one after a boundary case was added). The standalone server was run locally against a throwaway database.
+  - *Open:*
+    - the Docker image is first built and started by CI (no Docker on the dev machine);
+    - choose the host;
+    - India's DPDP Act treats under-18s as children (the app asks parents only for under-16s): needs a legal decision before launch;
+    - seeding and admin setup run from a checkout (the image has no dev tools).
 - [ ] **Release process:** a staging environment with seeded data; migrations rehearsed on a copy of production; versioned releases with a changelog; rollback plan.
 - [ ] **Observability:** error tracking, agent-run trace dashboard, latency of the engine step and of agent calls, cost and budget monitoring.
 - [ ] **Privacy (all users):** data export and account deletion; retention for tutor chats and learner memory notes; privacy policy and terms of service.

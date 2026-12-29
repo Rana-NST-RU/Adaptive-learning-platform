@@ -89,3 +89,62 @@ jobs:
           name: eval-reports
           path: evals/reports/
           if-no-files-found: ignore
+
+  # The production image (Dockerfile): build it, run the sandbox's attack tests
+  # inside the build stage (same OS as the image), then start the image against
+  # a fresh Postgres and check it migrates, refuses bad settings, and is healthy.
+  image:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: alp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the build stage and the image
+        run: |
+          docker build --target build -t alp-build .
+          docker build -t alp-web .
+      - name: Sandbox attack tests inside the image's OS
+        run: docker run --rm -w /app/apps/web alp-build npx vitest run src/server/code
+      - name: Refuses to start with unsafe settings
+        run: |
+          set +e
+          out=$(docker run --rm --network host -e DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/alp -e RUN_MIGRATIONS=0 -e AUTH_SECRET=short alp-web 2>&1)
+          code=$?
+          echo "$out"
+          test "$code" -ne 0 && echo "$out" | grep -q 'AUTH_SECRET is shorter'
+      - name: Starts, migrates and reports healthy (read-only filesystem)
+        run: |
+          docker run -d --name app --network host --read-only --tmpfs /tmp \
+            -e DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/alp \
+            -e AUTH_SECRET=ci-only-secret-0123456789abcdefghijklmnop \
+            -e APP_URL=http://localhost:3000 \
+            -e CRON_SECRET=ci-only-cron-secret-0123456789 \
+            alp-web
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/health; then break; fi
+            sleep 2
+          done
+          echo
+          curl -fsS http://127.0.0.1:3000/api/health | grep -q '"ok":true'
+          curl -fsS -o /dev/null http://127.0.0.1:3000/login
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/cron/retention)" = 401
+          test "$(docker exec app id -u)" != 0
+          docker exec app sh -c 'test -f "$PYTHON_WASI_DIR/python.wasm"'
+          docker restart app
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 2; done
+          docker logs app 2>&1 | grep '\[migrate\]'
+          docker logs app 2>&1 | grep -q 'up to date'
+      - name: Container logs
+        if: ${{ failure() }}
+        run: docker logs app || true

@@ -1,0 +1,64 @@
+# One machine running everything (docs/DEPLOYMENT.md, "Your own server"):
+# Postgres with pgvector, the app, and the scheduled jobs. Put a TLS proxy
+# (Caddy, nginx) in front of port 3000. Settings come from .env.production
+# (copy .env.example; never commit it).
+#
+#   docker compose --env-file .env.production up -d --build
+#
+# Backups are not in here: run ops/backup.sh from the host's crontab and copy
+# the files off the machine.
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: alp
+      POSTGRES_USER: alp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - 127.0.0.1:5432:5432 # for ops/backup.sh on the host; never public
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U alp -d alp']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      DATABASE_URL: postgres://alp:${POSTGRES_PASSWORD}@db:5432/alp
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:3000:3000
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+
+  # Calls the scheduled routes with CRON_SECRET (times are UTC).
+  cron:
+    image: alpine:3.21
+    restart: unless-stopped
+    env_file: .env.production
+    depends_on: [app]
+    command:
+      - sh
+      - -c
+      - |
+        auth="Authorization: Bearer $$CRON_SECRET"
+        call="wget -q -O- --header"
+        {
+          echo "5 * * * * $$call '$$auth' http://app:3000/api/cron/reminders"
+          echo "20 21 * * * $$call '$$auth' http://app:3000/api/cron/retention"
+          echo "40 21 * * * $$call '$$auth' http://app:3000/api/cron/upkeep"
+        } | crontab -
+        exec crond -f -l 6
+
+volumes:
+  pgdata:

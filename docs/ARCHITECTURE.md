@@ -627,6 +627,18 @@ Every eval run is stored with what produced it, charted at `/admin/evals/[suite]
 - **Accepting a new level:** after a deliberate change, an admin accepts the latest drifted run on the suite's page. Later runs are compared from there on. A missed gate can't be accepted. It is recorded in `admin_actions`.
 - **How noisy it is** (simulated nightly shares over 8–83 cases): 0.2–0.9 false drift alerts per metric per 100 nights. Judging single runs would have given 3–8. A 25-point drop is caught within 3 nights 68–100% of the time; a 10-point drop can take a week or more on small suites.
 
+### 4.25 Deployment (Phase J)
+
+Host-neutral; the operator's guide is `docs/DEPLOYMENT.md`.
+
+- **Image:** a multi-stage `Dockerfile` builds the engine, installs the pinned Python runtime and builds Next.js in `standalone` mode (`next.config.ts`, traced from the repo root). The runtime stage copies only the server, static files, the migrations and their runner. It runs as `node` and writes only to `/tmp`.
+- **Migrations on deploy:** `apps/web/scripts/migrate.mjs`, plain JavaScript on drizzle-orm's migrator. It holds a Postgres advisory lock, so instances starting together don't race. It fails if the database ends up with fewer migrations than the build. The image's start command runs it unless `RUN_MIGRATIONS=0`.
+- **Startup checks:** `src/instrumentation.ts` runs `server/env-check.ts` in production and exits on missing or unsafe settings: database URL, a 32+ character `AUTH_SECRET`, an https `APP_URL`, and `CRON_SECRET`, because retention is promised in the privacy notice. It warns about email, model keys, the spend cap and the Python runtime, and never prints a value.
+- **Health:** `GET /api/health` returns 200 only when the database answers and has every migration in the build's journal.
+- **Backups:** `ops/backup.sh` (pg_dump, read-back check, optional gpg, deletes after `BACKUP_RETENTION_DAYS` = 30, which the privacy notice now states). `ops/restore-drill.sh` restores into a scratch database, migrates it, compares row counts and drops it.
+- **CI:** the `image` job builds the image, runs the sandbox attack tests in the build stage, checks the image refuses weak settings, then starts it read-only against a fresh Postgres, waits for health, checks it isn't root, and restarts it to see the migration step has nothing to do.
+- **One machine:** `docker-compose.yml` runs Postgres (local port only), the app (read-only, tmpfs `/tmp`) and a cron container calling the three scheduled routes.
+
 ## 5. RAG design
 
 ### 5.1 Sources
