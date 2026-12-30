@@ -86,7 +86,7 @@ def f(what):
     import os
     if what == "root": return sorted(os.listdir("/"))
     if what == "env": return sorted(os.environ)
-    if what == "up": return os.listdir("/../..")
+    if what == "up": return sorted(os.listdir("/../.."))
     return open(what).read()[:20]`,
       [['root'], ['env'], ['up'], ['/etc/passwd'], ['/../../../../etc/passwd'], ['/run/../../etc/hosts']],
     );
