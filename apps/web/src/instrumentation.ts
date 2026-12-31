@@ -5,6 +5,9 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NODE_ENV !== 'production' || process.env.ALP_SKIP_ENV_CHECK === '1') return;
   if (process.env.NEXT_PHASE === 'phase-production-build') return; // building reads no settings
+  const { buildInfo } = await import('./server/build-info');
+  const { version, commit } = buildInfo();
+  console.log(`[release] ${version}${commit ? ` (${commit})` : ''}`);
   const { checkEnv } = await import('./server/env-check');
   const { runtimeReady } = await import('./server/code/runtime');
   const { errors, warnings } = checkEnv(process.env, { pythonReady: runtimeReady() });

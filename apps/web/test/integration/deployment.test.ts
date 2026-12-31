@@ -1,8 +1,9 @@
-// Deployment (Phase J): the health check, and migrations on deploy against a
-// brand-new database, run twice at once (as two instances starting together).
+// Deployment (Phase J): the health check, migrations on deploy against a
+// brand-new database, run twice at once (as two instances starting together),
+// and the previous release starting on the newer schema (the rollback plan).
 
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -25,7 +26,7 @@ describe('health check', () => {
     const n = (JSON.parse(await readFile(journal, 'utf8')) as { entries: unknown[] }).entries.length;
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(await res.json()).toEqual({ ok: true, database: 'ok', migrations: { applied: n, expected: n } });
+    expect(await res.json()).toEqual({ ok: true, release: { version: 'dev', commit: null }, database: 'ok', migrations: { applied: n, expected: n } });
   });
 
   it('is unhealthy when this build expects a migration the database lacks', async () => {
@@ -37,6 +38,45 @@ describe('health check', () => {
     const res = await health();
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ ok: false, migrations: { applied: j.entries.length, expected: j.entries.length + 1 } });
+  });
+});
+
+describe('rolling back to the previous release', () => {
+  /** drizzle/ as the previous release had it: every migration but the newest. */
+  async function previousRelease() {
+    const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: { tag: string }[] };
+    const dir = await mkdtemp(path.join(tmpdir(), 'alp-previous-'));
+    await mkdir(path.join(dir, 'meta'));
+    const entries = j.entries.slice(0, -1);
+    await writeFile(path.join(dir, 'meta/_journal.json'), JSON.stringify({ ...j, entries }));
+    for (const e of entries) await copyFile(path.join(web, 'drizzle', `${e.tag}.sql`), path.join(dir, `${e.tag}.sql`));
+    return { dir, n: j.entries.length };
+  }
+
+  it('starts on the newer schema: its migration step has nothing to do and it reports healthy', async () => {
+    const { dir, n } = await previousRelease();
+    const { stdout } = await run(process.execPath, ['scripts/migrate.mjs'], {
+      cwd: web,
+      env: { ...process.env, DATABASE_URL: inject('databaseUrl'), MIGRATIONS_DIR: dir },
+    });
+    expect(stdout).toContain(`up to date: the database has ${n} migrations, 1 newer than this release`);
+
+    process.env.MIGRATIONS_DIR = dir;
+    process.env.APP_VERSION = '2.0.0';
+    process.env.GIT_SHA = '0123456789abcdef0123456789abcdef01234567';
+    try {
+      const res = await health();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        ok: true,
+        release: { version: '2.0.0', commit: '0123456789ab' },
+        database: 'ok',
+        migrations: { applied: n, expected: n - 1 },
+      });
+    } finally {
+      delete process.env.APP_VERSION;
+      delete process.env.GIT_SHA;
+    }
   });
 });
 

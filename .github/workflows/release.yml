@@ -1,0 +1,58 @@
+# A release (docs/RELEASING.md): pushing a tag v<major>.<minor>.<patch> made by
+# `npm run release -- prepare <version>`. It checks the tag against the package
+# versions and CHANGELOG.md, waits for CI on main to publish the image it tested
+# for that commit, gives that same image the version tags (nothing is rebuilt),
+# and opens a GitHub release with the changelog section as its notes.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write # the GitHub release
+  packages: write # the version tags on the image
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: The tag, the package versions and CHANGELOG.md agree
+        run: npm run --silent release -- check "$GITHUB_REF_NAME" > release-notes.md
+      - name: The tagged commit is on main
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main: release only commits that went through CI on main"; exit 1; }
+      - name: Give CI's tested image the version tags
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/web"
+          version="${GITHUB_REF_NAME#v}"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # CI on main publishes sha-<commit> once its tests pass; wait up to 40 minutes for it.
+          for i in $(seq 1 80); do
+            docker buildx imagetools inspect "$image:sha-$GITHUB_SHA" > /dev/null 2>&1 && break
+            [ "$i" = 80 ] && { echo "::error::no image for $GITHUB_SHA: did CI pass on main for this commit?"; exit 1; }
+            sleep 30
+          done
+          tags="-t $image:$version"
+          case "$version" in *-*) ;; *) tags="$tags -t $image:${version%.*}" ;; esac
+          docker buildx imagetools create $tags "$image:sha-$GITHUB_SHA"
+          docker buildx imagetools inspect "$image:$version"
+          echo "Released $image:$version (the image CI tested for $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag $pre

@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, release process** (staging with seeded data, migrations rehearsed on a copy of production, versioned releases with a changelog, rollback plan; the host is still to be chosen; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, observability** (error tracking, agent-run trace dashboard, latency of the engine step and of agent calls, cost and budget monitoring; the host is still to be chosen; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -476,11 +476,22 @@ Groundwork that already exists:
     - CI `image` job; `docs/DEPLOYMENT.md`.
   - *Tests:* unit `env-check.test.ts` (5); integration `deployment.test.ts` (4: health, migrating a new database from two processes at once, no database). 8 deliberate breakages, all caught (one after a boundary case was added). The standalone server was run locally against a throwaway database.
   - *Open:*
-    - the Docker image is first built and started by CI (no Docker on the dev machine);
+    - ~~the Docker image is first built and started by CI~~ (CI run on `c0f45bb`: built, sandbox tests, refusal, read-only start, restart all passed);
     - choose the host;
     - India's DPDP Act treats under-18s as children (the app asks parents only for under-16s): needs a legal decision before launch;
     - seeding and admin setup run from a checkout (the image has no dev tools).
-- [ ] **Release process:** a staging environment with seeded data; migrations rehearsed on a copy of production; versioned releases with a changelog; rollback plan.
+- [x] **Release process:** a staging environment with seeded data; migrations rehearsed on a copy of production; versioned releases with a changelog; rollback plan.
+  - *Done:*
+    - `CHANGELOG.md` (Keep a Changelog; v2 rebuild notes under Unreleased, ready to become 2.0.0); `npm run release -- prepare <v> | check <tag>` (`scripts/release.ts`, `server/release.ts`);
+    - CI publishes the tested image to GHCR on main (`…/web:sha-<commit>`, `:main`), built with `APP_VERSION` and `GIT_SHA`; `.github/workflows/release.yml` retags it with the version on a `v*.*.*` tag (no rebuild) and opens a GitHub release; `/api/health` and the start-up log report the release;
+    - staging seed `npm run db:seed:staging -w @alp/web` (`server/db/seed/staging.ts`): demo accounts per role at `@demo.test`, a class, two learners with practice through the real answer path; refuses databases with other accounts;
+    - rehearsal: `ops/restore-drill.sh` now reports pending migrations, their time, and fails if a table lost rows;
+    - rollback: `server/db/migration-safety.ts` keeps migrations additive and the journal in order; `migrate.mjs` recognises a rollback; `docs/RELEASING.md` (environments, release steps, rehearsal, rollback table, two-release breaking changes).
+  - *Tests:* unit `release.test.ts` (7), `migration-safety.test.ts` (15, including all 19 real migrations); integration `staging.test.ts` (2), `deployment.test.ts` +1 (the previous release on a newer schema). 11 deliberate breakages, all caught (one after a case was added). The seed was run on a fresh database (48 and 32 answers at 79% and 41%, 1 s) and refused the dev database; the rehearsal was run on a dev backup with a planted row-deleting migration: FAIL as it should.
+  - *Open:*
+    - the GHCR publish and release workflow run for the first time on the next push and the first tag (watch the first run; the package starts private);
+    - staging needs a host (decided with production);
+    - the first release (2.0.0) is your call: `npm run release -- prepare 2.0.0` when ready.
 - [ ] **Observability:** error tracking, agent-run trace dashboard, latency of the engine step and of agent calls, cost and budget monitoring.
 - [ ] **Privacy (all users):** data export and account deletion; retention for tutor chats and learner memory notes; privacy policy and terms of service.
 - [ ] **Product analytics:** privacy-respecting event logging (sign-up → onboarding → first session → return on day 1, 7 and 30; drop-off points; reminder effect), to measure the pilot beyond the evals.

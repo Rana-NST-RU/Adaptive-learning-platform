@@ -35,9 +35,11 @@ try {
   await migrate(drizzle(sql), { migrationsFolder: folder });
   const after = await applied();
   console.log(
-    after === before
-      ? `[migrate] up to date (${after} of ${expected})`
-      : `[migrate] applied ${after - before}, now ${after} of ${expected} (${((Date.now() - started) / 1000).toFixed(1)} s)`,
+    after !== before
+      ? `[migrate] applied ${after - before}, now ${after} of ${expected} (${((Date.now() - started) / 1000).toFixed(1)} s)`
+      : after > expected
+        ? `[migrate] up to date: the database has ${after} migrations, ${after - expected} newer than this release (a rollback; fine while migrations stay additive)`
+        : `[migrate] up to date (${after} of ${expected})`,
   );
   if (after < expected) throw new Error(`database has ${after} migrations, expected ${expected}`);
 } catch (e) {

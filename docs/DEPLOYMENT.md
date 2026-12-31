@@ -87,10 +87,12 @@ Set `EVAL_HISTORY_TOKEN` on the server. In GitHub, set the same value as the sec
 
 ## Rolling back
 
-- Tag every image (for example with the commit).
-- To roll back code, redeploy the previous image.
-- Migrations only go forward, and each one so far only adds tables or columns, which older code ignores. Run the previous image against the newer database.
-- If a future migration removes or renames something, split it: add first, deploy, remove in a later release.
+The full release process and rollback plan are in [RELEASING.md](RELEASING.md). In short:
+
+- CI publishes every tested commit's image (`sha-<commit>`), and releases tag it with the version.
+- To roll back code, redeploy the previous version's image.
+- Migrations only go forward and only add, which a unit test enforces, so the previous image runs on the newer database.
+- A change that removes or renames something takes two releases: add first, remove in a later release.
 
 ## Before real learners
 

@@ -70,6 +70,8 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod; `handler
 | `db/index.ts` | `db` client |
 | `privacy/` | Step 50: `age.ts` (pure age and consent rules, retention constants), `state.ts` (`consentState`), `consent.ts` (parent email flow, `grantSchoolConsent`), `notice.ts` (privacy notice and teacher visibility), `data.ts` (export, memory-note and account deletion), `retention.ts` (daily job) |
 | `env-check.ts` | Production settings check (Phase J deployment), run by `src/instrumentation.ts` at server start |
+| `release.ts` | Versions, CHANGELOG sections and release-tag checks for `scripts/release.ts` (Phase J release process) |
+| `build-info.ts` | The running release (`APP_VERSION`, `GIT_SHA`), for `/api/health` and the start-up log |
 | `cron.ts` | Shared bearer guard: `cronRefusal` (scheduled routes), `bearerRefusal` (also the eval upload) |
 | `curriculum/` | Step 54: `service.ts` (owner or admin; cycle-checked prerequisites, order respects prerequisites, split, material links, publish, Author re-run against the teacher's budget; audited in `course_edits`) |
 | `upkeep/` | Phase J item upkeep: `rules.ts` (when a question is broken, too easy or too hard; pure), `service.ts` (`runItemUpkeep`: withdraw, audit, refill) |
@@ -81,7 +83,8 @@ Route helpers live in `src/server/http.ts` (`handler`, `body` with zod; `handler
 | `flags.ts` | Runtime feature flags (Step 56): `currentFlags` (5 s cache), `agentFlags`, `FLAG_OPTIONS` |
 | `agents/prices.ts` | Model prices, `estimateUsd`, `providerOfModel` (shared with the evals' spend caps) |
 | `admin/roles.ts`, `portal/scope.ts` | Portal data (Step 49): `listUsers`, `setRole` (portal limits, `role_changes` audit); `portalCourses` (a teacher's own, or all for an admin). Imported only by portal routes and pages |
-| `db/seed/` | Seed courses: DSA (`dsa.ts` data and item types, `dsa-more-items.ts` Step 40 items incl. short answers, `dsa-code-exercises.ts` Step 47 coding exercises), Probability (`probability.ts`, Step 48), `load.ts` (generic `seedCourse`, `seedDsaCourse`, `seedProbabilityCourse`), `dsa.test.ts` (lint for both banks) |
+| `db/seed/` | Seed courses: DSA (`dsa.ts` data and item types, `dsa-more-items.ts` Step 40 items incl. short answers, `dsa-code-exercises.ts` Step 47 coding exercises), Probability (`probability.ts`, Step 48), `load.ts` (generic `seedCourse`, `seedDsaCourse`, `seedProbabilityCourse`), `dsa.test.ts` (lint for both banks), `staging.ts` (`seedStaging`: demo accounts, a class and practised learners for staging) |
+| `db/migration-safety.ts` | Migrations must stay additive, and the journal must match the files in order (the rollback plan); its test runs over `drizzle/` |
 | `learner/service.ts` | **Core learner flow:** `enroll`, `startSession`, `nextStep`, `submitAnswer`, `getHint`, `stopPlacement`, end session |
 | `learner/placement.ts` | Placement in production (initial record, probe, save answer, finish) |
 | `learner/repo.ts` | Load and save states (new rows stamped), graph, item summaries, `priorFor` |
@@ -113,7 +116,7 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 
 ### Database and scripts
 - Migrations: `apps/web/drizzle/` (latest `0016_accounts.sql`). Create one with `npm run db:generate -w @alp/web`.
-- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`), `scripts/set-role.ts` (`npm run user:role -w @alp/web -- <email> <role>`: the only way to make an admin; Step 49), `scripts/run-retention.ts` (`npm run retention -w @alp/web`; Step 50), `scripts/engine-refit.ts` (`npm run engine:refit -w @alp/web`, read-only), `scripts/item-upkeep.ts` (`npm run items:upkeep -w @alp/web [-- --apply]`), `scripts/engine-migrate.ts` (`npm run engine:migrate -w @alp/web [-- --apply | --adopt]`; Phase J engine versioning).
+- `apps/web/scripts/seed.ts` (`npm run db:seed`), `scripts/agent-author.ts`, `scripts/send-reminders.ts` (`npm run reminders -w @alp/web`), `scripts/setup-python.ts` (`npm run setup:python -w @alp/web`: the coding-exercise runtime, into git-ignored `apps/web/.runtime/python`), `scripts/set-role.ts` (`npm run user:role -w @alp/web -- <email> <role>`: the only way to make an admin; Step 49), `scripts/run-retention.ts` (`npm run retention -w @alp/web`; Step 50), `scripts/engine-refit.ts` (`npm run engine:refit -w @alp/web`, read-only), `scripts/item-upkeep.ts` (`npm run items:upkeep -w @alp/web [-- --apply]`), `scripts/engine-migrate.ts` (`npm run engine:migrate -w @alp/web [-- --apply | --adopt]`; Phase J engine versioning), `scripts/release.ts` (`npm run release -- prepare <version> | check <tag>`), `scripts/seed-staging.ts` (`npm run db:seed:staging -w @alp/web`, needs `STAGING_PASSWORD`).
 
 ### Tests
 - Unit: `src/**/*.test.ts` (vitest, `npm test`).
@@ -142,13 +145,15 @@ The agent pattern: the core takes plain data, has no DB access and is the part t
 
 ## CI and config
 - `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `ops/backup.sh`, `ops/restore-drill.sh`, `apps/web/scripts/migrate.mjs` (migrations on deploy), `/api/health`: deployment (Phase J; `docs/DEPLOYMENT.md`).
-- `.github/workflows/ci.yml`: typecheck, unit, integration and free evals; the `image` job builds and starts the Docker image. `evals-llm.yml`: LLM suites (needs a key secret).
+- `.github/workflows/ci.yml`: typecheck, unit, integration and free evals; the `image` job builds and starts the Docker image, and on main publishes it to GHCR (`…/web:sha-<commit>`, `:main`). `release.yml`: on a `v*.*.*` tag, checks it and gives the tested image the version tags, plus a GitHub release. `evals-llm.yml`: LLM suites (needs a key secret).
+- `CHANGELOG.md`: release notes (Keep a Changelog; write under Unreleased).
 - Env: the repo-root `.env` (provider keys) and `apps/web/.env.local` (`DATABASE_URL`, `AUTH_SECRET`). Both git-ignored; `.env.example` lists the variables.
 
 ## Docs
 - `docs/ARCHITECTURE.md`: design.
 - `docs/EVALS.md`: measurement and all results.
 - `docs/DEPLOYMENT.md`: running it in production: settings, migrations, scheduled jobs, backups, restore drill, rollback.
+- `docs/RELEASING.md`: environments, staging and its demo data, versions, making a release, the migration rehearsal, the rollback plan.
 - `docs/RESEARCH.md`: options and sources.
 - `docs/SECURITY.md`: the code sandbox's security review (Step 47).
 - `docs/TEACHER_GUIDE.md`: a short guide for teachers (Phase I).

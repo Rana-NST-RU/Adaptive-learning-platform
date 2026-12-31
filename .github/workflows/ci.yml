@@ -1,6 +1,8 @@
 # Every push and pull request: types, unit tests, integration and browser tests
 # on a throwaway Postgres (pgvector service container), and the free eval suites
 # (simulated learners, placement, deterministic guards, retrieval). No API key needed.
+# Pushes to main also publish the tested image to GitHub's container registry
+# (ghcr.io/<owner>/<repo>/web:sha-<commit> and :main) for staging and releases.
 name: CI
 
 on:
@@ -95,6 +97,9 @@ jobs:
   # a fresh Postgres and check it migrates, refuses bad settings, and is healthy.
   image:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # publish the tested image (pushes to main only)
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -113,7 +118,10 @@ jobs:
       - name: Build the build stage and the image
         run: |
           docker build --target build -t alp-build .
-          docker build -t alp-web .
+          docker build -t alp-web \
+            --build-arg APP_VERSION="$(node -p "require('./package.json').version")" \
+            --build-arg GIT_SHA="$GITHUB_SHA" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" .
       - name: Sandbox attack tests inside the image's OS
         run: docker run --rm -w /app/apps/web alp-build npx vitest run src/server/code
       - name: Refuses to start with unsafe settings
@@ -137,6 +145,8 @@ jobs:
           done
           echo
           curl -fsS http://127.0.0.1:3000/api/health | grep -q '"ok":true'
+          curl -fsS http://127.0.0.1:3000/api/health | grep -q "\"version\":\"$(node -p "require('./package.json').version")\""
+          docker logs app 2>&1 | grep -q "\[release\] .*(${GITHUB_SHA:0:12})"
           curl -fsS -o /dev/null http://127.0.0.1:3000/login
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/cron/retention)" = 401
           test "$(docker exec app id -u)" != 0
@@ -148,3 +158,17 @@ jobs:
       - name: Container logs
         if: ${{ failure() }}
         run: docker logs app || true
+      # Releases ship exactly this image (docs/RELEASING.md): the release workflow
+      # retags sha-<commit> as the version instead of building again.
+      - name: Publish the tested image (pushes to main only)
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/web"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "sha-$GITHUB_SHA" main; do
+            docker tag alp-web "$image:$tag"
+            docker push "$image:$tag"
+          done
+          echo "Published $image:sha-$GITHUB_SHA and $image:main" >> "$GITHUB_STEP_SUMMARY"

@@ -2,6 +2,7 @@
 # platform that runs a container with a Postgres (pgvector) database.
 #
 #   docker build -t alp-web .
+#   (CI adds --build-arg APP_VERSION=<package version> --build-arg GIT_SHA=<commit>)
 #   docker run --env-file .env.production -p 3000:3000 alp-web
 #
 # Starting the container applies pending database migrations first (set
@@ -34,7 +35,16 @@ RUN DATABASE_URL=postgres://build:build@127.0.0.1:5432/build npm run build -w @a
 
 # ── Run ──────────────────────────────────────────────────────────────────────
 FROM ${NODE_IMAGE} AS runtime
-ENV NODE_ENV=production \
+# Which release this is (docs/RELEASING.md): CI passes the package version and
+# the commit; /api/health and the start-up log report them.
+ARG APP_VERSION=dev
+ARG GIT_SHA=
+LABEL org.opencontainers.image.title="alp-web" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+ENV APP_VERSION=${APP_VERSION} \
+    GIT_SHA=${GIT_SHA} \
+    NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
