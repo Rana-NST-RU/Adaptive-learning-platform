@@ -34,6 +34,8 @@ export const LIMITS = {
   buildDay: { bucket: 'build_day', max: 3, windowMs: 24 * 60 * MIN },
   /** Wrong class codes per account: codes are 40 bits, so this keeps guessing hopeless. */
   joinFail: { bucket: 'join_fail', max: 10, windowMs: 60 * MIN },
+  /** Browser error reports from one address (Phase J observability): enough to see a broken page, not enough to flood the table. */
+  clientErrors: { bucket: 'client_errors', max: 30, windowMs: 10 * MIN },
 } satisfies Record<string, Limit>;
 
 export async function attempts(limit: Limit, key: string, now = new Date()): Promise<number> {

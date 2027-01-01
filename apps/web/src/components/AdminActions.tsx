@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 
-// Admin console actions: re-queue a failed job, change a feature flag (Step 56), accept an eval's new level (Phase J).
+// Admin console actions: re-queue a failed job, change a feature flag (Step 56), accept an eval's new level, resolve an error (Phase J).
 
 function useAction() {
   const router = useRouter();
@@ -78,6 +78,18 @@ export function FlagSelect({ flag, label, value, options }: { flag: string; labe
           </option>
         ))}
       </select>
+      {note}
+    </span>
+  );
+}
+
+export function ResolveErrorButton({ fingerprint, resolved }: { fingerprint: string; resolved: boolean }) {
+  const { busy, run, note } = useAction();
+  return (
+    <span className="flex items-center gap-2">
+      <button className="btn btn-ghost text-sm" disabled={busy} onClick={() => run(`/api/admin/errors/${fingerprint}`, { resolved: !resolved }, 'PUT')}>
+        {busy ? 'Saving…' : resolved ? 'Reopen' : 'Resolve'}
+      </button>
       {note}
     </span>
   );

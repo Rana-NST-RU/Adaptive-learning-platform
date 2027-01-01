@@ -57,6 +57,7 @@ services:
           echo "5 * * * * $$call '$$auth' http://app:3000/api/cron/reminders"
           echo "20 21 * * * $$call '$$auth' http://app:3000/api/cron/retention"
           echo "40 21 * * * $$call '$$auth' http://app:3000/api/cron/upkeep"
+          echo "15 * * * * $$call '$$auth' http://app:3000/api/cron/monitor"
         } | crontab -
         exec crond -f -l 6
 

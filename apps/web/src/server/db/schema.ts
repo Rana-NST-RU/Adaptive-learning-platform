@@ -667,7 +667,7 @@ export const adminActions = pgTable(
   {
     id: id(),
     adminId: uuid('admin_id').references(() => users.id, { onDelete: 'set null' }),
-    action: text('action', { enum: ['view_trace', 'requeue_job', 'set_flag', 'accept_eval'] }).notNull(),
+    action: text('action', { enum: ['view_trace', 'requeue_job', 'set_flag', 'accept_eval', 'resolve_error'] }).notNull(),
     target: text('target').notNull(),
     detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
@@ -704,4 +704,58 @@ export const evalRuns = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('eval_runs_suite_started').on(t.suite, t.startedAt)],
+);
+
+/**
+ * Server and browser errors, one row per kind of error (Phase J observability):
+ * repeats raise `count` and `last_seen`; a resolved error that happens again is
+ * reopened. Messages and stacks are scrubbed of emails, keys and tokens before
+ * they are stored (server/obs/scrub.ts). Written by server/obs/errors.ts.
+ */
+export const appErrors = pgTable(
+  'app_errors',
+  {
+    fingerprint: text('fingerprint').primaryKey(),
+    source: text('source', { enum: ['server', 'client'] }).notNull(),
+    name: text('name').notNull(),
+    message: text('message').notNull(),
+    stack: text('stack'),
+    route: text('route'),
+    /** Next's error digest, the code the learner sees on the error page. */
+    digest: text('digest'),
+    release: text('release'),
+    count: integer('count').notNull().default(1),
+    firstSeen: timestamp('first_seen', { withTimezone: true }).notNull().defaultNow(),
+    lastSeen: timestamp('last_seen', { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+    reopenedAt: timestamp('reopened_at', { withTimezone: true }),
+  },
+  (t) => [index('app_errors_last_seen').on(t.lastSeen)],
+);
+
+/** Server time of learner steps (Phase J observability), one row per step; pruned after 30 days. */
+export const timings = pgTable(
+  'timings',
+  {
+    id: id(),
+    op: text('op').notNull(),
+    ms: integer('ms').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('timings_op_at').on(t.op, t.at)],
+);
+
+/** Alerts raised by the hourly monitor (server/obs/monitor.ts); `key` stops the same alert repeating. */
+export const alerts = pgTable(
+  'alerts',
+  {
+    id: id(),
+    key: text('key').notNull(),
+    severity: text('severity', { enum: ['warning', 'critical'] }).notNull(),
+    message: text('message').notNull(),
+    sent: boolean('sent').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('alerts_key_time').on(t.key, t.createdAt)],
 );

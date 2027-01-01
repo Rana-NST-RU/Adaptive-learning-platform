@@ -53,6 +53,7 @@ import {
   sessionSignals,
 } from './repo';
 import { activePlacement, finishPlacement, initialPlacement, placementProbe, savePlacementAnswer } from './placement';
+import { recordTiming, timed, type StepOp } from '../obs/timing';
 
 // ── View models sent to the client (never include answers) ─────────────────
 
@@ -235,7 +236,12 @@ export async function endSession(userId: string, sessionId: string) {
 
 // ── Next step ──────────────────────────────────────────────────────────────
 
-export async function nextStep(userId: string, sessionId: string): Promise<StepView> {
+/** Choose the next question (or placement probe, or break), timed for the admin console (Phase J observability). */
+export function nextStep(userId: string, sessionId: string): Promise<StepView> {
+  return timed(() => chooseNext(userId, sessionId), () => 'next');
+}
+
+async function chooseNext(userId: string, sessionId: string): Promise<StepView> {
   const session = await getSession(userId, sessionId);
   if (session.endedAt) throw new HttpError(409, 'Session has ended');
 
@@ -504,10 +510,22 @@ async function submitProbeAnswer(
   };
 }
 
-export async function submitAnswer(
+type AnswerInput = { itemId: string; response: string; confidence: number | null; latencyMs: number };
+
+/** Grade an answer and update the learner model, timed by how it was graded (Phase J observability). */
+export async function submitAnswer(userId: string, sessionId: string, input: AnswerInput): Promise<FeedbackView> {
+  const started = performance.now();
+  let op: StepOp = 'answer:rule';
+  const view = await takeAnswer(userId, sessionId, input, (by) => (op = `answer:${by}`));
+  recordTiming(op, performance.now() - started);
+  return view;
+}
+
+async function takeAnswer(
   userId: string,
   sessionId: string,
-  input: { itemId: string; response: string; confidence: number | null; latencyMs: number },
+  input: AnswerInput,
+  graded: (by: 'rule' | 'agent' | 'run') => void,
 ): Promise<FeedbackView> {
   const session = await getSession(userId, sessionId);
   if (session.endedAt) throw new HttpError(409, 'Session has ended');
@@ -520,6 +538,7 @@ export async function submitAnswer(
 
   const { nodes, byId } = await loadGraph(session.courseId);
   const { correct, chosen, misconceptionId, gradedBy, agentFeedback, code } = await gradeResponse(userId, item, input.response);
+  graded(gradedBy);
   if (session.currentProbe) return submitProbeAnswer(userId, session, item, input, { correct, misconceptionId, gradedBy }, nodes, byId);
 
   const states = await loadStates(userId, nodes.map((n) => n.id));

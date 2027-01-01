@@ -88,7 +88,7 @@ export async function runLog(filter: { agent?: string; status?: string; before?:
   return rows.map((r) => ({ ...r, usd: estimateUsd(r.model, r.inputTokens, r.outputTokens) }));
 }
 
-/** Runs, failures and skips per agent over the last `hours`. */
+/** Runs, failures and skips per agent over the last `hours`, with median and 95th-percentile times. */
 export async function runHealth(hours = 24, now = new Date()) {
   return db
     .select({
@@ -97,6 +97,7 @@ export async function runHealth(hours = 24, now = new Date()) {
       failed: sql<number>`(count(*) filter (where ${schema.agentRuns.status} = 'failed'))::int`,
       skipped: sql<number>`(count(*) filter (where ${schema.agentRuns.status} = 'skipped'))::int`,
       p50Ms: sql<number | null>`(percentile_cont(0.5) within group (order by ${schema.agentRuns.latencyMs}))::int`,
+      p95Ms: sql<number | null>`(percentile_cont(0.95) within group (order by ${schema.agentRuns.latencyMs}))::int`,
     })
     .from(schema.agentRuns)
     .where(gte(schema.agentRuns.createdAt, new Date(now.getTime() - hours * 3_600_000)))

@@ -6,7 +6,7 @@
 
 import { BACKUP_RETENTION_DAYS, CHAT_RETENTION_DAYS, CONSENT_AGE, PENDING_ACCOUNT_DAYS, SCHOOL_ONLY_AGE } from './age';
 
-export const NOTICE_VERSION = '2026-12-28';
+export const NOTICE_VERSION = '2027-01-01';
 
 export interface NoticeSection {
   title: string;
@@ -23,6 +23,7 @@ export const NOTICE: NoticeSection[] = [
       'Anything you upload to build a course.',
       'We study everyone’s answers together to find faulty questions and to tune how the app adapts. That looks at answers, never at names or emails.',
       'Which browsers you’re signed in on and when each was last used (so you can sign them out), and whether you confirmed your email address.',
+      'When something in the app breaks, a record of the error: what failed and on which page, with no name or email, so we can fix it.',
     ],
   },
   {
@@ -39,6 +40,7 @@ export const NOTICE: NoticeSection[] = [
     points: [
       `Tutor chats, and the records of what the AI assistants were sent and replied, are deleted after ${CHAT_RETENTION_DAYS} days.`,
       `An account for someone under ${CONSENT_AGE} that nobody approves is deleted after ${PENDING_ACCOUNT_DAYS} days.`,
+      'Error records are deleted 90 days after the problem is fixed, and timings of how fast the app answered after 30 days.',
       'Everything else is kept until you delete your account.',
       `We keep backup copies of the database for ${BACKUP_RETENTION_DAYS} days to recover from failures, so something deleted is gone from the backups ${BACKUP_RETENTION_DAYS} days later.`,
     ],

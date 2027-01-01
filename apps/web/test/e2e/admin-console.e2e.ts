@@ -1,6 +1,7 @@
 // The admin console in a real browser (Step 56): the run log and an audited
 // trace, re-queueing a failed job, switching a flag (and back), usage,
-// courses, and an eval's history: its drift alert, chart and acceptance.
+// courses, an eval's history (its drift alert, chart and acceptance), and a
+// browser error reaching Monitoring, where it is resolved (Phase J observability).
 import { expect, test } from '@playwright/test';
 import postgres from 'postgres';
 
@@ -62,6 +63,20 @@ test('an admin opens a run, re-queues a failed job and switches a flag', async (
 
     await page.goto('/admin/usage');
     await expect(page.getByTestId('usage-agents')).toContainText(agent);
+    await page.evaluate(() => {
+      setTimeout(() => {
+        throw new Error('e2e browser boom');
+      });
+    });
+    await expect.poll(async () => (await sql`select count(*)::int as n from app_errors where message = 'e2e browser boom'`)[0]!.n).toBe(1);
+    await page.getByRole('navigation', { name: 'Admin console' }).getByRole('link', { name: 'Monitoring' }).click();
+    await expect(page.getByTestId('spend')).toContainText('This month (UTC)');
+    const boom = page.getByTestId('errors').getByRole('listitem').filter({ hasText: 'e2e browser boom' });
+    await expect(boom).toContainText('Browser · /admin/usage · 1×');
+    await boom.getByRole('button', { name: 'Resolve' }).click();
+    await expect(page.getByRole('main').getByText('e2e browser boom')).toHaveCount(0); // the dev overlay lists it too
+    await page.getByRole('link', { name: 'Resolved' }).click();
+    await expect(page.getByTestId('errors')).toContainText('e2e browser boom');
     await page.goto('/admin/courses');
     await expect(page.getByTestId('admin-courses')).toContainText('Probability Foundations');
     await page.goto('/admin/evals');
@@ -82,6 +97,7 @@ test('an admin opens a run, re-queues a failed job and switches a flag', async (
     await sql`delete from feature_flags`;
     await sql`delete from jobs where kind = 'e2e_job'`;
     await sql`delete from eval_runs where suite = ${suite}`;
+    await sql`delete from app_errors where message = 'e2e browser boom'`;
     await sql`delete from agent_runs where agent = ${agent}`; // the runner fails on runs that used tokens
     await sql.end();
   }

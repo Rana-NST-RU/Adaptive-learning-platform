@@ -11,6 +11,7 @@ const good = {
   MAIL_FROM: 'Learn <learn@example.org>',
   GROQ_API_KEY: 'gsk_test',
   ALP_GLOBAL_DAILY_TOKEN_BUDGET: '2000000',
+  ALP_ALERT_WEBHOOK: 'https://hooks.example.org/alerts/abc',
 };
 const check = (env: Record<string, string | undefined>, pythonReady = true) => checkEnv(env, { pythonReady });
 
@@ -41,14 +42,21 @@ describe('checkEnv', () => {
 
   it('warns about what still works without', () => {
     const { RESEND_API_KEY: _r, GROQ_API_KEY: _g, ...rest } = good;
+    const { ALP_ALERT_WEBHOOK: _w, ...bare } = rest;
     expect(check(rest, false).warnings.map((w) => w.split(' ')[0])).toEqual(['No', 'No', 'The']);
+    expect(check(bare, false).warnings.map((w) => w.split(' ')[0])).toEqual(['No', 'No', 'ALP_ALERT_WEBHOOK', 'The']);
     expect(check({ ...good, ALP_GLOBAL_DAILY_TOKEN_BUDGET: '' }).warnings).toEqual([
       'ALP_GLOBAL_DAILY_TOKEN_BUDGET is not set: nothing caps the whole server’s daily model spend.',
     ]);
   });
 
+  it('needs an https alert webhook (Phase J observability)', () => {
+    expect(check({ ...good, ALP_ALERT_WEBHOOK: 'http://hooks.example.org/x' }).errors).toEqual(['ALP_ALERT_WEBHOOK must be an https:// URL.']);
+    expect(check({ ...good, ALP_ALERT_WEBHOOK: 'not a url' }).errors).toEqual(['ALP_ALERT_WEBHOOK must be an https:// URL.']);
+  });
+
   it('never repeats a value in what it reports', () => {
     const r = check({ ...good, AUTH_SECRET: 'secret-value-123', CRON_SECRET: 'cron-value' });
-    expect(JSON.stringify(r)).not.toMatch(/secret-value-123|cron-value|gsk_test|re_test/);
+    expect(JSON.stringify(r)).not.toMatch(/secret-value-123|cron-value|gsk_test|re_test|hooks\.example/);
   });
 });

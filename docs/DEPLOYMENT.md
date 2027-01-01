@@ -28,7 +28,8 @@ A production server checks its settings when it starts (`src/instrumentation.ts`
 - no email provider;
 - no model key;
 - no `ALP_GLOBAL_DAILY_TOKEN_BUDGET` cap on daily model spend while a key is set;
-- a missing Python runtime.
+- a missing Python runtime;
+- no `ALP_ALERT_WEBHOOK` (it refuses one that isn't `https://`).
 
 Changing `AUTH_SECRET` signs everyone out. Rotating `CRON_SECRET` means updating the scheduler at the same time.
 
@@ -53,8 +54,21 @@ One-off maintenance commands also run from a checkout against the production `DA
 | Route | When | What |
 |---|---|---|
 | `/api/cron/reminders` | every hour | Review reminder emails. Each learner's own time zone decides whether one is due. |
-| `/api/cron/retention` | daily, 02:50 IST (21:20 UTC) | Deletes tutor chats over 180 days, unapproved under-16 accounts and old rate-limit rows. **Required before real users.** |
+| `/api/cron/retention` | daily, 02:50 IST (21:20 UTC) | Deletes tutor chats over 180 days, unapproved under-16 accounts, old rate-limit rows and old monitoring data. **Required before real users.** |
 | `/api/cron/upkeep` | daily, 03:10 IST (21:40 UTC) | Withdraws faulty questions and asks the Author for replacements. |
+| `/api/cron/monitor` | every hour | Checks for new errors, failing agents, slow learner steps, budgets and stuck jobs, and sends alerts (Monitoring, below). |
+
+### Monitoring
+
+Everything is kept in the app's own database and shown under **Monitoring** in the admin console, so it works on any host and sends nothing to a third party (ARCHITECTURE §4.27).
+
+- **Errors:** unexpected server errors (API routes and pages) and browser errors are grouped by kind, with emails, keys and tokens removed. Resolve one when it's fixed; if it happens again it reopens.
+- **Learner steps:** the server time to choose a question and to take an answer, with the median and the 95th percentile. Agent times and failures are under **Agent runs**, and tokens and cost under **Usage**.
+- **Alerts:** the hourly monitor raises new or returning errors, an agent failing 25% or more of its runs in an hour, learner steps slower than 1.5 s at the 95th percentile, 80% and 100% of the daily token budget and of `ALP_MONTHLY_USD_BUDGET`, and stuck jobs. The same alert is not repeated within 12 hours.
+  - To get them as messages, set `ALP_ALERT_WEBHOOK` to an incoming-webhook URL (Slack, Discord, Mattermost or Google Chat).
+  - Thresholds: `ALP_ALERT_AGENT_FAILURE` and `ALP_ALERT_STEP_P95_MS`.
+- **Kept:** step times for 30 days; alerts, and errors resolved over 90 days ago, are then deleted by the retention job.
+- **The host's own logs** still get every error in full (`console.error`). Errors show the learner a code (Next's digest), which matches the error's entry in Monitoring.
 
 ### Eval history
 

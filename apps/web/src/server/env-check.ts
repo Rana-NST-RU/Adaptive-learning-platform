@@ -44,6 +44,13 @@ export function checkEnv(env: Record<string, string | undefined>, o: { pythonRea
   if (!has('GROQ_API_KEY') && !has('ANTHROPIC_API_KEY') && !has('ANTHROPIC_AUTH_TOKEN'))
     warnings.push('No model key (GROQ_API_KEY or ANTHROPIC_API_KEY): the AI assistants are off; practice works from the seed question banks.');
   else if (!has('ALP_GLOBAL_DAILY_TOKEN_BUDGET')) warnings.push('ALP_GLOBAL_DAILY_TOKEN_BUDGET is not set: nothing caps the whole server’s daily model spend.');
+  if (has('ALP_ALERT_WEBHOOK')) {
+    let hook: URL | null = null;
+    try {
+      hook = new URL(env.ALP_ALERT_WEBHOOK!);
+    } catch {}
+    if (!hook || hook.protocol !== 'https:') errors.push('ALP_ALERT_WEBHOOK must be an https:// URL.');
+  } else warnings.push('ALP_ALERT_WEBHOOK is not set: alerts (new errors, failing agents, slow steps, budgets) only show in the admin console.');
   if (!o.pythonReady) warnings.push('The Python runtime is missing (PYTHON_WASI_DIR): coding exercises are not served.');
   return { errors, warnings };
 }

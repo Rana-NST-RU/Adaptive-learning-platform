@@ -33,6 +33,7 @@ export default async function AdminRunsPage({ searchParams }: { searchParams: Pr
                 <th>Failed</th>
                 <th>Skipped (budget or switched off)</th>
                 <th>Median time</th>
+                <th>95% within</th>
               </tr>
             </thead>
             <tbody>
@@ -43,6 +44,7 @@ export default async function AdminRunsPage({ searchParams }: { searchParams: Pr
                   <td style={{ color: h.failed ? 'var(--bad)' : undefined }}>{h.failed}</td>
                   <td>{h.skipped}</td>
                   <td>{h.p50Ms === null ? '—' : `${(h.p50Ms / 1000).toFixed(1)} s`}</td>
+                  <td>{h.p95Ms === null ? '—' : `${(h.p95Ms / 1000).toFixed(1)} s`}</td>
                 </tr>
               ))}
             </tbody>

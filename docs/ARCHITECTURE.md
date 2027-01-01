@@ -649,6 +649,24 @@ Host-neutral; the guide is `docs/RELEASING.md`. Images move between environments
 - **Rehearsal:** `ops/restore-drill.sh`, run from the release's checkout against last night's production backup. It reports the pending migrations and how long they took, and fails if any table has fewer rows after migrating.
 - **Rollback:** migrations stay additive, so the previous image runs on the newer schema. `server/db/migration-safety.ts` flags dropping, renaming, changing a type, `SET NOT NULL`, a NOT NULL column without a default, `TRUNCATE` and `DELETE FROM`. It also checks that the journal and the files agree, with increasing `when`: drizzle skips a migration older than the newest one applied. A unit test runs it over `drizzle/`. A breaking change takes two releases, and the second migration needs a `-- breaking: <why>` line. When the database is ahead of the release, `migrate.mjs` says it is up to date and calls it a rollback, and an integration test starts the previous release's migration step and health check on the newer database.
 
+### 4.27 Observability (Phase J)
+
+Everything is stored in Postgres and shown in the admin console (`/admin/monitoring`), so it is host-neutral and sends nothing to a third party; the host's logs still get every error in full. Operating notes: `docs/DEPLOYMENT.md` (Monitoring).
+
+- **Error tracking** (`server/obs/errors.ts`, table `app_errors`). Three sources: `server/http.ts` records every unexpected API error (not `HttpError` or validation errors), `instrumentation.ts` `onRequestError` records page errors with Next's digest (the code `app/error.tsx` shows the learner), and `components/ErrorReporter.tsx` sends uncaught browser errors and rejections to `POST /api/errors`. That route needs no sign-in, because the sign-in page can break too. It is same-site only, size-capped, and limited to 30 reports per address per 10 minutes. Before storing, `server/obs/scrub.ts` removes emails, keys, bearer tokens, link tokens, passwords, database URLs and long tokens, and turns ids in the route into `:id`. No user id is kept. One row per kind of error: the fingerprint covers the source, the name, the message with ids, numbers and quoted values removed, and the top app frame without line numbers or build hashes, so a repeat raises `count` even across builds. An admin resolves a group (audited as `resolve_error`), and a resolved error that happens again reopens. Recording never throws.
+- **Learner-step latency** (`server/obs/timing.ts`, table `timings`). `nextStep` and `submitAnswer` record their server time, engine and database included, as `next` and `answer:rule|agent|run`, so agent grading and code runs don't hide a slow engine. Writes are fire-and-forget, and a refused step records nothing. The page shows the median, 95th percentile and slowest for the last 24 hours, and the 95th percentile by day.
+- **Agents:** `agent_runs` already traced every call (§7, Step 56). The run health table adds the 95th-percentile time next to the median and failures.
+- **Cost:** today's tokens against `ALP_GLOBAL_DAILY_TOKEN_BUDGET`, and the month's estimated dollars (`agents/prices.ts`), projected to month end, against `ALP_MONTHLY_USD_BUDGET`. The dollar limit is an alert, not a cap; the token budgets remain the caps (§4.20).
+- **Alerts** (`server/obs/monitor.ts`, with the pure rules in `server/obs/rules.ts`). `/api/cron/monitor` runs hourly (Bearer `CRON_SECRET`) and gathers a snapshot:
+  - errors new or reopened in the last 24 hours;
+  - agents failing at least 25% of at least 4 finished runs in the hour;
+  - a step kind with at least 20 steps whose 95th percentile is over 1.5 s (critical over twice that);
+  - 80% or 100% of the daily token budget or the monthly dollar limit;
+  - jobs running past their lease.
+
+  The same key isn't raised again within 12 hours; keys carry the day or month for budgets and the occurrence time for errors. Alerts are stored in `alerts` and sent as one message to `ALP_ALERT_WEBHOOK`, which must be https, and the body works for Slack, Discord, Mattermost and Google Chat. Without a webhook they show only in the console and the log. The thresholds come from `ALP_ALERT_AGENT_FAILURE` and `ALP_ALERT_STEP_P95_MS`.
+- **Retention:** the daily job deletes step times after 30 days, and alerts and resolved errors 90 days after their last occurrence. The privacy notice (version 2027-01-01) mentions error records and timings.
+
 ## 5. RAG design
 
 ### 5.1 Sources

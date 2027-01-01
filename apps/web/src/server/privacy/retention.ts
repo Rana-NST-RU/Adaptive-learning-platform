@@ -58,6 +58,14 @@ export async function runRetention(now = new Date()) {
   const weekAgo = new Date(now.getTime() - 7 * DAY);
   const monthAgo = new Date(now.getTime() - 30 * DAY);
   const rate = await db.delete(schema.rateEvents).where(lt(schema.rateEvents.at, dayAgo)).returning({ id: schema.rateEvents.id });
+  // Monitoring data (Phase J observability): step times for 30 days, alerts and resolved errors for 90.
+  const quarterAgo = new Date(now.getTime() - 90 * DAY);
+  const timings = await db.delete(schema.timings).where(lt(schema.timings.at, monthAgo)).returning({ id: schema.timings.id });
+  const oldAlerts = await db.delete(schema.alerts).where(lt(schema.alerts.createdAt, quarterAgo)).returning({ id: schema.alerts.id });
+  const oldErrors = await db
+    .delete(schema.appErrors)
+    .where(and(isNotNull(schema.appErrors.resolvedAt), lt(schema.appErrors.lastSeen, quarterAgo)))
+    .returning({ fingerprint: schema.appErrors.fingerprint });
   const links = await db
     .delete(schema.emailTokens)
     .where(or(lt(schema.emailTokens.expiresAt, weekAgo), lt(schema.emailTokens.usedAt, weekAgo)))
@@ -72,6 +80,9 @@ export async function runRetention(now = new Date()) {
     agentRunsStripped: runs.length,
     unapprovedAccountsDeleted: unapproved.length,
     rateEventsDeleted: rate.length,
+    timingsDeleted: timings.length,
+    alertsDeleted: oldAlerts.length,
+    errorsDeleted: oldErrors.length,
     emailLinksDeleted: links.length,
     sessionsDeleted: ended.length,
   };

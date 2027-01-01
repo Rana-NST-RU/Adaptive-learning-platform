@@ -3,8 +3,9 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { HttpError } from './auth';
 import { crossSiteRefusal } from './csrf';
+import { captureError } from './obs/errors';
 
-/** Wrap a route handler: cross-site refusal, JSON errors, Zod validation messages, no stack leaks. */
+/** Wrap a route handler: cross-site refusal, JSON errors, Zod validation messages, no stack leaks; unexpected errors are recorded (Phase J observability). */
 export function handler<A extends unknown[]>(fn: (...args: A) => Promise<unknown>) {
   return async (...args: A) => {
     try {
@@ -20,6 +21,7 @@ export function handler<A extends unknown[]>(fn: (...args: A) => Promise<unknown
         return NextResponse.json({ error: 'Invalid request', issues: e.issues }, { status: 400 });
       }
       console.error(e);
+      await captureError(e, args[0] instanceof Request ? new URL(args[0].url).pathname : null);
       return NextResponse.json({ error: 'Something went wrong' }, { status: 500 });
     }
   };

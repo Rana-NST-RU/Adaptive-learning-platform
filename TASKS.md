@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, observability** (error tracking, agent-run trace dashboard, latency of the engine step and of agent calls, cost and budget monitoring; the host is still to be chosen; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, privacy (all users)** (data export and account deletion exist since Step 50: check what's left of retention for tutor chats and memory notes, and the privacy policy and terms of service; the host is still to be chosen; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -489,10 +489,22 @@ Groundwork that already exists:
     - rollback: `server/db/migration-safety.ts` keeps migrations additive and the journal in order; `migrate.mjs` recognises a rollback; `docs/RELEASING.md` (environments, release steps, rehearsal, rollback table, two-release breaking changes).
   - *Tests:* unit `release.test.ts` (7), `migration-safety.test.ts` (15, including all 19 real migrations); integration `staging.test.ts` (2), `deployment.test.ts` +1 (the previous release on a newer schema). 11 deliberate breakages, all caught (one after a case was added). The seed was run on a fresh database (48 and 32 answers at 79% and 41%, 1 s) and refused the dev database; the rehearsal was run on a dev backup with a planted row-deleting migration: FAIL as it should.
   - *Open:*
-    - the GHCR publish and release workflow run for the first time on the next push and the first tag (watch the first run; the package starts private);
+    - ~~the GHCR publish runs for the first time on the next push~~ (it passed on ec9f78f); the release workflow first runs on the first tag;
     - staging needs a host (decided with production);
     - the first release (2.0.0) is your call: `npm run release -- prepare 2.0.0` when ready.
-- [ ] **Observability:** error tracking, agent-run trace dashboard, latency of the engine step and of agent calls, cost and budget monitoring.
+- [x] **Observability:** error tracking, agent-run trace dashboard, latency of the engine step and of agent calls, cost and budget monitoring.
+  - *Done:* all in the app's own database and a new admin page, `/admin/monitoring` (host-neutral, no third-party service; ARCHITECTURE §4.27, DEPLOYMENT "Monitoring"):
+    - errors from API routes (`server/http.ts`), pages (`instrumentation.ts` `onRequestError`, with the digest `app/error.tsx` shows) and the browser (`components/ErrorReporter.tsx` → `POST /api/errors`, limited per address), scrubbed of emails, keys and tokens, grouped by fingerprint, resolved by an admin (audited) and reopened when they come back (`server/obs/errors.ts`, `scrub.ts`; table `app_errors`);
+    - learner-step times: `nextStep` and `submitAnswer` record their server time by kind (`next`, `answer:rule|agent|run`; table `timings`), with median, 95th percentile and slowest;
+    - agent runs: the run health table gains the 95th-percentile time (the trace log and audited traces were already there, Step 56);
+    - cost: today's tokens against the daily budget, and the month's estimated dollars, projected, against `ALP_MONTHLY_USD_BUDGET`;
+    - alerts: hourly `/api/cron/monitor` (`server/obs/monitor.ts`, pure rules in `rules.ts`). It raises new or returning errors, failing agents, slow steps, 80% and 100% of the budgets, and stuck jobs. The same alert is not repeated within 12 hours. Alerts are stored in `alerts` and sent to `ALP_ALERT_WEBHOOK` (https; Slack, Discord, Mattermost, Google Chat), which the settings check warns about when unset;
+    - retention deletes step times after 30 days, and alerts and resolved errors after 90; the privacy notice mentions error records (version 2027-01-01); migration 0019 (additive).
+  - *Tests:* unit `scrub.test.ts` (5), `rules.test.ts` (9), `notify.test.ts` (3), `env-check.test.ts` +1 (the webhook must be https); integration `observability.test.ts` (13); browser: `admin-console.e2e.ts` now throws a real browser error and resolves it on Monitoring. 16 deliberate breakages, all caught.
+  - *Open:*
+    - set `ALP_ALERT_WEBHOOK` and `ALP_MONTHLY_USD_BUDGET` on the host, and schedule `/api/cron/monitor` hourly (`docker-compose.yml` does);
+    - the thresholds (1.5 s, 25%) are first guesses: revisit them after the pilot's first weeks and the load check;
+    - no tracing inside a request (spans); add OpenTelemetry if a host with a collector is chosen.
 - [ ] **Privacy (all users):** data export and account deletion; retention for tutor chats and learner memory notes; privacy policy and terms of service.
 - [ ] **Product analytics:** privacy-respecting event logging (sign-up → onboarding → first session → return on day 1, 7 and 30; drop-off points; reminder effect), to measure the pilot beyond the evals.
 - [ ] **Design and UX pass:** branding, landing page, dark mode, empty states, loading and error states, consistent components.
