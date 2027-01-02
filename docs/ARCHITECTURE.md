@@ -679,6 +679,23 @@ Step 50 built consent, the export, deletion and retention; this pass closes the 
 - **Operator and contact** (`privacy/operator.ts`, `components/PolicyContact.tsx`): `/privacy` and `/terms` show who runs the app (`ALP_OPERATOR_NAME`), a contact for requests and complaints (`ALP_PRIVACY_CONTACT`, an email address or an https page; anything else is hidden), a 30-day response promise and the right to complain to a data protection authority. Both pages render per request, so one image serves any operator. The settings check warns when either is unset and refuses a bad contact.
 - The privacy notice is version 2027-01-02: it adds the memory-note rule, the terms version and name correction. Both texts still need a legal review before real users (the DPDP under-18 question stays open).
 
+### 4.29 Product analytics (Phase J)
+
+The pilot's numbers beyond the evals, on `/admin/analytics`. The most privacy-respecting logging is none: every step is already recorded, so nothing new is stored, no event table, no client tracking, nothing sent outside. `server/admin/analytics.ts` gathers one row of facts per learner in SQL, and the pure `server/analytics/funnel.ts` turns them into totals. Only totals leave the module.
+
+- **Who:** learners (not staff) who signed up in the last 30, 90 or 365 days. Days are local, in the learner's profile time zone; one Postgres doesn't know falls back to UTC, so a bad value can't break the page.
+- **Funnel, each step a share of the one before:**
+  1. signed up;
+  2. allowed to practise (no consent needed, or a granted consent that covers them, using the same rule as `consentState`);
+  3. chose a course (enrolment: finished onboarding);
+  4. answered a first question (placement included);
+  5. answered 5 or more in their first session.
+- **Returns,** as a share of learners who answered: active on day 1, in days 7–13, and in days 30–36 after the first answer's day. A learner counts only once the window has fully passed, so recent sign-ups don't drag the rates down. Fixed one-day and one-week windows keep small pilot numbers readable. The same rates are shown by sign-up week (ISO weeks).
+- **Drop-offs:** sessions opened over an hour ago with no answer, and placements started over a day ago that are still active. The funnel shows the rest.
+- **Reminders:** the share of sent reminders followed by an answer within 24 hours, and the return rates of learners with reminders on against off. The page says the groups are self-chosen. Comparing days with and without a reminder was rejected, because reminders go only on days the learner hasn't practised, which biases the comparison against them. A fair test is Phase K's A/B split.
+- **Small numbers:** a share of fewer than 5 learners (`MIN_GROUP`) shows as "too few"; counts are still shown.
+- The privacy notice (version 2027-01-02.2) says these totals are counted from the same records.
+
 ## 5. RAG design
 
 ### 5.1 Sources

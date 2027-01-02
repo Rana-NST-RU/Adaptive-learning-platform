@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, product analytics** (privacy-respecting event logging for the pilot: sign-up → onboarding → first session → return on day 1, 7 and 30; the host is still to be chosen; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, design and UX pass** (branding, landing page, dark mode, empty, loading and error states, consistent components; the host is still to be chosen; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -520,7 +520,18 @@ Groundwork that already exists:
     - asking existing accounts to agree again when the terms change (not built);
     - changing the email address needs re-verification: through the privacy contact for now;
     - no deletion of long-inactive accounts: everything is kept until the account is deleted, as the notice says. Decide on an inactivity limit before launch.
-- [ ] **Product analytics:** privacy-respecting event logging (sign-up → onboarding → first session → return on day 1, 7 and 30; drop-off points; reminder effect), to measure the pilot beyond the evals.
+- [x] **Product analytics:** privacy-respecting event logging (sign-up → onboarding → first session → return on day 1, 7 and 30; drop-off points; reminder effect), to measure the pilot beyond the evals.
+  - *Done:* an admin **Analytics** page (`/admin/analytics`, ARCHITECTURE §4.29), worked out from records the app already keeps. No new table or tracking, no migration, and totals only:
+    - the funnel: signed up → allowed to practise → chose a course → first answer → 5+ answers in the first session → back on day 1, in days 7–13, in days 30–36. Days are local to each learner, and a window counts only once it has passed;
+    - return rates by sign-up week;
+    - drop-offs: sessions opened without an answer, placements left unfinished;
+    - reminders: answers within 24 hours of a reminder, and returns with reminders on against off (labelled as self-chosen groups);
+    - shares of fewer than 5 learners show as "too few". The privacy notice (2027-01-02.2) says these totals are counted.
+  - *Tests:* unit `funnel.test.ts` (6); integration `analytics.test.ts` (time-zone days, consent, placements, reminders, all dated 2098); browser: `admin-console.e2e.ts` opens Analytics and switches the range. 14 deliberate breakages, all caught (3 after adding cases).
+  - *Open:*
+    - reminder effect needs an A/B split to be causal (Phase K);
+    - nothing before sign-up is measured (landing-page visits), by design: that would need tracking people without an account;
+    - the page hasn't been seen with real pilot numbers yet; review the windows and the 5-answer mark once it has.
 - [ ] **Design and UX pass:** branding, landing page, dark mode, empty states, loading and error states, consistent components.
 - [ ] **Accessibility audit** (keyboard, contrast, screen readers) and mobile polish across all pages.
 - [ ] **Load and performance check:** engine latency per step, database indexes, tutor streaming under concurrency.

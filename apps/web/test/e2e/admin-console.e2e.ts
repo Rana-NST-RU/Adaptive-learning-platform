@@ -1,7 +1,8 @@
 // The admin console in a real browser (Step 56): the run log and an audited
 // trace, re-queueing a failed job, switching a flag (and back), usage,
 // courses, an eval's history (its drift alert, chart and acceptance), and a
-// browser error reaching Monitoring, where it is resolved (Phase J observability).
+// browser error reaching Monitoring, where it is resolved (Phase J observability),
+// and the Analytics page (Phase J product analytics).
 import { expect, test } from '@playwright/test';
 import postgres from 'postgres';
 
@@ -77,6 +78,12 @@ test('an admin opens a run, re-queues a failed job and switches a flag', async (
     await expect(page.getByRole('main').getByText('e2e browser boom')).toHaveCount(0); // the dev overlay lists it too
     await page.getByRole('link', { name: 'Resolved' }).click();
     await expect(page.getByTestId('errors')).toContainText('e2e browser boom');
+    // Analytics (Phase J): the funnel from stored records; this run's sign-ups are in it.
+    await page.getByRole('navigation', { name: 'Admin console' }).getByRole('link', { name: 'Analytics' }).click();
+    await expect(page.getByTestId('funnel')).toContainText('Answered a first question');
+    await page.getByRole('link', { name: 'Last 365 days' }).click();
+    await expect(page).toHaveURL(/days=365/);
+    await expect(page.getByTestId('weeks')).toBeVisible();
     await page.goto('/admin/courses');
     await expect(page.getByTestId('admin-courses')).toContainText('Probability Foundations');
     await page.goto('/admin/evals');
