@@ -18,15 +18,16 @@ The v2 rebuild: the first release meant for real learners. The engine and every 
 - **Agents:** course building from a goal and uploaded material (Curriculum Architect, Librarian), questions and lessons (Author, Verifier, lesson review), a streaming Tutor with an answer-leak guard, the Diagnostician, Director and Coach. Groq `gpt-oss-120b` is preferred, Claude is the fallback, with per-user and global daily budgets.
 - **Practice:** multiple choice, true/false, short answers, code output and Python coding exercises run in a WebAssembly sandbox; hints, review reminders by email, and a weekly plan.
 - **Teachers and admins:** classes and goals, teacher-made courses (draft until published), class progress, roles, audit logs and the eval pages.
-- **Accounts and privacy:** email verification, password reset, session expiry and revocation, rate limits; parent consent for under-16s, data export, account deletion and retention rules; the privacy notice.
+- **Accounts and privacy:** email verification, password reset, session expiry and revocation, rate limits; parent consent for under-16s, data export, account deletion and retention rules; the privacy notice and the terms of service, with the operator's contact; learners can correct their name.
 - **Deployment:** a production image that migrates the database on start and refuses unsafe settings, `/api/health`, backups with a restore drill, the deployment guide (`docs/DEPLOYMENT.md`), and versioned releases (`docs/RELEASING.md`).
 - **Monitoring:** error tracking for the server and the browser, with repeats grouped and personal details removed; the server time of each learner step; agent times and failure rates; month-to-date spend against a limit; an hourly monitor that sends alerts to a webhook. It all lives in the app's own database and the admin console's Monitoring page.
 - **Quality:** unit, integration and browser tests; simulated-learner, placement, guard and retrieval evals on every push; LLM evals nightly, with a history and drift alerts.
 
 ### Security
 
+- A course whose owner deleted their account no longer becomes visible to every learner: it stays only for people already enrolled in it.
 - A security review of every route (authorisation on each resource id, input checks, CSRF, uploads, outbound requests); findings and fixes are in `docs/SECURITY.md`.
 
 ### Migrations
 
-- 20 migrations, all additive (0000–0019; 0019 adds the monitoring tables). A new database gets them all on first start.
+- 21 migrations, all additive (0000–0020; 0019 adds the monitoring tables, 0020 the terms version on accounts). A new database gets them all on first start.

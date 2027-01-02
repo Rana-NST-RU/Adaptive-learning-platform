@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { currentSessionId, getUser } from '@/server/auth';
 import { liveSessions } from '@/server/accounts';
-import { ChangePasswordForm, ResendVerification, SignOutOthersButton } from '@/components/AccountForms';
+import { ChangeNameForm, ChangePasswordForm, ResendVerification, SignOutOthersButton } from '@/components/AccountForms';
 import { db, schema } from '@/server/db';
 import { DeleteAccountForm, DeleteNoteButton } from '@/components/PrivacyActions';
 
@@ -27,6 +27,7 @@ export default async function AccountPage() {
 
       <section className="card space-y-3 p-5" data-testid="security">
         <h2 className="text-lg font-semibold">Signing in</h2>
+        <ChangeNameForm name={user.name} />
         <p className="text-sm">
           {user.email} ·{' '}
           {user.emailVerified ? (
@@ -85,7 +86,7 @@ export default async function AccountPage() {
       <section className="card space-y-3 p-5">
         <h2 className="text-lg font-semibold">Delete your account</h2>
         <p className="muted text-sm">
-          Deletes your account, answers, progress, chats and notes for good. Courses you built stay for anyone else learning them, without your name.
+          Deletes your account, answers, progress, chats and notes for good. A course you built stays only for people already learning it, without your name.
         </p>
         <DeleteAccountForm />
       </section>
@@ -93,6 +94,10 @@ export default async function AccountPage() {
       <p className="text-sm">
         <Link href="/privacy" className="underline">
           How we use your data
+        </Link>
+        {' · '}
+        <Link href="/terms" className="underline">
+          Terms of service
         </Link>
       </p>
     </main>

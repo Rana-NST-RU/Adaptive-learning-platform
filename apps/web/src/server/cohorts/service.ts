@@ -30,7 +30,7 @@ export async function cohortCourseChoices(user: CurrentUser) {
     .where(
       and(
         eq(schema.courses.status, 'ready'),
-        user.role === 'admin' ? undefined : sql`(${schema.courses.ownerId} is null or (${schema.courses.ownerId} = ${user.id} and ${schema.courses.publishedAt} is not null))`,
+        user.role === 'admin' ? undefined : sql`((${schema.courses.ownerId} is null and ${schema.courses.source} = 'seed') or (${schema.courses.ownerId} = ${user.id} and ${schema.courses.publishedAt} is not null))`,
       ),
     )
     .orderBy(asc(schema.courses.title));

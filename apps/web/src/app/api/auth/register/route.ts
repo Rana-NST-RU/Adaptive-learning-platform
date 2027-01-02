@@ -4,6 +4,7 @@ import { db, schema } from '@/server/db';
 import { hashPassword, startUserSession, HttpError } from '@/server/auth';
 import { handler, body } from '@/server/http';
 import { consentState } from '@/server/privacy/state';
+import { TERMS_VERSION } from '@/server/privacy/terms';
 import { sendVerification } from '@/server/accounts';
 import { clientIp, LIMITS, take } from '@/server/ratelimit';
 
@@ -23,7 +24,11 @@ export const POST = handler(async (req: Request) => {
   if (birthYear * 12 + birthMonth > now.getUTCFullYear() * 12 + now.getUTCMonth() + 1) throw new HttpError(400, 'Check your birth month and year');
   const existing = await db.query.users.findFirst({ where: eq(schema.users.email, email) });
   if (existing) throw new HttpError(409, 'An account with this email already exists');
-  const [user] = await db.insert(schema.users).values({ name, email, passwordHash: await hashPassword(password), birthMonth, birthYear }).returning();
+  // Signing up is agreeing to the terms shown beside the button: record which version.
+  const [user] = await db
+    .insert(schema.users)
+    .values({ name, email, passwordHash: await hashPassword(password), birthMonth, birthYear, termsVersion: TERMS_VERSION, termsAcceptedAt: now })
+    .returning();
   await db.insert(schema.learnerProfiles).values({ userId: user!.id });
   await startUserSession(user!.id, { userAgent: req.headers.get('user-agent') });
   // Best effort: the account works without it, and the learner can ask again from the banner.

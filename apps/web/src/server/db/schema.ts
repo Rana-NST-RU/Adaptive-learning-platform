@@ -75,6 +75,9 @@ export const users = pgTable('users', {
   birthMonth: integer('birth_month'),
   /** When the owner proved the address (Phase J). Unverified accounts get no emails except the verification itself and can't become teachers. */
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+  /** The terms of service version agreed at sign-up (Phase J privacy), and when. Null for accounts from before the terms existed. */
+  termsVersion: text('terms_version'),
+  termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
 

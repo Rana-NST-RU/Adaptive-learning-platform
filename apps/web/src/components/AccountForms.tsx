@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 
 // Account forms (Phase J): forgot and reset password, confirm an email
-// address, change the password, sign out other browsers.
+// address, change the password, sign out other browsers, and (Phase J
+// privacy) correct the name.
 
 function useSubmit() {
   const [busy, setBusy] = useState(false);
@@ -150,6 +151,34 @@ export function ResendVerification({ label = 'Send the link again' }: { label?: 
       </button>
       {note}
     </span>
+  );
+}
+
+/** Correct the account's name (Phase J privacy). */
+export function ChangeNameForm({ name }: { name: string }) {
+  const router = useRouter();
+  const { busy, run, note } = useSubmit();
+  const [value, setValue] = useState(name);
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        await run(async () => {
+          await api('/api/me', { name: value }, 'PATCH');
+          router.refresh();
+          return 'Name saved.';
+        });
+      }}
+    >
+      <div className="flex flex-wrap gap-2">
+        <input className="input" aria-label="Your name" required maxLength={80} value={value} onChange={(e) => setValue(e.target.value)} />
+        <button className="btn btn-ghost" disabled={busy || value.trim() === name}>
+          Save name
+        </button>
+      </div>
+      {note}
+    </form>
   );
 }
 

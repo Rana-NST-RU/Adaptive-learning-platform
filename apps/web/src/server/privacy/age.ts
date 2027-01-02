@@ -13,6 +13,8 @@ export const STAFF_AGE = 18;
 export const PENDING_ACCOUNT_DAYS = 30;
 /** Tutor chats and agent inputs/outputs are deleted after this many days. */
 export const CHAT_RETENTION_DAYS = 180;
+/** The assistants' memory notes about a learner are deleted this many days after they were written (Phase J). */
+export const MEMORY_RETENTION_DAYS = 365;
 /** Backups are deleted after this many days (ops/backup.sh BACKUP_KEEP_DAYS, and the host's backup setting). */
 export const BACKUP_RETENTION_DAYS = 30;
 /** A parent's approval link works for this many days. */

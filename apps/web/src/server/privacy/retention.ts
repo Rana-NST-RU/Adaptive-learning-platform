@@ -3,6 +3,9 @@
 // - tutor chats older than CHAT_RETENTION_DAYS are deleted;
 // - agent runs that old keep their counts and summary but lose what the model
 //   was sent and replied (it can quote the learner);
+// - the assistants' and teachers' memory notes older than MEMORY_RETENTION_DAYS
+//   are dropped (Phase J); notes the learner wrote themselves stay until they
+//   delete them;
 // - an under-16's account that nobody approved within PENDING_ACCOUNT_DAYS is
 //   deleted with all its data; so is one whose approval was withdrawn (a parent
 //   withdrew, or it left the class that approved it) that long ago and not
@@ -13,7 +16,7 @@
 import 'server-only';
 import { and, eq, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db';
-import { CHAT_RETENTION_DAYS, PENDING_ACCOUNT_DAYS } from './age';
+import { CHAT_RETENTION_DAYS, MEMORY_RETENTION_DAYS, PENDING_ACCOUNT_DAYS } from './age';
 import { consentState } from './state';
 
 const DAY = 86_400_000;
@@ -31,6 +34,16 @@ export async function runRetention(now = new Date()) {
       ),
     )
     .returning({ id: schema.agentRuns.id });
+
+  const memoryCutoff = new Date(now.getTime() - MEMORY_RETENTION_DAYS * DAY).toISOString();
+  const stale = sql`(e->>'source') <> 'learner' and (e->>'at')::timestamptz < ${memoryCutoff}::timestamptz`;
+  const notes = await db
+    .update(schema.learnerProfiles)
+    .set({
+      memory: sql`(select coalesce(jsonb_agg(e order by (e->>'at')), '[]'::jsonb) from jsonb_array_elements(${schema.learnerProfiles.memory}) e where not (${stale}))`,
+    })
+    .where(sql`exists (select 1 from jsonb_array_elements(${schema.learnerProfiles.memory}) e where ${stale})`)
+    .returning({ userId: schema.learnerProfiles.userId });
 
   const pendingCutoff = new Date(now.getTime() - PENDING_ACCOUNT_DAYS * DAY);
   const candidates = await db
@@ -78,6 +91,7 @@ export async function runRetention(now = new Date()) {
   return {
     chatsDeleted: chats.length,
     agentRunsStripped: runs.length,
+    memoryProfilesTrimmed: notes.length,
     unapprovedAccountsDeleted: unapproved.length,
     rateEventsDeleted: rate.length,
     timingsDeleted: timings.length,

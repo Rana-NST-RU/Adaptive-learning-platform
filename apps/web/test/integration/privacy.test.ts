@@ -1,10 +1,12 @@
 // Privacy and consent (Step 50) end to end: sign-up with a birth month and
 // year, the consent gate, a parent's emailed approval, school consent for
 // under-13s, data export, memory-note and account deletion, and retention.
+// Phase J privacy: the terms version, name correction, a complete export, the
+// memory-note limit, and a deleted owner's course staying private.
 // Real session cookies (only next/headers is faked) and a captured mailbox.
 
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { db, schema } from '../../src/server/db';
 import { startUserSession, type CurrentUser } from '../../src/server/auth';
@@ -17,7 +19,11 @@ import { GET as courses } from '../../src/app/api/courses/route';
 import { POST as requestConsent } from '../../src/app/api/consent/request/route';
 import { POST as parentDecision } from '../../src/app/api/consent/parent/route';
 import { GET as exportMe } from '../../src/app/api/me/export/route';
-import { DELETE as deleteMe } from '../../src/app/api/me/route';
+import { DELETE as deleteMe, PATCH as patchMe } from '../../src/app/api/me/route';
+import { USER_COLUMNS } from '../../src/server/privacy/coverage';
+import { TERMS_VERSION } from '../../src/server/privacy/terms';
+import { visibleCourses } from '../../src/server/learner/visibility';
+import { cohortCourseChoices } from '../../src/server/cohorts/service';
 import { DELETE as deleteNote } from '../../src/app/api/me/memory/route';
 import { newUser } from './helpers';
 
@@ -163,6 +169,41 @@ describe('staff', () => {
 });
 
 describe('your data', () => {
+  it('records the terms agreed at sign-up, lets the learner correct their name, and exports every section', async () => {
+    const u = await signUp(30, 'Pat Tpyo');
+    const row = await db.query.users.findFirst({ where: eq(schema.users.id, u.id) });
+    expect(row).toMatchObject({ termsVersion: TERMS_VERSION, termsAcceptedAt: expect.any(Date) });
+
+    expect((await patchMe(json('/api/me', 'PATCH', { name: '  ' }))).status).toBe(400);
+    const res = await patchMe(json('/api/me', 'PATCH', { name: ' Pat Typo ' }));
+    expect(await res.json()).toEqual({ name: 'Pat Typo' });
+    expect((await db.query.users.findFirst({ where: eq(schema.users.id, u.id) }))!.name).toBe('Pat Typo');
+
+    const data = JSON.parse(await (await exportMe()).text()) as Record<string, unknown> & { user: Record<string, unknown> };
+    expect(data.user).toMatchObject({ name: 'Pat Typo', termsVersion: TERMS_VERSION });
+    const sections = new Set(Object.values(USER_COLUMNS).flatMap((c) => ('export' in c ? [c.export] : [])));
+    for (const s of sections) expect(data, s).toHaveProperty(s);
+    jar.clear();
+    expect((await patchMe(json('/api/me', 'PATCH', { name: 'Someone' }))).status).toBe(401);
+  });
+
+  it('exports the learner’s classes and what their teacher set for them, without the join code', async () => {
+    const u = await signUp(30);
+    const teacher = await newUser();
+    const [cohort] = await db
+      .insert(schema.cohorts)
+      .values({ teacherId: teacher.id, courseId: (await db.query.courses.findFirst({ where: eq(schema.courses.source, 'seed') }))!.id, name: 'Year 10 CS', joinCode: `IT${randomUUID().slice(0, 8)}` })
+      .returning();
+    await db.insert(schema.cohortMembers).values({ cohortId: cohort!.id, userId: u.id, status: 'active', agreedNotice: 'test' });
+    await db.insert(schema.teacherActions).values({ cohortId: cohort!.id, userId: u.id, teacherId: teacher.id, action: 'note', detail: { note: 'back after illness' } });
+    const text = await (await exportMe()).text();
+    const data = JSON.parse(text) as { classes: Array<{ className: string }>; teacherActions: Array<{ detail: unknown }> };
+    expect(data.classes).toEqual([expect.objectContaining({ className: 'Year 10 CS', status: 'active' })]);
+    expect(data.teacherActions).toEqual([expect.objectContaining({ action: 'note', detail: { note: 'back after illness' } })]);
+    expect(text).not.toContain(cohort!.joinCode);
+    expect(text).not.toContain(teacher.id);
+  });
+
   it('deletes one memory note', async () => {
     const u = await signUp(30);
     const memory = [
@@ -182,6 +223,9 @@ describe('your data', () => {
       .insert(schema.courses)
       .values({ slug: `it-${randomUUID()}`, title: 'Built by them', description: 'd', ownerId: u.id, source: 'agent', status: 'ready' })
       .returning();
+    const classmate = (await newUser()).id;
+    const stranger = (await newUser()).id;
+    await db.insert(schema.enrollments).values({ userId: classmate, courseId: course!.id });
     await db.insert(schema.tutorMessages).values({ userId: u.id, role: 'user', content: 'help me' });
     await db.insert(schema.jobs).values({ kind: 'remember', payload: { type: 'misconception_repeat', userId: u.id } });
 
@@ -195,6 +239,15 @@ describe('your data', () => {
     expect(await db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, u.id) })).toBeUndefined();
     expect((await db.select().from(schema.jobs)).filter((j) => j.payload.userId === u.id)).toEqual([]);
     expect(await db.query.courses.findFirst({ where: eq(schema.courses.id, course!.id) })).toMatchObject({ ownerId: null });
+    // Without an owner the course is not ready-made: only people already learning it keep it.
+    const sees = async (userId: string) =>
+      (await db.select({ id: schema.courses.id }).from(schema.courses).where(and(eq(schema.courses.id, course!.id), visibleCourses(userId)))).length === 1;
+    expect(await sees(classmate)).toBe(true);
+    expect(await sees(stranger)).toBe(false);
+    const teacher = { ...(await asCurrent((await newUser()).id)), role: 'teacher' as const };
+    const choices = (await cohortCourseChoices(teacher)).map((c) => c.id);
+    expect(choices).not.toContain(course!.id);
+    expect(choices.length).toBeGreaterThan(0); // the ready-made courses are still offered
     expect((await courses()).status).toBe(401); // signed out
   });
 
@@ -206,6 +259,32 @@ describe('your data', () => {
 });
 
 describe('retention', () => {
+  it('drops the assistants’ and teachers’ memory notes after a year, keeping the learner’s own', async () => {
+    const day = 86_400_000;
+    const runAt = new Date();
+    const learner = (await newUser()).id;
+    const ago = (d: number) => new Date(runAt.getTime() - d * day).toISOString();
+    const keep = [
+      { at: ago(400), source: 'learner' as const, note: 'I prefer examples in Python' },
+      { at: ago(200), source: 'diagnostician' as const, note: 'forgets base cases' },
+      { at: ago(30), source: 'tutor' as const, note: 'mixes up BFS and DFS' },
+    ];
+    const drop = [
+      { at: ago(366), source: 'coach' as const, note: 'rushes at night' },
+      { at: ago(500), source: 'teacher' as const, note: 'back after illness' },
+    ];
+    await db.insert(schema.learnerProfiles).values({ userId: learner, memory: [drop[1]!, keep[0]!, drop[0]!, keep[1]!, keep[2]!] });
+    const untouched = (await newUser()).id;
+    await db.insert(schema.learnerProfiles).values({ userId: untouched, memory: [keep[2]!] });
+
+    const r = await runRetention(runAt);
+    expect(r.memoryProfilesTrimmed).toBeGreaterThanOrEqual(1);
+    const memoryOf = async (id: string) => (await db.query.learnerProfiles.findFirst({ where: eq(schema.learnerProfiles.userId, id) }))!.memory;
+    expect(await memoryOf(learner)).toEqual(keep);
+    expect(await memoryOf(untouched)).toEqual([keep[2]]);
+    expect((await runRetention(runAt)).memoryProfilesTrimmed).toBe(0);
+  });
+
   it('deletes old chats, strips old agent inputs, and deletes under-16 accounts nobody approved in 30 days', async () => {
     const day = 86_400_000;
     const runAt = new Date(); // this test's rows are backdated; the shared database's other rows are all recent

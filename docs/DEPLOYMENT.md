@@ -29,7 +29,8 @@ A production server checks its settings when it starts (`src/instrumentation.ts`
 - no model key;
 - no `ALP_GLOBAL_DAILY_TOKEN_BUDGET` cap on daily model spend while a key is set;
 - a missing Python runtime;
-- no `ALP_ALERT_WEBHOOK` (it refuses one that isn't `https://`).
+- no `ALP_ALERT_WEBHOOK` (it refuses one that isn't `https://`);
+- no `ALP_OPERATOR_NAME` or `ALP_PRIVACY_CONTACT`: the privacy notice and terms would not say who runs the app or how to reach them. It refuses a contact that isn't an email address or an `https://` page. **Set both before real users.**
 
 Changing `AUTH_SECRET` signs everyone out. Rotating `CRON_SECRET` means updating the scheduler at the same time.
 
@@ -54,7 +55,7 @@ One-off maintenance commands also run from a checkout against the production `DA
 | Route | When | What |
 |---|---|---|
 | `/api/cron/reminders` | every hour | Review reminder emails. Each learner's own time zone decides whether one is due. |
-| `/api/cron/retention` | daily, 02:50 IST (21:20 UTC) | Deletes tutor chats over 180 days, unapproved under-16 accounts, old rate-limit rows and old monitoring data. **Required before real users.** |
+| `/api/cron/retention` | daily, 02:50 IST (21:20 UTC) | Deletes tutor chats over 180 days, the assistants' and teachers' memory notes over a year, unapproved under-16 accounts, old rate-limit rows and old monitoring data. **Required before real users.** |
 | `/api/cron/upkeep` | daily, 03:10 IST (21:40 UTC) | Withdraws faulty questions and asks the Author for replacements. |
 | `/api/cron/monitor` | every hour | Checks for new errors, failing agents, slow learner steps, budgets and stuck jobs, and sends alerts (Monitoring, below). |
 
@@ -110,9 +111,10 @@ The full release process and rollback plan are in [RELEASING.md](RELEASING.md). 
 
 ## Before real learners
 
-- **Legal review** of the privacy notice and `docs/SCHOOL_DATA_TERMS.md` for the countries you serve. In India, the Digital Personal Data Protection Act treats everyone under 18 as a child and needs verifiable parental consent. The app currently asks a parent only for learners under 16, so this needs a decision before launch.
+- **Legal review** of the privacy notice, the terms of service (`apps/web/src/server/privacy/terms.ts`) and `docs/SCHOOL_DATA_TERMS.md` for the countries you serve. In India, the Digital Personal Data Protection Act treats everyone under 18 as a child and needs verifiable parental consent. The app currently asks a parent only for learners under 16, so this needs a decision before launch.
 - Email provider set up, with the sending domain verified.
 - `ALP_GLOBAL_DAILY_TOKEN_BUDGET` set.
+- `ALP_OPERATOR_NAME` and `ALP_PRIVACY_CONTACT` set, and someone answering that contact within 30 days.
 - Restore drill passed on the production setup.
 - Uptime monitor on `/api/health`.
 

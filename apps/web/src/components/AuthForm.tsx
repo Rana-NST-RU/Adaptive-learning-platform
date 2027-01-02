@@ -88,6 +88,12 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
             <Link className="underline" href="/forgot-password">Forgot your password?</Link>
           </p>
         )}
+        {mode === 'register' && (
+          <p className="muted text-sm">
+            By creating an account you agree to the <Link className="underline" href="/terms">terms of service</Link> and confirm you’ve read{' '}
+            <Link className="underline" href="/privacy">how we use your data</Link>.
+          </p>
+        )}
         <button className="btn btn-primary w-full" disabled={busy}>
           {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
         </button>

@@ -12,6 +12,8 @@ const good = {
   GROQ_API_KEY: 'gsk_test',
   ALP_GLOBAL_DAILY_TOKEN_BUDGET: '2000000',
   ALP_ALERT_WEBHOOK: 'https://hooks.example.org/alerts/abc',
+  ALP_OPERATOR_NAME: 'Example Learning',
+  ALP_PRIVACY_CONTACT: 'privacy@example.org',
 };
 const check = (env: Record<string, string | undefined>, pythonReady = true) => checkEnv(env, { pythonReady });
 
@@ -55,8 +57,18 @@ describe('checkEnv', () => {
     expect(check({ ...good, ALP_ALERT_WEBHOOK: 'not a url' }).errors).toEqual(['ALP_ALERT_WEBHOOK must be an https:// URL.']);
   });
 
+  it('needs a privacy contact that is an email address or an https page (Phase J privacy)', () => {
+    expect(check({ ...good, ALP_PRIVACY_CONTACT: 'https://example.org/contact' }).errors).toEqual([]);
+    expect(check({ ...good, ALP_PRIVACY_CONTACT: 'http://example.org/contact' }).errors).toEqual(['ALP_PRIVACY_CONTACT must be an email address or an https:// URL.']);
+    expect(check({ ...good, ALP_PRIVACY_CONTACT: 'call us' }).errors).toHaveLength(1);
+    const unnamed = check({ ...good, ALP_OPERATOR_NAME: ' ' });
+    expect(unnamed.errors).toEqual([]);
+    expect(unnamed.warnings).toEqual([expect.stringContaining('ALP_OPERATOR_NAME or ALP_PRIVACY_CONTACT is not set')]);
+    expect(check({ ...good, ALP_PRIVACY_CONTACT: undefined }).warnings).toHaveLength(1);
+  });
+
   it('never repeats a value in what it reports', () => {
     const r = check({ ...good, AUTH_SECRET: 'secret-value-123', CRON_SECRET: 'cron-value' });
-    expect(JSON.stringify(r)).not.toMatch(/secret-value-123|cron-value|gsk_test|re_test|hooks\.example/);
+    expect(JSON.stringify(r)).not.toMatch(/secret-value-123|cron-value|gsk_test|re_test|hooks\.example|privacy@/);
   });
 });

@@ -49,8 +49,9 @@
 
 - **Tutor chats:** deleted 180 days after they are written.
 - **Agent run logs:** the content sent to and returned by AI providers is deleted after 180 days; token counts and summaries are kept for cost accounting.
+- **Memory notes:** notes the assistants or a teacher write about a learner are deleted a year after they are written; notes learners write themselves stay until they delete them.
 - **Everything else:** kept while the account exists.
-- **Deletion by the learner:** from "Your data", with their password. The deletion cascades to answers, progress, chats, notes, consents, reminders and queued jobs. Courses the learner built stay, without an owner, for others learning them.
+- **Deletion by the learner:** from "Your data", with their password. The deletion cascades to answers, progress, chats, notes, consents, reminders and queued jobs. Courses the learner built stay, without an owner, only for people already enrolled in them; nobody else can see them.
 - **When the school's agreement ends:** the teacher (or the operator) closes the class. Every learner leaves it and the school's consent it gave is withdrawn. A learner under 16 with no other approval is paused, and retention deletes the account and all its data 30 days later. Learners 16 and over keep their own accounts. Returning data on request is a manual export for now.
 - The daily retention job (`/api/cron/retention`) must be scheduled at deployment. Until it is, retention does not happen.
 

@@ -2,7 +2,7 @@
 
 Steps are numbered in the order to do them. Mark a step `[x]` when done, and record its details in `Ranajeet.md`, its results in `docs/EVALS.md`, and its state in `HANDOFF.md`.
 
-**Next: Phase J, privacy (all users)** (data export and account deletion exist since Step 50: check what's left of retention for tutor chats and memory notes, and the privacy policy and terms of service; the host is still to be chosen; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
+**Next: Phase J, product analytics** (privacy-respecting event logging for the pilot: sign-up → onboarding → first session → return on day 1, 7 and 30; the host is still to be chosen; Step 43, live Claude runs, is deferred to the end; Step 44 is yours). Step 41 is waiting for your labels (`npm run label:coach`, then one `eval:coach` run).
 
 ## Known issues and gaps
 
@@ -505,7 +505,21 @@ Groundwork that already exists:
     - set `ALP_ALERT_WEBHOOK` and `ALP_MONTHLY_USD_BUDGET` on the host, and schedule `/api/cron/monitor` hourly (`docker-compose.yml` does);
     - the thresholds (1.5 s, 25%) are first guesses: revisit them after the pilot's first weeks and the load check;
     - no tracing inside a request (spans); add OpenTelemetry if a host with a collector is chosen.
-- [ ] **Privacy (all users):** data export and account deletion; retention for tutor chats and learner memory notes; privacy policy and terms of service.
+- [x] **Privacy (all users):** data export and account deletion; retention for tutor chats and learner memory notes; privacy policy and terms of service.
+  - *Done:* an audit of Step 50's export, deletion and retention (ARCHITECTURE §4.28):
+    - **bug fixed:** a course whose owner deleted their account counted as ready-made, so a private course built from their own material became visible to every learner and offerable for classes. Ready-made now means a seed course; an orphaned course stays only for learners already enrolled (`learner/visibility.ts`, `cohorts/service.ts`);
+    - the export now includes classes, teachers' goals and notes about the learner, courses built, course edits, classes taught, question reviews and the terms version. `privacy/coverage.ts` lists every column referencing a user, and a test fails when a new one is missing from it;
+    - memory notes from the assistants and teachers are deleted a year after they're written (`MEMORY_RETENTION_DAYS`); the learner's own notes stay. Tutor chats were already deleted after 180 days;
+    - learners can correct their name (`PATCH /api/me`, a form on `/account`);
+    - terms of service at `/terms` (`privacy/terms.ts`), linked beside "Create account"; sign-up records `terms_version` and `terms_accepted_at` (migration 0020, additive);
+    - `/privacy` and `/terms` show who runs the app and how to reach them (`ALP_OPERATOR_NAME`, `ALP_PRIVACY_CONTACT`; the settings check warns when unset and refuses a bad contact), a 30-day answer and the right to complain to a data protection authority. The privacy notice is version 2027-01-02.
+  - *Tests:* unit `coverage.test.ts` (2), `operator.test.ts` (2), `env-check.test.ts` +1; integration `privacy.test.ts` +3 (terms, name and complete export; classes and teacher notes without the join code; memory-note retention) and the deletion test now checks the orphaned course stays private; browser `privacy.e2e.ts` opens the terms from sign-up and corrects the name. 14 deliberate breakages, all caught.
+  - *Open:*
+    - set `ALP_OPERATOR_NAME` and `ALP_PRIVACY_CONTACT` on the host;
+    - a legal review of the notice and terms (with the DPDP under-18 decision);
+    - asking existing accounts to agree again when the terms change (not built);
+    - changing the email address needs re-verification: through the privacy contact for now;
+    - no deletion of long-inactive accounts: everything is kept until the account is deleted, as the notice says. Decide on an inactivity limit before launch.
 - [ ] **Product analytics:** privacy-respecting event logging (sign-up → onboarding → first session → return on day 1, 7 and 30; drop-off points; reminder effect), to measure the pilot beyond the evals.
 - [ ] **Design and UX pass:** branding, landing page, dark mode, empty states, loading and error states, consistent components.
 - [ ] **Accessibility audit** (keyboard, contrast, screen readers) and mobile polish across all pages.

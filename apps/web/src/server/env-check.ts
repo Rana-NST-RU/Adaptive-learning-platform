@@ -2,6 +2,8 @@
 // starts (src/instrumentation.ts): errors stop it before it takes traffic,
 // warnings are logged. Pure: takes the environment, never prints a value.
 
+import { contactHref } from './privacy/operator';
+
 export interface EnvReport {
   errors: string[];
   warnings: string[];
@@ -51,6 +53,10 @@ export function checkEnv(env: Record<string, string | undefined>, o: { pythonRea
     } catch {}
     if (!hook || hook.protocol !== 'https:') errors.push('ALP_ALERT_WEBHOOK must be an https:// URL.');
   } else warnings.push('ALP_ALERT_WEBHOOK is not set: alerts (new errors, failing agents, slow steps, budgets) only show in the admin console.');
+  // Phase J privacy: the notice and terms name who runs the app and how to reach them.
+  if (has('ALP_PRIVACY_CONTACT') && !contactHref(env.ALP_PRIVACY_CONTACT!.trim())) errors.push('ALP_PRIVACY_CONTACT must be an email address or an https:// URL.');
+  if (!has('ALP_PRIVACY_CONTACT') || !has('ALP_OPERATOR_NAME'))
+    warnings.push('ALP_OPERATOR_NAME or ALP_PRIVACY_CONTACT is not set: the privacy notice and terms don’t say who runs the app or how to reach them.');
   if (!o.pythonReady) warnings.push('The Python runtime is missing (PYTHON_WASI_DIR): coding exercises are not served.');
   return { errors, warnings };
 }

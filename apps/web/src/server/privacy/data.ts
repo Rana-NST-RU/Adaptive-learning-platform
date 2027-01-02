@@ -19,6 +19,8 @@ export async function exportData(userId: string) {
       birthYear: schema.users.birthYear,
       birthMonth: schema.users.birthMonth,
       emailVerifiedAt: schema.users.emailVerifiedAt,
+      termsVersion: schema.users.termsVersion,
+      termsAcceptedAt: schema.users.termsAcceptedAt,
       createdAt: schema.users.createdAt,
     })
     .from(schema.users)
@@ -51,12 +53,60 @@ export async function exportData(userId: string) {
     reminders: await db.select().from(schema.reminderLog).where(by(schema.reminderLog)),
     uploads: await db.select().from(schema.documents).where(eq(schema.documents.ownerId, userId)),
     agentRuns: await db.select().from(schema.agentRuns).where(by(schema.agentRuns)),
+    // Phase J privacy: classes, what teachers set for or noted about the learner,
+    // and what the user made or changed as a teacher. Join codes are left out
+    // (class secrets). server/privacy/coverage.ts lists every user column.
+    classes: await db
+      .select({
+        cohortId: schema.cohortMembers.cohortId,
+        className: schema.cohorts.name,
+        status: schema.cohortMembers.status,
+        agreedNotice: schema.cohortMembers.agreedNotice,
+        joinedAt: schema.cohortMembers.joinedAt,
+        approvedAt: schema.cohortMembers.approvedAt,
+      })
+      .from(schema.cohortMembers)
+      .innerJoin(schema.cohorts, eq(schema.cohorts.id, schema.cohortMembers.cohortId))
+      .where(by(schema.cohortMembers)),
+    teacherGoals: await db
+      .select({ cohortId: schema.teacherGoals.cohortId, conceptIds: schema.teacherGoals.conceptIds, deadline: schema.teacherGoals.deadline, clearedAt: schema.teacherGoals.clearedAt, createdAt: schema.teacherGoals.createdAt })
+      .from(schema.teacherGoals)
+      .where(by(schema.teacherGoals)),
+    teacherActions: await db
+      .select({ cohortId: schema.teacherActions.cohortId, action: schema.teacherActions.action, detail: schema.teacherActions.detail, createdAt: schema.teacherActions.createdAt })
+      .from(schema.teacherActions)
+      .where(by(schema.teacherActions)),
+    coursesBuilt: await db
+      .select({
+        id: schema.courses.id,
+        title: schema.courses.title,
+        goal: schema.courses.goal,
+        source: schema.courses.source,
+        status: schema.courses.status,
+        publishedAt: schema.courses.publishedAt,
+        createdAt: schema.courses.createdAt,
+      })
+      .from(schema.courses)
+      .where(eq(schema.courses.ownerId, userId)),
+    courseEdits: await db.select().from(schema.courseEdits).where(by(schema.courseEdits)),
+    classesTaught: await db
+      .select({ id: schema.cohorts.id, name: schema.cohorts.name, courseId: schema.cohorts.courseId, closedAt: schema.cohorts.closedAt, createdAt: schema.cohorts.createdAt })
+      .from(schema.cohorts)
+      .where(eq(schema.cohorts.teacherId, userId)),
+    itemReviews: await db.select().from(schema.itemReviews).where(by(schema.itemReviews)),
     // Phase J: where the account is signed in (no tokens, which aren't stored in the clear anyway).
     signIns: await db
       .select({ createdAt: schema.authSessions.createdAt, lastSeenAt: schema.authSessions.lastSeenAt, userAgent: schema.authSessions.userAgent, revokedAt: schema.authSessions.revokedAt })
       .from(schema.authSessions)
       .where(by(schema.authSessions)),
   };
+}
+
+/** Correct the account's name (Phase J privacy: the right to correction). Email changes go through the privacy contact for now. */
+export async function updateName(userId: string, name: string) {
+  const [row] = await db.update(schema.users).set({ name }).where(eq(schema.users.id, userId)).returning({ name: schema.users.name });
+  if (!row) throw new HttpError(404, 'No such user');
+  return row;
 }
 
 /** Delete one memory note, identified by when it was written. */

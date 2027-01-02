@@ -667,6 +667,18 @@ Everything is stored in Postgres and shown in the admin console (`/admin/monitor
   The same key isn't raised again within 12 hours; keys carry the day or month for budgets and the occurrence time for errors. Alerts are stored in `alerts` and sent as one message to `ALP_ALERT_WEBHOOK`, which must be https, and the body works for Slack, Discord, Mattermost and Google Chat. Without a webhook they show only in the console and the log. The thresholds come from `ALP_ALERT_AGENT_FAILURE` and `ALP_ALERT_STEP_P95_MS`.
 - **Retention:** the daily job deletes step times after 30 days, and alerts and resolved errors 90 days after their last occurrence. The privacy notice (version 2027-01-01) mentions error records and timings.
 
+### 4.28 Privacy for all users (Phase J)
+
+Step 50 built consent, the export, deletion and retention; this pass closes the gaps found in an audit.
+
+- **Complete export** (`privacy/data.ts`): it now also holds class memberships (not the join code), the goals and notes a teacher set for the learner (not the teacher's id), courses built, course edits, classes taught, question reviews, and the terms version. `privacy/coverage.ts` lists every column that references `users` as exported (the export section) or skipped (with a reason: the user acted on someone else's record, or it's app settings). `coverage.test.ts` walks the schema's foreign keys and fails when a column is missing from that list, so a new table can't escape the export unnoticed.
+- **Deleted owner's courses stay private** (`learner/visibility.ts`, `cohorts/service.ts`): a course without an owner used to count as ready-made, so deleting an account made a private course, built from that person's own material, visible to every learner and offerable for classes. Ready-made now means `source = 'seed'` and no owner. An orphaned course stays only for learners already enrolled in it.
+- **Memory-note retention** (`retention.ts`, `MEMORY_RETENTION_DAYS` = 365 in `age.ts`): the daily job drops notes from the assistants and teachers a year after they were written. Notes with source `learner` stay until the learner deletes them. Notes are already capped at 30 a learner.
+- **Correction:** `PATCH /api/me` `{name}` and a form on `/account`. An email change needs re-verification, so for now it goes through the privacy contact.
+- **Terms of service** (`privacy/terms.ts`, `/terms`, `TERMS_VERSION`): linked beside "Create account" ("By creating an account you agree…"). Registration stores `users.terms_version` and `terms_accepted_at` (migration 0020). Accounts from before it have null. Re-asking on a new version isn't built yet; the terms say that anyone who disagrees with a change can download their data and delete their account.
+- **Operator and contact** (`privacy/operator.ts`, `components/PolicyContact.tsx`): `/privacy` and `/terms` show who runs the app (`ALP_OPERATOR_NAME`), a contact for requests and complaints (`ALP_PRIVACY_CONTACT`, an email address or an https page; anything else is hidden), a 30-day response promise and the right to complain to a data protection authority. Both pages render per request, so one image serves any operator. The settings check warns when either is unset and refuses a bad contact.
+- The privacy notice is version 2027-01-02: it adds the memory-note rule, the terms version and name correction. Both texts still need a legal review before real users (the DPDP under-18 question stays open).
+
 ## 5. RAG design
 
 ### 5.1 Sources

@@ -2,6 +2,7 @@
 // lands on the waiting page, sends their parent the email, and once the parent
 // approves on their link, the learner goes on to onboarding. The emailed token
 // is stored only as a hash, so the test adds a request with a known token.
+// Phase J privacy: the terms linked from sign-up, and correcting the name.
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import postgres from 'postgres';
@@ -14,6 +15,10 @@ test('a 14-year-old waits for a parent’s approval, then starts', async ({ page
     const email = `kit-${Date.now()}@example.test`;
     const year = new Date().getUTCFullYear() - 14;
     await page.goto('/register');
+    await page.getByRole('link', { name: 'terms of service' }).click();
+    await expect(page.getByRole('heading', { name: 'Terms of service' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Who we are and how to reach us' })).toBeVisible();
+    await page.goBack();
     await page.getByLabel('Name').fill('Kit Young');
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password').fill(PASSWORD);
@@ -54,6 +59,12 @@ test('a 14-year-old waits for a parent’s approval, then starts', async ({ page
     const download = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Download' }).click();
     expect((await download).suggestedFilename()).toMatch(/^my-learning-data-\d{4}-\d{2}-\d{2}\.json$/);
+
+    await page.getByLabel('Your name').fill('Kit Younger');
+    await page.getByRole('button', { name: 'Save name' }).click();
+    await expect(page.getByText('Name saved.')).toBeVisible();
+    const [renamed] = await sql<{ name: string; terms_version: string | null }[]>`select name, terms_version from users where email = ${email}`;
+    expect(renamed).toEqual({ name: 'Kit Younger', terms_version: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
   } finally {
     await sql.end();
   }
